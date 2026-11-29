@@ -44,6 +44,8 @@ import us.snakepit.gravitywell.ui.deck.EcosystemApi
 import us.snakepit.gravitywell.ui.hosts.HostOnboardingController
 import us.snakepit.gravitywell.ui.observatory.ObservatoryApi
 import us.snakepit.gravitywell.ui.observatory.ObservatoryController
+import us.snakepit.gravitywell.ui.sessions.ChatListDensity
+import us.snakepit.gravitywell.ui.sessions.ChatListPreferences
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserController
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
 import us.snakepit.gravitywell.widget.QuotaWidgetUpdater
@@ -65,6 +67,7 @@ class ShellController(
     },
     initialContext: Context? = null,
     initialKeepalivePreferences: KeepalivePreferences? = null,
+    initialChatListPreferences: ChatListPreferences? = null,
     private val keepaliveServiceDriver: KeepaliveCoordinator.ServiceDriver = KeepaliveCoordinator.AndroidServiceDriver,
     private val isForegroundProvider: () -> Boolean = { AppForegroundTracker.isAppInForeground },
 ) {
@@ -74,6 +77,9 @@ class ShellController(
     private var keepalivePrefs: KeepalivePreferences = initialKeepalivePreferences
         ?: initialContext?.let { KeepalivePreferences.get(it) }
         ?: KeepalivePreferences.inMemory(true)
+    private var chatListPrefs: ChatListPreferences = initialChatListPreferences
+        ?: initialContext?.let { ChatListPreferences.get(it) }
+        ?: ChatListPreferences.inMemory()
     private var keepaliveCoordinator: KeepaliveCoordinator = KeepaliveCoordinator(
         cacheStore = cacheStore,
         preferences = keepalivePrefs,
@@ -86,6 +92,9 @@ class ShellController(
 
     private val _keepaliveEnabled = MutableStateFlow(keepalivePrefs.isKeepaliveEnabled)
     val keepaliveEnabled: StateFlow<Boolean> = _keepaliveEnabled.asStateFlow()
+
+    private val _chatListDensity = MutableStateFlow(chatListPrefs.currentDensity)
+    val chatListDensity: StateFlow<ChatListDensity> = _chatListDensity.asStateFlow()
 
     private val _onboardingController = MutableStateFlow(createOnboardingController(null))
     val onboardingController: StateFlow<HostOnboardingController> = _onboardingController.asStateFlow()
@@ -115,6 +124,7 @@ class ShellController(
     private var wsCollectorJob: Job? = null
     private var browserWatchJob: Job? = null
     private var prefsWatchJob: Job? = null
+    private var chatListPrefsWatchJob: Job? = null
     private var boundHostId: String? = null
     private var boundBaseUrl: String? = null
     private var boundLastVerifiedAt: String? = null
@@ -123,6 +133,7 @@ class ShellController(
 
     init {
         observeKeepalivePrefs()
+        observeChatListPrefs()
         reloadHostsAndBindActive()
     }
 
@@ -135,11 +146,22 @@ class ShellController(
         }
     }
 
+    private fun observeChatListPrefs() {
+        chatListPrefsWatchJob?.cancel()
+        chatListPrefsWatchJob = scope.launch {
+            chatListPrefs.density.collect { density ->
+                _chatListDensity.value = density
+            }
+        }
+    }
+
     fun bindApplicationContext(context: Context) {
         val appCtx = context.applicationContext
         if (boundAppContext === appCtx) {
             keepalivePrefs.reload()
             _keepaliveEnabled.value = keepalivePrefs.isKeepaliveEnabled
+            chatListPrefs.reload()
+            _chatListDensity.value = chatListPrefs.currentDensity
             keepaliveCoordinator.syncServiceState(
                 context = boundAppContext,
                 host = _state.value.activeHost,
@@ -149,6 +171,7 @@ class ShellController(
         }
         boundAppContext = appCtx
         keepalivePrefs = KeepalivePreferences.get(appCtx)
+        chatListPrefs = ChatListPreferences.get(appCtx)
         keepaliveCoordinator = KeepaliveCoordinator(
             cacheStore = cacheStore,
             preferences = keepalivePrefs,
@@ -156,11 +179,21 @@ class ShellController(
             serviceController = keepaliveServiceDriver,
         )
         observeKeepalivePrefs()
+        observeChatListPrefs()
         keepaliveCoordinator.syncServiceState(
             context = boundAppContext,
             host = _state.value.activeHost,
             attachedSessionId = _state.value.attachedSessionId,
         )
+    }
+
+    fun setChatListDensity(density: ChatListDensity) {
+        chatListPrefs.setDensity(density)
+        _chatListDensity.value = chatListPrefs.currentDensity
+    }
+
+    fun toggleChatListDensity() {
+        setChatListDensity(_chatListDensity.value.toggle())
     }
 
     fun setKeepaliveEnabled(enabled: Boolean) {
@@ -771,6 +804,8 @@ class ShellController(
     fun shutdown() {
         prefsWatchJob?.cancel()
         prefsWatchJob = null
+        chatListPrefsWatchJob?.cancel()
+        chatListPrefsWatchJob = null
         teardownActiveHostRuntime()
     }
 

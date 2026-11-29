@@ -38,7 +38,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DensityMedium
+import androidx.compose.material.icons.rounded.DensitySmall
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -78,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -143,11 +147,14 @@ fun SessionBrowserScreen(
     onDeleteQuickNote: (String) -> Unit = {},
     onToggleQuickNotesBanner: () -> Unit = {},
     onStartChatFromQuickNote: (String) -> Unit = {},
+    density: ChatListDensity = ChatListDensity.COMFORTABLE,
+    onDensityChange: (ChatListDensity) -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val densityMetrics = remember(density) { density.metrics() }
     val context = LocalContext.current
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -166,7 +173,7 @@ fun SessionBrowserScreen(
                     .fillMaxWidth()
                     .background(colors.chassisVoid)
                     .padding(horizontal = spacing.lg, vertical = spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(densityMetrics.headerSectionSpacing),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -265,6 +272,11 @@ fun SessionBrowserScreen(
                             }
                         }
                     }
+
+                    ChatDensityMenuButton(
+                        density = density,
+                        onSelectDensity = onDensityChange,
+                    )
                 }
 
                 // Scope pills (All / Active / Archived)
@@ -297,7 +309,7 @@ fun SessionBrowserScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(spacing.xs))
+            Spacer(modifier = Modifier.height(densityMetrics.headerBottomSpacer))
 
             // ── Active Quick Note Reminders Strip ────────────────────────────
             if (state.quickNote.savedNotes.isNotEmpty()) {
@@ -371,7 +383,10 @@ fun SessionBrowserScreen(
             ) {
                 when {
                     state.sessions.isEmpty() && state.isLoading -> {
-                        SessionListLoadingSkeleton(modifier = Modifier.fillMaxSize())
+                        SessionListLoadingSkeleton(
+                            density = density,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                     state.sessions.isEmpty() -> {
                         Box(
@@ -418,10 +433,10 @@ fun SessionBrowserScreen(
                             contentPadding = PaddingValues(
                                 start = spacing.md,
                                 end = spacing.md,
-                                top = spacing.xs,
+                                top = densityMetrics.listTopPadding,
                                 bottom = 108.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(densityMetrics.listItemSpacing),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(
@@ -430,6 +445,7 @@ fun SessionBrowserScreen(
                             ) { item ->
                                 TelemetrySessionRow(
                                     item = item,
+                                    density = density,
                                     isSelected = item.sessionId == selectedSessionId,
                                     forkSupported = state.capabilities.fork,
                                     agyVersion = state.agyVersion,
@@ -663,10 +679,108 @@ fun SessionBrowserScreen(
 }
 
 @Composable
-private fun SessionListLoadingSkeleton(modifier: Modifier = Modifier) {
+private fun ChatDensityMenuButton(
+    density: ChatListDensity,
+    onSelectDensity: (ChatListDensity) -> Unit,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    val isCompact = density == ChatListDensity.COMPACT
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Box {
+        Box(
+            modifier = Modifier
+                .size(spacing.touchFloor)
+                .clip(CircleShape)
+                .background(if (isCompact) colors.signalCyanDim else colors.stratumBase)
+                .border(
+                    spacing.hairlineWidth,
+                    if (isCompact) colors.signalCyan else colors.hairline,
+                    CircleShape,
+                )
+                .clickable(role = Role.Button) { menuExpanded = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isCompact) Icons.Rounded.DensitySmall else Icons.Rounded.DensityMedium,
+                contentDescription = "Chat list density: ${density.label}",
+                tint = if (isCompact) colors.signalCyan else colors.inkSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = colors.stratumRaised,
+            tonalElevation = spacing.elevationZero,
+            shadowElevation = spacing.elevationZero,
+            shape = shapes.md,
+            border = BorderStroke(spacing.hairlineWidth, colors.hairline),
+        ) {
+            ChatListDensity.entries.forEach { option ->
+                val selected = option == density
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (option == ChatListDensity.COMPACT) {
+                                Icons.Rounded.DensitySmall
+                            } else {
+                                Icons.Rounded.DensityMedium
+                            },
+                            contentDescription = null,
+                            tint = if (selected) colors.signalCyan else colors.inkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = option.label,
+                                style = type.labelUi,
+                                color = if (selected) colors.signalCyan else colors.inkPrimary,
+                            )
+                            Text(
+                                text = option.description,
+                                style = type.labelSmallUi,
+                                color = colors.inkSecondary,
+                            )
+                        }
+                    },
+                    trailingIcon = {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = colors.signalCyan,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onSelectDensity(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionListLoadingSkeleton(
+    density: ChatListDensity,
+    modifier: Modifier = Modifier,
+) {
     val colors = GravityWellTheme.colors
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val metrics = remember(density) { density.metrics() }
+    val isCompact = density == ChatListDensity.COMPACT
+    val cardShape = if (isCompact) shapes.sm else shapes.md
     val transition = rememberInfiniteTransition(label = "session_skeleton")
     val shimmerAlpha by transition.animateFloat(
         initialValue = 0.35f,
@@ -675,39 +789,50 @@ private fun SessionListLoadingSkeleton(modifier: Modifier = Modifier) {
         label = "skeleton_alpha",
     )
     LazyColumn(
-        contentPadding = PaddingValues(start = spacing.md, end = spacing.md, top = spacing.xs, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        contentPadding = PaddingValues(
+            start = spacing.md,
+            end = spacing.md,
+            top = metrics.listTopPadding,
+            bottom = 108.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(metrics.listItemSpacing),
         modifier = modifier,
     ) {
-        items(5) {
+        items(metrics.skeletonItemCount) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.md)
+                    .defaultMinSize(minHeight = metrics.minRowHeight)
+                    .clip(cardShape)
                     .background(colors.stratumBase)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-                    .padding(spacing.lg)
+                    .border(spacing.hairlineWidth, colors.hairline, cardShape)
+                    .padding(
+                        horizontal = if (isCompact) spacing.md else spacing.lg,
+                        vertical = if (isCompact) 10.dp else spacing.lg,
+                    )
                     .alpha(shimmerAlpha),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.62f)
-                        .height(16.dp)
+                        .height(if (isCompact) 13.dp else 16.dp)
                         .clip(shapes.pill)
                         .background(colors.stratumRaised),
                 )
+                if (metrics.showPreview) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .height(12.dp)
+                            .clip(shapes.pill)
+                            .background(colors.stratumRaised),
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .height(12.dp)
-                        .clip(shapes.pill)
-                        .background(colors.stratumRaised),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(110.dp)
-                        .height(18.dp)
+                        .width(if (isCompact) 96.dp else 110.dp)
+                        .height(if (isCompact) 11.dp else 18.dp)
                         .clip(shapes.pill)
                         .background(colors.stratumRaised),
                 )
@@ -1053,6 +1178,7 @@ private fun ExternalSessionRadarStrip(
 @Composable
 private fun TelemetrySessionRow(
     item: SessionBrowserItem,
+    density: ChatListDensity,
     isSelected: Boolean,
     forkSupported: Boolean,
     agyVersion: String,
@@ -1068,6 +1194,9 @@ private fun TelemetrySessionRow(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val metrics = remember(density) { density.metrics() }
+    val isCompact = density == ChatListDensity.COMPACT
+    val cardShape = if (isCompact) shapes.sm else shapes.md
 
     val isPulsing = item.status == "running" || item.status == "starting"
     val pulseAlpha = if (isPulsing) {
@@ -1098,7 +1227,8 @@ private fun TelemetrySessionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .defaultMinSize(minHeight = metrics.minRowHeight)
+            .clip(cardShape)
             .background(if (isSelected) colors.stratumRaised else colors.stratumBase)
             .border(
                 width = spacing.hairlineWidth,
@@ -1107,27 +1237,32 @@ private fun TelemetrySessionRow(
                     item.isPinned -> colors.signalCyan.copy(alpha = 0.45f)
                     else -> colors.hairline
                 },
-                shape = shapes.md,
+                shape = cardShape,
             )
             .clickable(onClick = onClick)
-            .padding(start = spacing.lg, end = spacing.xs, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(
+                start = metrics.rowStartPadding,
+                end = metrics.rowEndPadding,
+                top = metrics.rowVerticalPadding,
+                bottom = metrics.rowVerticalPadding,
+            ),
+        verticalAlignment = if (isCompact) Alignment.CenterVertically else Alignment.Top,
     ) {
         Box(
             modifier = Modifier
-                .padding(top = 7.dp)
-                .size(9.dp)
+                .then(if (isCompact) Modifier else Modifier.padding(top = 7.dp))
+                .size(metrics.statusDotSize)
                 .alpha(pulseAlpha)
                 .clip(CircleShape)
                 .background(dotColor)
                 .semantics { contentDescription = "Status: $statusDescription" },
         )
 
-        Spacer(modifier = Modifier.width(spacing.md))
+        Spacer(modifier = Modifier.width(metrics.statusDotGap))
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(metrics.rowContentSpacing),
         ) {
             // Line 1: Pin badge + Title + Relative Timestamp
             Row(
@@ -1138,19 +1273,23 @@ private fun TelemetrySessionRow(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 5.dp),
                 ) {
                     if (item.isPinned) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
                             contentDescription = "Pinned chat",
                             tint = colors.signalCyan,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(metrics.pinIconSize),
                         )
                     }
                     Text(
                         text = item.title,
-                        style = type.titleBar,
+                        style = if (isCompact) {
+                            type.bodyCompact.copy(fontWeight = FontWeight.SemiBold)
+                        } else {
+                            type.titleBar
+                        },
                         color = colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1165,8 +1304,8 @@ private fun TelemetrySessionRow(
                 )
             }
 
-            // Line 2: Preview snippet (if present)
-            if (item.preview.isNotBlank()) {
+            // Line 2 (Comfortable only): Preview snippet
+            if (metrics.showPreview && item.preview.isNotBlank()) {
                 Text(
                     text = item.preview,
                     style = type.bodyCompact,
@@ -1176,67 +1315,127 @@ private fun TelemetrySessionRow(
                 )
             }
 
-            // Line 3: Compact metadata badges (project folder, status pill, model)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
+            // Metadata line (full pills in Comfortable, crisp single-line inline metadata in Compact)
+            if (metrics.useFolderPill) {
                 Row(
-                    modifier = Modifier
-                        .clip(shapes.pill)
-                        .background(colors.stratumRaised)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        tint = colors.inkMuted,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = item.cwdBasename,
-                        style = type.labelSmallUi,
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (item.hasPendingGate) {
-                    Box(
-                        modifier = Modifier
-                            .clip(shapes.pill)
-                            .background(colors.signalAmberDim)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Text("Needs approval", style = type.labelSmallUi, color = colors.signalAmber)
-                    }
-                } else if (item.isArchived) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .clip(shapes.pill)
                             .background(colors.stratumRaised)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text("Archived", style = type.labelSmallUi, color = colors.inkSecondary)
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = item.cwdBasename,
+                            style = type.labelSmallUi,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                } else if (!item.isLive) {
-                    Text(
-                        text = "Inactive",
-                        style = type.labelSmallUi,
-                        color = colors.inkMuted,
-                    )
-                } else if (!item.modelId.isNullOrBlank()) {
-                    Text(
-                        text = formatModelDisplayName(item.modelId),
-                        style = type.labelSmallUi,
-                        color = colors.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+
+                    if (item.hasPendingGate) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.pill)
+                                .background(colors.signalAmberDim)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text("Needs approval", style = type.labelSmallUi, color = colors.signalAmber)
+                        }
+                    } else if (item.isArchived) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.pill)
+                                .background(colors.stratumRaised)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text("Archived", style = type.labelSmallUi, color = colors.inkSecondary)
+                        }
+                    } else if (!item.isLive) {
+                        Text(
+                            text = "Inactive",
+                            style = type.labelSmallUi,
+                            color = colors.inkMuted,
+                        )
+                    } else if (!item.modelId.isNullOrBlank()) {
+                        Text(
+                            text = formatModelDisplayName(item.modelId),
+                            style = type.labelSmallUi,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = item.cwdBasename,
+                            style = type.labelSmallUi,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (item.hasPendingGate) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.pill)
+                                .background(colors.signalAmberDim)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        ) {
+                            Text("Needs approval", style = type.labelSmallUi, color = colors.signalAmber)
+                        }
+                    } else if (item.isArchived) {
+                        Text(
+                            text = "· Archived",
+                            style = type.labelSmallUi,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                        )
+                    } else if (!item.isLive) {
+                        Text(
+                            text = "· Inactive",
+                            style = type.labelSmallUi,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                        )
+                    } else if (!item.modelId.isNullOrBlank()) {
+                        Text(
+                            text = "· ${formatModelDisplayName(item.modelId)}",
+                            style = type.labelSmallUi,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -1250,6 +1449,7 @@ private fun TelemetrySessionRow(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "Chat actions for ${item.title}",
                     tint = colors.inkMuted,
+                    modifier = if (isCompact) Modifier.size(18.dp) else Modifier,
                 )
             }
 

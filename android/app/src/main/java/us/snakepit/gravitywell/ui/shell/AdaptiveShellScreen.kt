@@ -63,6 +63,7 @@ import us.snakepit.gravitywell.ui.hosts.HostOnboardingScreen
 import us.snakepit.gravitywell.ui.hosts.HostSwitcherSheet
 import us.snakepit.gravitywell.ui.observatory.ObservatoryController
 import us.snakepit.gravitywell.ui.observatory.ObservatoryScreen
+import us.snakepit.gravitywell.ui.sessions.ChatListDensity
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserController
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserScreen
 
@@ -78,6 +79,7 @@ fun GravityWellAdaptiveShell(
 
     val shellState by controller.state.collectAsState()
     val keepaliveEnabled by controller.keepaliveEnabled.collectAsState()
+    val chatListDensity by controller.chatListDensity.collectAsState()
     val onboardingCtrl by controller.onboardingController.collectAsState()
     val browserCtrl by controller.sessionBrowserController.collectAsState()
     val consoleCtrl by controller.sessionConsoleController.collectAsState()
@@ -191,6 +193,8 @@ fun GravityWellAdaptiveShell(
                                         BoundSessionBrowserPane(
                                             controller = bCtrl,
                                             selectedSessionId = shellState.attachedSessionId,
+                                            density = chatListDensity,
+                                            onDensityChange = controller::setChatListDensity,
                                             onOpenSession = controller::openSessionInConsole,
                                             onSessionDeleted = { deletedId ->
                                                 if (shellState.attachedSessionId == deletedId) {
@@ -224,6 +228,8 @@ fun GravityWellAdaptiveShell(
                                     BoundSessionBrowserPane(
                                         controller = bCtrl,
                                         selectedSessionId = shellState.attachedSessionId,
+                                        density = chatListDensity,
+                                        onDensityChange = controller::setChatListDensity,
                                         onOpenSession = controller::openSessionInConsole,
                                         onSessionDeleted = { deletedId ->
                                             if (shellState.attachedSessionId == deletedId) {
@@ -273,6 +279,8 @@ fun GravityWellAdaptiveShell(
                                         hosts = shellState.hosts,
                                         activeHost = shellState.activeHost,
                                         keepaliveEnabled = keepaliveEnabled,
+                                        chatListDensity = chatListDensity,
+                                        onSelectChatListDensity = controller::setChatListDensity,
                                         onSetKeepaliveEnabled = controller::setKeepaliveEnabled,
                                         onSelectHost = controller::selectActiveHost,
                                         onReverifyHost = controller::openReverifyHostModal,
@@ -391,6 +399,8 @@ private fun BoundControlDeckPane(
     hosts: List<CachedHost>,
     activeHost: CachedHost?,
     keepaliveEnabled: Boolean,
+    chatListDensity: ChatListDensity,
+    onSelectChatListDensity: (ChatListDensity) -> Unit,
     onSetKeepaliveEnabled: (Boolean) -> Unit,
     onSelectHost: (String) -> Unit,
     onReverifyHost: (CachedHost) -> Unit,
@@ -404,6 +414,8 @@ private fun BoundControlDeckPane(
         hosts = hosts,
         activeHost = activeHost,
         keepaliveEnabled = keepaliveEnabled,
+        chatListDensity = chatListDensity,
+        onSelectChatListDensity = onSelectChatListDensity,
         onSelectTab = controller::selectTab,
         onRefreshAll = controller::refreshAll,
         onOpenAddMcpSheet = controller::openAddMcpSheet,
@@ -504,6 +516,8 @@ private fun BoundHostOnboardingPane(
 private fun BoundSessionBrowserPane(
     controller: SessionBrowserController,
     selectedSessionId: String?,
+    density: ChatListDensity,
+    onDensityChange: (ChatListDensity) -> Unit,
     onOpenSession: (String) -> Unit,
     onSessionDeleted: (String) -> Unit = {},
 ) {
@@ -512,6 +526,8 @@ private fun BoundSessionBrowserPane(
     SessionBrowserScreen(
         state = st,
         selectedSessionId = selectedSessionId,
+        density = density,
+        onDensityChange = onDensityChange,
         onScopeChange = controller::setScope,
         onSearchQueryChange = controller::setSearchQuery,
         onSelectWorkspace = controller::selectWorkspace,

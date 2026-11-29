@@ -69,6 +69,7 @@ import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
+import us.snakepit.gravitywell.ui.sessions.ChatListDensity
 import us.snakepit.gravitywell.ui.sessions.PermissionRuleDto
 import us.snakepit.gravitywell.ui.shell.AdaptiveShellBreakpoints
 
@@ -148,6 +149,8 @@ fun ControlDeckScreen(
     onSelectCliEnumSetting: (key: String, value: String) -> Unit = { _, _ -> },
     onCancelRiskyCliSetting: () -> Unit = {},
     onConfirmRiskyCliSetting: () -> Unit = {},
+    chatListDensity: ChatListDensity = ChatListDensity.COMFORTABLE,
+    onSelectChatListDensity: (ChatListDensity) -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -668,6 +671,7 @@ fun ControlDeckScreen(
                                     promptCompletionEnabled = state.promptCompletionEnabled,
                                     cliSettings = state.cliSettings,
                                     keepaliveEnabled = keepaliveEnabled,
+                                    chatListDensity = chatListDensity,
                                     notificationPermissionGranted = notifPermissionGranted,
                                     availableModels = state.availableModels,
                                     defaultModelId = state.defaultModelId,
@@ -690,6 +694,7 @@ fun ControlDeckScreen(
                                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         }
                                     },
+                                    onSelectChatListDensity = onSelectChatListDensity,
                                     onOpenNotificationSettings = onOpenSystemNotificationSettings,
                                     onSetDefaultModel = onSetDefaultModel,
                                     onSelectHost = onSelectHost,
@@ -1611,6 +1616,7 @@ private fun SystemSettingsTabContent(
     promptCompletionEnabled: Boolean,
     cliSettings: CliSettingsValuesDto,
     keepaliveEnabled: Boolean,
+    chatListDensity: ChatListDensity,
     notificationPermissionGranted: Boolean,
     availableModels: List<EcosystemModelItemDto>,
     defaultModelId: String?,
@@ -1624,6 +1630,7 @@ private fun SystemSettingsTabContent(
     onToggleCliBool: (key: String, enabled: Boolean) -> Unit,
     onSelectCliEnum: (key: String, value: String) -> Unit,
     onSetKeepalive: (Boolean) -> Unit,
+    onSelectChatListDensity: (ChatListDensity) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onSetDefaultModel: (model: String, thoughtLevel: String?) -> Unit,
     onSelectHost: (String) -> Unit,
@@ -1653,13 +1660,21 @@ private fun SystemSettingsTabContent(
                     onSetDefaultModel = onSetDefaultModel,
                     modifier = Modifier.weight(1f),
                 )
-                KeepaliveAndNotificationsPanel(
-                    keepaliveEnabled = keepaliveEnabled,
-                    notificationPermissionGranted = notificationPermissionGranted,
-                    onSetKeepalive = onSetKeepalive,
-                    onOpenNotificationSettings = onOpenNotificationSettings,
+                Column(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    KeepaliveAndNotificationsPanel(
+                        keepaliveEnabled = keepaliveEnabled,
+                        notificationPermissionGranted = notificationPermissionGranted,
+                        onSetKeepalive = onSetKeepalive,
+                        onOpenNotificationSettings = onOpenNotificationSettings,
+                    )
+                    ChatDensityPanel(
+                        density = chatListDensity,
+                        onSelectDensity = onSelectChatListDensity,
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1700,6 +1715,10 @@ private fun SystemSettingsTabContent(
                 isMutating = isMutating,
                 onSetDefaultModel = onSetDefaultModel,
             )
+            ChatDensityPanel(
+                density = chatListDensity,
+                onSelectDensity = onSelectChatListDensity,
+            )
             KeepaliveAndNotificationsPanel(
                 keepaliveEnabled = keepaliveEnabled,
                 notificationPermissionGranted = notificationPermissionGranted,
@@ -1724,6 +1743,69 @@ private fun SystemSettingsTabContent(
                 onRequestDeleteHost = onRequestDeleteHost,
             )
         }
+    }
+}
+
+@Composable
+private fun ChatDensityPanel(
+    density: ChatListDensity,
+    onSelectDensity: (ChatListDensity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shapes.md)
+            .background(colors.stratumBase)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+            .padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Text("Chats density", style = type.titleBar, color = colors.inkPrimary)
+        Text(
+            text = "Choose how much detail each chat row shows on the Chats screen.",
+            style = type.bodyCompact,
+            color = colors.inkSecondary,
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shapes.pill)
+                .background(colors.stratumRaised)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            ChatListDensity.entries.forEach { option ->
+                val selected = option == density
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                        .clip(shapes.pill)
+                        .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                        .clickable(role = Role.RadioButton) { onSelectDensity(option) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = option.label,
+                        style = type.labelUi,
+                        color = if (selected) colors.signalCyan else colors.inkSecondary,
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "${density.label}: ${density.description}.",
+            style = type.labelSmallUi,
+            color = colors.inkMuted,
+        )
     }
 }
 
