@@ -1489,7 +1489,11 @@ private fun NewSessionBottomSheet(
                 Text("New chat", style = type.headlineSection, color = colors.inkPrimary)
                 Text(
                     text = if (form.sourceQuickNoteId != null) {
-                        "Pick a project folder to start chatting about your quick note."
+                        if (form.sendInitialPromptImmediately) {
+                            "Pick a project folder to start chatting and send your quick note."
+                        } else {
+                            "Pick a project folder to open a new chat prefilled with your quick note."
+                        }
                     } else {
                         "Pick a workspace and model to start chatting with Antigravity."
                     },
@@ -1539,11 +1543,22 @@ private fun NewSessionBottomSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = "Send note as first message",
-                            style = type.labelSmallUi,
-                            color = colors.inkPrimary,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Send immediately",
+                                style = type.labelSmallUi,
+                                color = colors.inkPrimary,
+                            )
+                            Text(
+                                text = if (form.sendInitialPromptImmediately) {
+                                    "Note will be sent as the first message"
+                                } else {
+                                    "Off: prefills the chat input so you can review or edit first"
+                                },
+                                style = type.monoMicro,
+                                color = colors.inkSecondary,
+                            )
+                        }
                         Switch(
                             checked = form.sendInitialPromptImmediately,
                             onCheckedChange = { checked ->

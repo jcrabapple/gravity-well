@@ -35,6 +35,7 @@ import us.snakepit.gravitywell.cache.CachedQuickNote
 import us.snakepit.gravitywell.cache.GravityWellDbHelper
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.NetworkModule
+import us.snakepit.gravitywell.ui.console.SessionConsoleController
 import us.snakepit.gravitywell.ui.sessions.QUICK_NOTE_DELAY_OPTIONS
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserController
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
@@ -215,7 +216,7 @@ class QuickNoteReminderTest {
     }
 
     @Test
-    fun `starting a chat from an active quick note cancels its reminder alarm and sends or drafts the note`() = runBlocking {
+    fun `starting a chat from an active quick note prefills the chat composer by default and cancels its reminder`() = runBlocking {
         val postedPrompts = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
         var sessionCounter = 0
         server.dispatcher = object : Dispatcher() {
@@ -230,8 +231,9 @@ class QuickNoteReminderTest {
                         ).build()
                     }
                     path.endsWith("/prompt") && request.method == "POST" -> {
+                        val sid = path.removePrefix("/api/sessions/").removeSuffix("/prompt")
                         postedPrompts += path to request.body?.utf8().orEmpty()
-                        MockResponse.Builder().code(202).body("""{"status":"started","turn_id":"t_1"}""").build()
+                        MockResponse.Builder().code(202).body("""{"status":"started","session_id":"$sid","turn_id":"t_1"}""").build()
                     }
                     else -> MockResponse.Builder().code(200).body("""{"items":[],"total":0,"limit":100,"offset":0}""").build()
                 }
@@ -250,16 +252,19 @@ class QuickNoteReminderTest {
         )
         cacheStore.upsertHost(host)
         val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val gwApi = NetworkModule.createGatewayApi(server.url("/"), okHttp)
+        val suppApi = SessionSupplementaryApi.create(server.url("/"), okHttp)
         val ctrl = SessionBrowserController(
             host = host,
-            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
-            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            gatewayApi = gwApi,
+            supplementaryApi = suppApi,
             cacheStore = cacheStore,
             scope = scope,
             searchDebounceMs = 0L,
         )
 
-        // 1. Create an active quick note reminder, then start a chat for it before the alarm fires (auto-send enabled)
+        // 1. Default behavior: starting a chat from a quick note prefills the new chat composer
+        //    without auto-sending, and cancels the reminder alarm & notification.
         val nowMs = 1_700_000_000_000L
         ctrl.openQuickNoteOverlay()
         ctrl.updateQuickNoteDraft("Fix dark theme contrast in diff viewer")
@@ -271,6 +276,10 @@ class QuickNoteReminderTest {
         assertTrue(ctrl.state.value.showNewSessionSheet)
         assertEquals(note1.noteId, ctrl.state.value.newSessionForm.sourceQuickNoteId)
         assertEquals("Fix dark theme contrast in diff viewer", ctrl.state.value.newSessionForm.initialPrompt)
+        assertFalse(
+            "Starting a chat from a quick note should prefill by default instead of auto-sending",
+            ctrl.state.value.newSessionForm.sendInitialPromptImmediately,
+        )
 
         val cancelledAlarms = mutableListOf<String>()
         val cancelledNotifs = mutableListOf<String>()
@@ -286,16 +295,38 @@ class QuickNoteReminderTest {
         assertEquals(listOf(note1.noteId), cancelledNotifs)
         assertNull("Quick note must be deleted once chat starts", cacheStore.getQuickNote(note1.noteId))
         assertEquals(0, ctrl.state.value.quickNote.pendingCount)
-        assertTrue(postedPrompts.any { it.first == "/api/sessions/sess_qn_1/prompt" && it.second.contains("Fix dark theme contrast") })
+        assertFalse(
+            "Quick note must NOT be auto-sent by default",
+            postedPrompts.any { it.first == "/api/sessions/sess_qn_1/prompt" },
+        )
+        assertEquals(
+            "Fix dark theme contrast in diff viewer",
+            cacheStore.getComposerDraft("h_qn_chat", "sess_qn_1")?.draftText,
+        )
 
-        // 2. Second quick note with sendInitialPromptImmediately = false saves to composer draft and still cancels alarm
+        // Opening the new session in SessionConsoleController immediately hydrates the prefilled draft
+        val consoleCtrl = SessionConsoleController(
+            host = host,
+            sessionId = sid1,
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = gwApi,
+            supplementaryApi = suppApi,
+            cacheStore = cacheStore,
+            scope = scope,
+            fileSearchDebounceMs = 0L,
+        )
+        assertEquals("Fix dark theme contrast in diff viewer", consoleCtrl.state.value.draftText)
+        assertEquals("Fix dark theme contrast in diff viewer".length, consoleCtrl.state.value.draftCursorIndex)
+
+        // 2. Optional toggle: enabling sendInitialPromptImmediately = true still sends immediately & cancels alarm
         ctrl.openQuickNoteOverlay()
         ctrl.updateQuickNoteDraft("Draft idea for plugin marketplace")
         ctrl.selectQuickNoteDelayHours(4)
         val note2 = ctrl.saveQuickNoteReminder(nowMs = nowMs)!!
 
         ctrl.startNewChatFromQuickNote(note2.noteId)
-        ctrl.updateNewSessionForm { it.copy(sendInitialPromptImmediately = false) }
+        ctrl.updateNewSessionForm { it.copy(sendInitialPromptImmediately = true) }
         val created2 = CompletableDeferred<String>()
         ctrl.submitCreateSession(
             onCreated = { created2.complete(it) },
@@ -306,10 +337,7 @@ class QuickNoteReminderTest {
         assertEquals("sess_qn_2", sid2)
         assertTrue(note2.noteId in cancelledAlarms)
         assertNull(cacheStore.getQuickNote(note2.noteId))
-        assertFalse(postedPrompts.any { it.first == "/api/sessions/sess_qn_2/prompt" })
-        assertEquals(
-            "Draft idea for plugin marketplace",
-            cacheStore.getComposerDraft("h_qn_chat", "sess_qn_2")?.draftText,
-        )
+        assertTrue(postedPrompts.any { it.first == "/api/sessions/sess_qn_2/prompt" && it.second.contains("Draft idea for plugin marketplace") })
+        assertNull(cacheStore.getComposerDraft("h_qn_chat", "sess_qn_2"))
     }
 }

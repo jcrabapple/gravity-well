@@ -80,7 +80,7 @@ data class NewSessionFormState(
     val worktreeBranch: String = "",
     val sourceQuickNoteId: String? = null,
     val initialPrompt: String = "",
-    val sendInitialPromptImmediately: Boolean = true,
+    val sendInitialPromptImmediately: Boolean = false,
     val isSubmitting: Boolean = false,
     val error: String? = null,
 )
@@ -769,7 +769,7 @@ class SessionBrowserController(
                     cwd = defaultCwd,
                     sourceQuickNoteId = note.noteId,
                     initialPrompt = note.content,
-                    sendInitialPromptImmediately = true,
+                    sendInitialPromptImmediately = false,
                 ),
             )
         }
