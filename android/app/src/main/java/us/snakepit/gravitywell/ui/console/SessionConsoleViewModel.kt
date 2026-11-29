@@ -119,6 +119,7 @@ data class SessionConsoleUiState(
     val isLoadingSubagentTranscript: Boolean = false,
     val isSubmittingPrompt: Boolean = false,
     val errorBanner: String? = null,
+    val scrollToBottomToken: Long = 0L,
 )
 
 class SessionConsoleController(
@@ -174,6 +175,10 @@ class SessionConsoleController(
                 draftAttachments = if (cur.draftAttachments.isEmpty()) restoredAttachments else cur.draftAttachments,
             )
         }
+    }
+
+    fun requestScrollToBottom() {
+        _state.update { it.copy(scrollToBottomToken = it.scrollToBottomToken + 1L) }
     }
 
     fun syncWithGateway() {
@@ -238,6 +243,7 @@ class SessionConsoleController(
                                 session = rebuilt,
                                 streamIndicator = ConsoleStreamIndicator.RESYNCED,
                                 errorBanner = null,
+                                scrollToBottomToken = cur.scrollToBottomToken + 1L,
                             )
                         }
                     } else {
@@ -404,6 +410,11 @@ class SessionConsoleController(
                             ConsoleStreamIndicator.LIVE
                         } else {
                             cur.streamIndicator
+                        },
+                        scrollToBottomToken = if (epochResetOnEvent) {
+                            cur.scrollToBottomToken + 1L
+                        } else {
+                            cur.scrollToBottomToken
                         },
                     )
                 }
@@ -847,6 +858,7 @@ class SessionConsoleController(
                         activeAtMention = null,
                         atFileCandidates = emptyList(),
                         session = cur.session.copy(queuedFollowups = nextQueued),
+                        scrollToBottomToken = cur.scrollToBottomToken + 1L,
                     )
                 }
             } catch (t: Throwable) {
@@ -881,6 +893,7 @@ class SessionConsoleController(
                         cwd = snap.session.cwd.ifBlank { host.defaultCwd },
                     ),
                 )
+                requestScrollToBottom()
             } catch (t: Throwable) {
                 val msg = t.message ?: "Failed to send spoken prompt"
                 _state.update {

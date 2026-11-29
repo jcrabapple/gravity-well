@@ -568,6 +568,7 @@ class ShellController(
 
         val current = _sessionConsoleController.value
         if (current != null && current.state.value.session.sessionId == sessionId && current.state.value.hostId == host.hostId) {
+            current.requestScrollToBottom()
             current.onWsConnectionStateChanged(_state.value.wsState)
             current.syncWithGateway()
             return

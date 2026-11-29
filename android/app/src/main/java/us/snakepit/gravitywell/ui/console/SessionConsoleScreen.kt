@@ -54,11 +54,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -165,7 +168,18 @@ fun SessionConsoleScreen(
     val context = LocalContext.current
     val uiScope = rememberCoroutineScope()
 
-    val listState = rememberLazyListState()
+    val initialAnchorIndex = remember(state.session.sessionId) {
+        ConsoleScrollPolicy.bottomAnchorIndex(state.session.ledger.size)
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialAnchorIndex,
+    )
+    var stickToBottom by remember(state.session.sessionId) { mutableStateOf(true) }
+    var hasSnappedToBottom by remember(state.session.sessionId) { mutableStateOf(false) }
+    var lastObservedLedgerSize by remember(state.session.sessionId) { mutableIntStateOf(0) }
+    var programmaticScrollDepth by remember(state.session.sessionId) { mutableIntStateOf(0) }
+    var userScrollInProgress by remember(state.session.sessionId) { mutableStateOf(false) }
+    var lastHandledScrollToken by remember(state.session.sessionId) { mutableLongStateOf(state.scrollToBottomToken) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var stepsChecklistExpanded by remember { mutableStateOf(false) }
     var pendingMicAction by remember { mutableStateOf<String?>(null) }
@@ -348,12 +362,35 @@ fun SessionConsoleScreen(
     val isNearBottom by remember {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
-            val total = layoutInfo.totalItemsCount
-            if (total == 0) {
-                true
-            } else {
-                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisible >= total - 2
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()
+            ConsoleScrollPolicy.isNearBottom(
+                totalItemsCount = layoutInfo.totalItemsCount,
+                canScrollForward = listState.canScrollForward,
+                lastVisibleIndex = lastVisible?.index,
+                lastVisibleEndOffset = lastVisible?.let { it.offset + it.size },
+                viewportEndOffset = layoutInfo.viewportEndOffset,
+            )
+        }
+    }
+
+    // Track manual user scroll separately from programmatic/history updates so resumed chats
+    // and bulk history syncs always land at the newest message while manual scroll-up stays put.
+    LaunchedEffect(listState, state.session.sessionId) {
+        snapshotFlow {
+            ScrollTrackingSnapshot(
+                isScrollInProgress = listState.isScrollInProgress,
+                isNearBottom = isNearBottom,
+                totalItemsCount = listState.layoutInfo.totalItemsCount,
+                isProgrammaticScroll = programmaticScrollDepth > 0,
+            )
+        }.collect { snap ->
+            if (snap.totalItemsCount == 0) return@collect
+            if (snap.isScrollInProgress && !snap.isProgrammaticScroll) {
+                userScrollInProgress = true
+                stickToBottom = snap.isNearBottom
+            } else if (!snap.isScrollInProgress && userScrollInProgress) {
+                userScrollInProgress = false
+                stickToBottom = snap.isNearBottom
             }
         }
     }
@@ -367,10 +404,55 @@ fun SessionConsoleScreen(
         }
     }
 
-    LaunchedEffect(state.session.ledger.size, tailSignature) {
-        if (state.session.ledger.isNotEmpty() && isNearBottom) {
-            listState.animateScrollToItem(state.session.ledger.lastIndex)
+    val isStreamingTail = remember(state.session.ledger) {
+        when (val last = state.session.ledger.lastOrNull()) {
+            is LedgerItem.AgentProse -> last.isStreaming
+            is LedgerItem.ThoughtBlock -> last.isStreaming
+            else -> false
         }
+    }
+
+    LaunchedEffect(
+        state.session.sessionId,
+        state.session.ledger.size,
+        tailSignature,
+        state.scrollToBottomToken,
+    ) {
+        val currentSize = state.session.ledger.size
+        val explicitScrollRequested = state.scrollToBottomToken != lastHandledScrollToken
+        if (explicitScrollRequested) {
+            lastHandledScrollToken = state.scrollToBottomToken
+            stickToBottom = true
+            hasSnappedToBottom = false
+        }
+        if (currentSize == 0) {
+            lastObservedLedgerSize = 0
+            hasSnappedToBottom = false
+            return@LaunchedEffect
+        }
+        val shouldFollow = stickToBottom || !hasSnappedToBottom
+        if (shouldFollow) {
+            val targetIndex = ConsoleScrollPolicy.bottomAnchorIndex(currentSize)
+            val snapInstantly = ConsoleScrollPolicy.shouldSnapInstantly(
+                hasSnappedToBottom = hasSnappedToBottom,
+                previousLedgerSize = lastObservedLedgerSize,
+                currentLedgerSize = currentSize,
+                streamIndicator = state.streamIndicator,
+                isStreamingTail = isStreamingTail,
+            )
+            programmaticScrollDepth++
+            try {
+                if (snapInstantly) {
+                    listState.scrollToItem(targetIndex)
+                } else {
+                    listState.animateScrollToItem(targetIndex)
+                }
+                hasSnappedToBottom = true
+            } finally {
+                programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
+            }
+        }
+        lastObservedLedgerSize = currentSize
     }
 
     Column(
@@ -417,7 +499,15 @@ fun SessionConsoleScreen(
                     onExpandSwarmTool(worker.ledgerItemId)
                     val idx = state.session.ledger.indexOfFirst { it.id == worker.ledgerItemId }
                     if (idx >= 0) {
-                        uiScope.launch { listState.animateScrollToItem(idx) }
+                        uiScope.launch {
+                            stickToBottom = false
+                            programmaticScrollDepth++
+                            try {
+                                listState.animateScrollToItem(idx)
+                            } finally {
+                                programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
+                            }
+                        }
                     }
                 },
                 onOpenSwarmBoard = onOpenSwarmBoard,
@@ -521,7 +611,7 @@ fun SessionConsoleScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(top = spacing.lg, bottom = spacing.xl),
+                    contentPadding = PaddingValues(top = spacing.lg, bottom = spacing.md),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -552,11 +642,14 @@ fun SessionConsoleScreen(
                             is LedgerItem.SystemNotice -> SystemNoticeStratum(entry)
                         }
                     }
+                    item(key = LEDGER_BOTTOM_ANCHOR_KEY) {
+                        Spacer(modifier = Modifier.fillMaxWidth().height(1.dp))
+                    }
                 }
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = !isNearBottom && state.session.ledger.isNotEmpty(),
+                visible = !isNearBottom && !stickToBottom && state.session.ledger.isNotEmpty(),
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -572,7 +665,15 @@ fun SessionConsoleScreen(
                         .clickable {
                             uiScope.launch {
                                 if (state.session.ledger.isNotEmpty()) {
-                                    listState.animateScrollToItem(state.session.ledger.lastIndex)
+                                    stickToBottom = true
+                                    programmaticScrollDepth++
+                                    try {
+                                        listState.animateScrollToItem(
+                                            ConsoleScrollPolicy.bottomAnchorIndex(state.session.ledger.size),
+                                        )
+                                    } finally {
+                                        programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
+                                    }
                                 }
                             }
                         },
@@ -853,7 +954,15 @@ fun SessionConsoleScreen(
                 onExpandSwarmTool(worker.ledgerItemId)
                 val idx = state.session.ledger.indexOfFirst { it.id == worker.ledgerItemId }
                 if (idx >= 0) {
-                    uiScope.launch { listState.animateScrollToItem(idx) }
+                    uiScope.launch {
+                        stickToBottom = false
+                        programmaticScrollDepth++
+                        try {
+                            listState.animateScrollToItem(idx)
+                        } finally {
+                            programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
+                        }
+                    }
                 }
             },
             onDismiss = onDismissSwarmBoard,
@@ -1066,5 +1175,55 @@ private suspend fun readPickedUriBounded(
         onOversized(name, AttachmentSniffer.MAX_ATTACHMENT_BYTES + 1L)
     } else {
         onValidRead(name, mime, readResult)
+    }
+}
+
+internal const val LEDGER_BOTTOM_ANCHOR_KEY = "__ledger_bottom_anchor__"
+
+private data class ScrollTrackingSnapshot(
+    val isScrollInProgress: Boolean,
+    val isNearBottom: Boolean,
+    val totalItemsCount: Int,
+    val isProgrammaticScroll: Boolean,
+)
+
+internal object ConsoleScrollPolicy {
+    fun bottomAnchorIndex(ledgerSize: Int): Int = if (ledgerSize > 0) ledgerSize else 0
+
+    fun isNearBottom(
+        totalItemsCount: Int,
+        canScrollForward: Boolean,
+        lastVisibleIndex: Int?,
+        lastVisibleEndOffset: Int?,
+        viewportEndOffset: Int,
+        nearBottomSlopPx: Int = 120,
+    ): Boolean {
+        if (totalItemsCount == 0 || !canScrollForward || lastVisibleIndex == null) {
+            return true
+        }
+        if (lastVisibleIndex >= totalItemsCount - 1) {
+            return true
+        }
+        if (lastVisibleIndex == totalItemsCount - 2 && lastVisibleEndOffset != null) {
+            return lastVisibleEndOffset <= viewportEndOffset + nearBottomSlopPx
+        }
+        return false
+    }
+
+    fun shouldSnapInstantly(
+        hasSnappedToBottom: Boolean,
+        previousLedgerSize: Int,
+        currentLedgerSize: Int,
+        streamIndicator: ConsoleStreamIndicator,
+        isStreamingTail: Boolean,
+    ): Boolean {
+        if (!hasSnappedToBottom) return true
+        if (streamIndicator == ConsoleStreamIndicator.REPLAYING || streamIndicator == ConsoleStreamIndicator.RESYNCED) {
+            return true
+        }
+        val delta = currentLedgerSize - previousLedgerSize
+        if (delta > 2 || delta < 0) return true
+        if (isStreamingTail && delta == 0) return true
+        return false
     }
 }

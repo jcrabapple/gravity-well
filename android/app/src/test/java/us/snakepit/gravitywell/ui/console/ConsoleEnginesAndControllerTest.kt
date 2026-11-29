@@ -1272,6 +1272,210 @@ class ConsoleEnginesAndControllerTest {
         assertNull(ctrl.state.value.gitActionNotice)
     }
 
+    @Test
+    fun `console scroll policy starts resumed chats at bottom anchor and respects manual scroll up`() {
+        assertEquals(0, ConsoleScrollPolicy.bottomAnchorIndex(0))
+        assertEquals(25, ConsoleScrollPolicy.bottomAnchorIndex(25))
+
+        // Empty list or short list that cannot scroll forward is always near bottom
+        assertTrue(
+            ConsoleScrollPolicy.isNearBottom(
+                totalItemsCount = 0,
+                canScrollForward = false,
+                lastVisibleIndex = null,
+                lastVisibleEndOffset = null,
+                viewportEndOffset = 800,
+            ),
+        )
+        assertTrue(
+            ConsoleScrollPolicy.isNearBottom(
+                totalItemsCount = 3,
+                canScrollForward = false,
+                lastVisibleIndex = 2,
+                lastVisibleEndOffset = 400,
+                viewportEndOffset = 800,
+            ),
+        )
+
+        // Bottom anchor visible -> near bottom
+        assertTrue(
+            ConsoleScrollPolicy.isNearBottom(
+                totalItemsCount = 26,
+                canScrollForward = true,
+                lastVisibleIndex = 25,
+                lastVisibleEndOffset = 840,
+                viewportEndOffset = 800,
+            ),
+        )
+
+        // Newest message visible with bottom within slop -> near bottom
+        assertTrue(
+            ConsoleScrollPolicy.isNearBottom(
+                totalItemsCount = 26,
+                canScrollForward = true,
+                lastVisibleIndex = 24,
+                lastVisibleEndOffset = 880,
+                viewportEndOffset = 800,
+            ),
+        )
+
+        // Tall newest message scrolled far up from its bottom -> NOT near bottom
+        assertFalse(
+            ConsoleScrollPolicy.isNearBottom(
+                totalItemsCount = 26,
+                canScrollForward = true,
+                lastVisibleIndex = 24,
+                lastVisibleEndOffset = 1500,
+                viewportEndOffset = 800,
+            ),
+        )
+
+        // Scrolled up to older messages -> NOT near bottom
+        assertFalse(
+            ConsoleScrollPolicy.isNearBottom(
+                totalItemsCount = 26,
+                canScrollForward = true,
+                lastVisibleIndex = 4,
+                lastVisibleEndOffset = 800,
+                viewportEndOffset = 800,
+            ),
+        )
+
+        // Instant snap for initial open/resume, history replay, bulk loads, and streaming tail growth
+        assertTrue(
+            ConsoleScrollPolicy.shouldSnapInstantly(
+                hasSnappedToBottom = false,
+                previousLedgerSize = 0,
+                currentLedgerSize = 25,
+                streamIndicator = ConsoleStreamIndicator.LIVE,
+                isStreamingTail = false,
+            ),
+        )
+        assertTrue(
+            ConsoleScrollPolicy.shouldSnapInstantly(
+                hasSnappedToBottom = true,
+                previousLedgerSize = 10,
+                currentLedgerSize = 30,
+                streamIndicator = ConsoleStreamIndicator.LIVE,
+                isStreamingTail = false,
+            ),
+        )
+        assertTrue(
+            ConsoleScrollPolicy.shouldSnapInstantly(
+                hasSnappedToBottom = true,
+                previousLedgerSize = 10,
+                currentLedgerSize = 11,
+                streamIndicator = ConsoleStreamIndicator.REPLAYING,
+                isStreamingTail = false,
+            ),
+        )
+        assertTrue(
+            ConsoleScrollPolicy.shouldSnapInstantly(
+                hasSnappedToBottom = true,
+                previousLedgerSize = 10,
+                currentLedgerSize = 10,
+                streamIndicator = ConsoleStreamIndicator.LIVE,
+                isStreamingTail = true,
+            ),
+        )
+        // Animated scroll for a single new non-streaming message in a live chat already at bottom
+        assertFalse(
+            ConsoleScrollPolicy.shouldSnapInstantly(
+                hasSnappedToBottom = true,
+                previousLedgerSize = 10,
+                currentLedgerSize = 11,
+                streamIndicator = ConsoleStreamIndicator.LIVE,
+                isStreamingTail = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `console controller requests scroll to bottom on reopen, epoch resync, and prompt submit`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.url.encodedPath == "/api/sessions/sess_resume" && request.method == "GET" -> {
+                        MockResponse.Builder().code(200).body(
+                            """{
+                              "session_id":"sess_resume",
+                              "title":"Resumed Chat",
+                              "title_source":"acp",
+                              "cwd":"/home/jason/projects/gravity-well",
+                              "status":"idle",
+                              "is_live":true,
+                              "sandbox":false,
+                              "cursor":2,
+                              "seq":2,
+                              "updated_at":"2026-11-29T11:00:00Z"
+                            }""",
+                        ).build()
+                    }
+                    request.url.encodedPath == "/api/sessions/sess_resume/events" -> {
+                        MockResponse.Builder().code(200).body(
+                            """{
+                              "session_id":"sess_resume",
+                              "after":0,
+                              "min_cursor_retained":1,
+                              "latest_cursor":2,
+                              "truncated":true,
+                              "events":[
+                                {"seq":1,"cursor":1,"type":"user_message_chunk","ts":"2026-11-29T10:59:00Z","payload":{"text":"Hello"}},
+                                {"seq":2,"cursor":2,"type":"agent_message_chunk","ts":"2026-11-29T10:59:05Z","payload":{"text":"Hi there!"}}
+                              ]
+                            }""",
+                        ).build()
+                    }
+                    request.url.encodedPath == "/api/sessions/sess_resume/queue" -> {
+                        MockResponse.Builder().code(200).body("""{"items":[],"paused":false}""").build()
+                    }
+                    request.url.encodedPath == "/api/sessions/sess_resume/prompt" && request.method == "POST" -> {
+                        MockResponse.Builder().code(202).body("""{"status":"started","session_id":"sess_resume","turn_id":"t_scroll"}""").build()
+                    }
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h_scroll",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-29T10:00:00Z",
+            lastVerifiedAt = "2026-11-29T10:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_resume",
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            fileSearchDebounceMs = 0L,
+        )
+
+        assertEquals(0L, ctrl.state.value.scrollToBottomToken)
+        ctrl.requestScrollToBottom()
+        assertEquals(1L, ctrl.state.value.scrollToBottomToken)
+
+        // Resynced/truncated history load increments scrollToBottomToken so UI snaps to newest message
+        ctrl.syncWithGateway()
+        awaitCondition { ctrl.state.value.session.ledger.size == 2 }
+        assertTrue(ctrl.state.value.scrollToBottomToken >= 2L)
+
+        val tokenBeforePrompt = ctrl.state.value.scrollToBottomToken
+        ctrl.updateDraft("Follow-up message")
+        ctrl.submitComposerPrompt()
+        awaitCondition { ctrl.state.value.scrollToBottomToken > tokenBeforePrompt }
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
