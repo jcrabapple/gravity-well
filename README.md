@@ -6,7 +6,7 @@ Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) w
 
 ## Highlights
 
-- **Chat-first Android UI:** 4-tab navigation (**Chats**, **Actions**, **Status**, **Settings**), right-aligned user bubbles, full-width streaming Markdown with code copy, collapsible Thinking and Tool cards with Unified/Word diff views, smart auto-scroll, and adaptive tablet two-pane layout (`>=600dp`).
+- **Chat-first Android UI:** 4-tab navigation (**Chats**, **Actions**, **Status**, **Settings**), **Comfortable** and **Compact** Chats list density options, right-aligned user bubbles, full-width streaming Markdown with code copy, collapsible Thinking and Tool cards with Unified/Word diff views, smart auto-scroll, and adaptive tablet two-pane layout (`>=600dp`).
 - **Opt-In Proactive Actions (Personal Assistant):** Optional gateway scheduler (`GRAVITY_WELL_ACTIONS_ENABLED=1`) with **Inbox / Jobs / Issues** views, cron & one-shot timers, zero-token pre-flight gates, quota-floor guardrails, `auto_sandbox` default ACP execution, `[SILENT]` noise suppression, unified diff vs previous run, one-tap **Continue in Chat**, native Gravity Well Android notifications (live WebSocket + periodic background sync), and conversational self-scheduling via `gravity-well-actions` MCP + OpenKnowledge memory.
 - **Quick Notes & Reminders:** Capture thoughts from the Chats hub with 1h–24h scheduled local reminders (`AlarmManager`), snooze/copy controls, and one-tap **Start Chat** from any note.
 - **Antigravity CLI Parity Tools:** In-chat Git working-tree diff review & actions, ripgrep workspace full-text code search, non-blocking `/btw` side questions, subagent/Swarm board inspection, host folder picker, and Settings management for Skills, Rules, Hooks, Projects, and Plugin discovery.
@@ -119,7 +119,7 @@ Your gateway URL will be `https://<machine>.<tailnet>.ts.net`.
    ```
 2. Install on your Android device (Android 8.0 / API 26+):
    - Sideload the APK directly on-device, **or**
-   - Install via ADB: `adb install -r gravity-well-v2.0.0.apk`
+   - Install via ADB: `adb install -r gravity-well-v2.1.0.apk`
 
 ### Pair With Your Gateway
 
