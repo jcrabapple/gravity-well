@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Insights
@@ -48,7 +49,10 @@ import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.net.WsConnectionState
 import us.snakepit.gravitywell.service.GravityWellNotifications
+import us.snakepit.gravitywell.service.QuickNoteReminderScheduler
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.actions.ActionsController
+import us.snakepit.gravitywell.ui.actions.ActionsScreen
 import us.snakepit.gravitywell.ui.console.ConsoleQuickAttachBay
 import us.snakepit.gravitywell.ui.console.SessionConsoleController
 import us.snakepit.gravitywell.ui.console.SessionConsoleScreen
@@ -77,8 +81,10 @@ fun GravityWellAdaptiveShell(
     val onboardingCtrl by controller.onboardingController.collectAsState()
     val browserCtrl by controller.sessionBrowserController.collectAsState()
     val consoleCtrl by controller.sessionConsoleController.collectAsState()
+    val actionsCtrl by controller.actionsController.collectAsState()
     val observatoryCtrl by controller.observatoryController.collectAsState()
     val deckCtrl by controller.controlDeckController.collectAsState()
+    val actionsBadgeSummary = actionsCtrl?.state?.collectAsState()?.value?.summary
 
     val colors = GravityWellTheme.colors
     val spacing = GravityWellTheme.spacing
@@ -133,6 +139,8 @@ fun GravityWellAdaptiveShell(
                     activeDestination = shellState.destination,
                     activeHost = shellState.activeHost,
                     wsState = shellState.wsState,
+                    actionsUnreadCount = actionsBadgeSummary?.unreadInbox ?: 0,
+                    actionsIssuesCount = (actionsBadgeSummary?.issuesCount ?: 0) + (actionsBadgeSummary?.awaitingApproval ?: 0),
                     onSelectDestination = controller::selectDestination,
                     onOpenHostSwitcher = { controller.setShowHostSwitcher(true) },
                 )
@@ -145,11 +153,12 @@ fun GravityWellAdaptiveShell(
                     .fillMaxHeight(),
             ) {
                 // Top Persistent Host Bar on Sessions / Observatory / Deck (and Quick-Attach Console)
-                val showTopHostBar = shellState.destination != TopLevelDestination.CONSOLE ||
-                    shellState.attachedSessionId == null ||
-                    layout.showTwoPaneSessionsConsole
+                // On >=600dp two-pane Sessions+Console, render PersistentHostTopBar only over the left
+                // master column so it never stacks above ConsoleTopBar in the detail pane.
+                val showFullWidthTopHostBar = !layout.showTwoPaneSessionsConsole &&
+                    (shellState.destination != TopLevelDestination.CONSOLE || shellState.attachedSessionId == null)
 
-                if (showTopHostBar) {
+                if (showFullWidthTopHostBar) {
                     PersistentHostTopBar(
                         destination = shellState.destination,
                         host = shellState.activeHost,
@@ -166,22 +175,30 @@ fun GravityWellAdaptiveShell(
                     if (layout.showTwoPaneSessionsConsole) {
                         // >= 600dp Expanded Two-Pane Instrument Bench: 360dp Sessions + Console Detail
                         Row(modifier = Modifier.fillMaxSize()) {
-                            Box(
+                            Column(
                                 modifier = Modifier
                                     .width(360.dp)
                                     .fillMaxHeight(),
                             ) {
-                                browserCtrl?.let { bCtrl ->
-                                    BoundSessionBrowserPane(
-                                        controller = bCtrl,
-                                        selectedSessionId = shellState.attachedSessionId,
-                                        onOpenSession = controller::openSessionInConsole,
-                                        onSessionDeleted = { deletedId ->
-                                            if (shellState.attachedSessionId == deletedId) {
-                                                controller.detachActiveConsoleSession()
-                                            }
-                                        },
-                                    )
+                                PersistentHostTopBar(
+                                    destination = TopLevelDestination.SESSIONS,
+                                    host = shellState.activeHost,
+                                    wsState = shellState.wsState,
+                                    onOpenHostSwitcher = { controller.setShowHostSwitcher(true) },
+                                )
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    browserCtrl?.let { bCtrl ->
+                                        BoundSessionBrowserPane(
+                                            controller = bCtrl,
+                                            selectedSessionId = shellState.attachedSessionId,
+                                            onOpenSession = controller::openSessionInConsole,
+                                            onSessionDeleted = { deletedId ->
+                                                if (shellState.attachedSessionId == deletedId) {
+                                                    controller.detachActiveConsoleSession()
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             VerticalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
@@ -228,6 +245,17 @@ fun GravityWellAdaptiveShell(
                                 )
                             }
 
+                            TopLevelDestination.ACTIONS -> {
+                                actionsCtrl?.let { actCtrl ->
+                                    BoundActionsPane(
+                                        controller = actCtrl,
+                                        onContinueInChat = { sessionId ->
+                                            controller.openSessionInConsole(sessionId)
+                                        },
+                                    )
+                                }
+                            }
+
                             TopLevelDestination.OBSERVATORY -> {
                                 observatoryCtrl?.let { obsCtrl ->
                                     BoundObservatoryPane(
@@ -261,6 +289,8 @@ fun GravityWellAdaptiveShell(
                     HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
                     VernierNavigationBar(
                         activeDestination = shellState.destination,
+                        actionsUnreadCount = actionsBadgeSummary?.unreadInbox ?: 0,
+                        actionsIssuesCount = (actionsBadgeSummary?.issuesCount ?: 0) + (actionsBadgeSummary?.awaitingApproval ?: 0),
                         onSelectDestination = controller::selectDestination,
                     )
                 }
@@ -279,6 +309,40 @@ fun GravityWellAdaptiveShell(
             onDismiss = { controller.setShowHostSwitcher(false) },
         )
     }
+}
+
+@Composable
+private fun BoundActionsPane(
+    controller: ActionsController,
+    onContinueInChat: (String) -> Unit,
+) {
+    val st by controller.state.collectAsState()
+    ActionsScreen(
+        state = st,
+        onSelectSubTab = controller::selectSubTab,
+        onSelectInboxFilter = controller::selectInboxFilter,
+        onSearchQueryChange = controller::setSearchQuery,
+        onRefresh = controller::refreshAll,
+        onOpenRun = controller::openRun,
+        onCloseRunDetail = controller::closeRunDetail,
+        onSetReportViewMode = controller::setReportViewMode,
+        onToggleStarRun = controller::toggleStarRun,
+        onToggleArchiveRun = controller::toggleArchiveRun,
+        onRetryRun = controller::retryRun,
+        onCancelRun = controller::cancelRun,
+        onContinueInChat = { runId -> controller.continueRunInChat(runId, onContinueInChat) },
+        onOpenNewJobSheet = controller::openNewJobSheet,
+        onOpenEditJobSheet = controller::openEditJobSheet,
+        onDismissJobEditor = controller::dismissJobEditorSheet,
+        onUpdateJobForm = controller::updateJobForm,
+        onSubmitJobForm = controller::submitJobForm,
+        onToggleJobEnabled = controller::toggleJobEnabled,
+        onRunJobNow = controller::runJobNow,
+        onRequestDeleteJob = controller::requestDeleteJob,
+        onCancelDeleteJob = controller::cancelDeleteJob,
+        onConfirmDeleteJob = controller::confirmDeleteJob,
+        onDismissBanners = controller::dismissBanners,
+    )
 }
 
 @Composable
@@ -362,6 +426,7 @@ private fun BoundControlDeckPane(
         onSetPluginStrict = controller::setPluginValidateStrict,
         onValidatePlugin = controller::validatePluginTarget,
         onInstallPlugin = controller::installPluginTarget,
+        onInstallDiscoveredPlugin = controller::installDiscoveredPlugin,
         onTogglePluginEnabled = controller::togglePluginEnabled,
         onRequestUninstallPlugin = controller::requestUninstallPlugin,
         onCancelUninstallPlugin = controller::cancelUninstallPlugin,
@@ -374,9 +439,29 @@ private fun BoundControlDeckPane(
         onRequestDeleteAgent = controller::requestDeleteAgent,
         onCancelDeleteAgent = controller::cancelDeleteAgent,
         onConfirmDeleteAgent = controller::confirmDeleteAgent,
+        onOpenNewSkillSheet = controller::openNewSkillSheet,
+        onOpenEditSkillSheet = controller::openEditSkillSheet,
+        onDismissSkillEditor = controller::dismissSkillEditorSheet,
+        onUpdateSkillForm = controller::updateSkillForm,
+        onSubmitSkillForm = controller::submitSkillForm,
+        onDeleteSkill = controller::requestDeleteSkill,
+        onCancelDeleteSkill = controller::cancelDeleteSkill,
+        onConfirmDeleteSkill = controller::confirmDeleteSkill,
+        onOpenNewRuleSheet = controller::openNewRuleSheet,
+        onOpenEditRuleSheet = controller::openEditRuleSheet,
+        onDismissRuleEditor = controller::dismissRuleEditorSheet,
+        onUpdateRuleForm = controller::updateRuleForm,
+        onSubmitRuleForm = controller::submitRuleForm,
+        onDeleteRule = controller::requestDeleteRule,
+        onCancelDeleteRule = controller::cancelDeleteRule,
+        onConfirmDeleteRule = controller::confirmDeleteRule,
         onRefreshRules = controller::refreshPermissionRules,
         onRevokeRule = controller::revokePermissionRule,
         onToggleAllowlistedSetting = controller::updateAllowlistedSetting,
+        onToggleCliBoolSetting = controller::requestOrUpdateCliBoolSetting,
+        onSelectCliEnumSetting = controller::requestOrUpdateCliEnumSetting,
+        onCancelRiskyCliSetting = controller::cancelRiskyCliSetting,
+        onConfirmRiskyCliSetting = controller::confirmRiskyCliSetting,
         onSetDefaultModel = controller::updateGatewayDefaultModel,
         onSetKeepaliveEnabled = onSetKeepaliveEnabled,
         onOpenSystemNotificationSettings = { GravityWellNotifications.openSystemNotificationSettings(context) },
@@ -422,6 +507,7 @@ private fun BoundSessionBrowserPane(
     onOpenSession: (String) -> Unit,
     onSessionDeleted: (String) -> Unit = {},
 ) {
+    val appCtx = LocalContext.current.applicationContext
     val st by controller.state.collectAsState()
     SessionBrowserScreen(
         state = st,
@@ -431,6 +517,7 @@ private fun BoundSessionBrowserPane(
         onSelectWorkspace = controller::selectWorkspace,
         onToggleRadar = controller::toggleRadarExpanded,
         onRefresh = controller::refresh,
+        onLoadMore = controller::loadMore,
         onOpenNewSession = controller::openNewSessionSheet,
         onSessionClick = { item -> controller.onSessionRowClick(item, onOpenSession) },
         onRenameRequest = controller::openRenameDialog,
@@ -458,9 +545,47 @@ private fun BoundSessionBrowserPane(
         onSubmitRename = controller::submitRename,
         onDismissNewSession = controller::dismissNewSessionSheet,
         onUpdateNewSessionForm = controller::updateNewSessionForm,
+        onOpenFolderPicker = { target -> controller.openFolderPicker(target) },
+        onDismissFolderPicker = controller::dismissFolderPicker,
+        onNavigateFolderPicker = controller::navigateFolderPicker,
+        onNavigateFolderPickerUp = controller::navigateFolderPickerUp,
+        onToggleFolderPickerHidden = controller::toggleFolderPickerShowHidden,
+        onUpdateFolderPickerFilter = controller::updateFolderPickerFilter,
+        onConfirmFolderPicker = controller::confirmFolderPickerSelection,
         onAddExtraDir = controller::addExtraDirectoryChip,
         onRemoveExtraDir = controller::removeExtraDirectoryChip,
-        onSubmitCreateSession = { controller.submitCreateSession(onOpenSession) },
+        onSubmitCreateSession = {
+            controller.submitCreateSession(
+                onCreated = onOpenSession,
+                cancelQuickNoteAlarm = { id -> QuickNoteReminderScheduler.cancelReminder(appCtx, id) },
+                cancelQuickNoteNotification = { id -> GravityWellNotifications.cancelQuickNoteNotification(appCtx, id) },
+            )
+        },
+        onOpenQuickNote = { controller.openQuickNoteOverlay() },
+        onDismissQuickNote = controller::dismissQuickNoteOverlay,
+        onUpdateQuickNoteDraft = controller::updateQuickNoteDraft,
+        onSelectQuickNoteDelayHours = controller::selectQuickNoteDelayHours,
+        onSaveQuickNote = {
+            controller.saveQuickNoteReminder(
+                scheduleAlarm = { note -> QuickNoteReminderScheduler.scheduleReminder(appCtx, note) },
+            )
+        },
+        onSnoozeQuickNote = { noteId ->
+            controller.snoozeQuickNote1h(
+                noteId = noteId,
+                scheduleAlarm = { note -> QuickNoteReminderScheduler.scheduleReminder(appCtx, note) },
+                cancelNotification = { id -> GravityWellNotifications.cancelQuickNoteNotification(appCtx, id) },
+            )
+        },
+        onDeleteQuickNote = { noteId ->
+            controller.deleteQuickNote(
+                noteId = noteId,
+                cancelAlarm = { id -> QuickNoteReminderScheduler.cancelReminder(appCtx, id) },
+                cancelNotification = { id -> GravityWellNotifications.cancelQuickNoteNotification(appCtx, id) },
+            )
+        },
+        onToggleQuickNotesBanner = controller::toggleQuickNotesBannerExpanded,
+        onStartChatFromQuickNote = controller::startNewChatFromQuickNote,
         onDismissNotices = controller::dismissNotices,
     )
 }
@@ -516,10 +641,41 @@ private fun BoundConsoleOrQuickAttachPane(
             onOpenConfigSheet = { consoleCtrl.setShowConfigSheet(true) },
             onDismissConfigSheet = { consoleCtrl.setShowConfigSheet(false) },
             onUpdateLiveConfig = consoleCtrl::updateLiveConfig,
+            onCompactNow = consoleCtrl::runCompactNow,
+            onQuickSwitchMode = { mode -> consoleCtrl.updateLiveConfig(mode = mode) },
+            onQuoteText = { text -> consoleCtrl.quoteTextIntoComposer(text) },
+            onOpenChanges = { consoleCtrl.openChangesSheet() },
+            onDismissChanges = consoleCtrl::closeChangesSheet,
+            onSelectChangesScope = consoleCtrl::setChangesScope,
+            onRefreshChanges = { consoleCtrl.refreshGitChanges() },
+            onStageGitPath = consoleCtrl::stageGitFile,
+            onUnstageGitPath = consoleCtrl::unstageGitFile,
+            onDiscardGitPath = consoleCtrl::discardGitFile,
+            onCommentGitFile = consoleCtrl::commentOnGitDiff,
+            onUpdateCommitMessage = consoleCtrl::updateCommitMessage,
+            onToggleCommitAmend = consoleCtrl::toggleCommitAmend,
+            onCommitGitChanges = consoleCtrl::commitGitChanges,
+            onPushGitChanges = consoleCtrl::pushGitChanges,
+            onDismissGitNotice = consoleCtrl::dismissGitActionNotice,
+            onOpenCodeSearch = { consoleCtrl.openCodeSearchSheet() },
+            onDismissCodeSearch = consoleCtrl::closeCodeSearchSheet,
+            onUpdateCodeSearchQuery = consoleCtrl::updateCodeSearchQuery,
+            onSelectCodeSearchHit = consoleCtrl::insertCodeSearchHitIntoComposer,
+            onSelectSideQuestionIndex = consoleCtrl::selectSideQuestionIndex,
+            onPromoteSideQuestion = consoleCtrl::promoteSideQuestionToComposer,
+            onDismissSideQuestion = consoleCtrl::dismissSideQuestionCard,
+            onOpenSwarmBoard = consoleCtrl::openSwarmSheet,
+            onDismissSwarmBoard = consoleCtrl::closeSwarmSheet,
+            onRefreshSubagents = consoleCtrl::refreshSubagents,
+            onOpenSubagentTranscript = consoleCtrl::openSubagentTranscript,
+            onBackToSubagents = consoleCtrl::clearSubagentTranscript,
+            onMessageWorker = consoleCtrl::mentionWorkerInComposer,
             onOpenArtifacts = consoleCtrl::openArtifactsSheet,
             onDismissArtifacts = consoleCtrl::closeArtifactsSheet,
             onSelectArtifact = consoleCtrl::openArtifactItem,
             onBackToArtifactList = consoleCtrl::clearSelectedArtifact,
+            onApproveArtifact = consoleCtrl::approveArtifact,
+            onCommentArtifact = consoleCtrl::commentOnArtifact,
             onOpenWorkspaceRules = consoleCtrl::openWorkspaceRulesSheet,
             onDismissWorkspaceRules = consoleCtrl::closeWorkspaceRulesSheet,
             onRevokeWorkspaceRule = consoleCtrl::revokeWorkspaceRule,
@@ -547,6 +703,7 @@ private fun BoundConsoleOrQuickAttachPane(
             onToggleSlashBar = consoleCtrl::toggleSlashCommandChips,
             onSelectSlashCommand = consoleCtrl::selectSlashCommandChip,
             onSelectAtFile = consoleCtrl::selectAtFileCandidate,
+            onSelectAtMention = consoleCtrl::selectAtMentionCandidate,
             onSubmitPrompt = consoleCtrl::submitComposerPrompt,
             onDismissErrorBanner = consoleCtrl::dismissErrorBanner,
         )
@@ -560,6 +717,8 @@ fun VernierNavigationBar(
     activeDestination: TopLevelDestination,
     onSelectDestination: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier,
+    actionsUnreadCount: Int = 0,
+    actionsIssuesCount: Int = 0,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -583,6 +742,8 @@ fun VernierNavigationBar(
     ) {
         TopLevelDestination.primaryTabs.forEach { dest ->
             val selected = dest == highlightedTab
+            val showDot = dest == TopLevelDestination.ACTIONS && (actionsUnreadCount > 0 || actionsIssuesCount > 0)
+            val dotColor = if (actionsIssuesCount > 0) colors.signalCrimson else colors.signalCyan
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -597,7 +758,7 @@ fun VernierNavigationBar(
                     modifier = Modifier
                         .clip(shapes.pill)
                         .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -606,6 +767,15 @@ fun VernierNavigationBar(
                         tint = if (selected) colors.signalCyan else colors.inkMuted,
                         modifier = Modifier.size(21.dp),
                     )
+                    if (showDot) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -626,6 +796,8 @@ fun VernierNavigationRail(
     onSelectDestination: (TopLevelDestination) -> Unit,
     onOpenHostSwitcher: () -> Unit,
     modifier: Modifier = Modifier,
+    actionsUnreadCount: Int = 0,
+    actionsIssuesCount: Int = 0,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -681,6 +853,8 @@ fun VernierNavigationRail(
 
         TopLevelDestination.primaryTabs.forEach { dest ->
             val selected = dest == highlightedTab
+            val showDot = dest == TopLevelDestination.ACTIONS && (actionsUnreadCount > 0 || actionsIssuesCount > 0)
+            val dotColor = if (actionsIssuesCount > 0) colors.signalCrimson else colors.signalCyan
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -705,6 +879,15 @@ fun VernierNavigationRail(
                         tint = if (selected) colors.signalCyan else colors.inkMuted,
                         modifier = Modifier.size(20.dp),
                     )
+                    if (showDot) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -734,6 +917,7 @@ fun PersistentHostTopBar(
         TopLevelDestination.SESSIONS,
         TopLevelDestination.CONSOLE,
         -> "Chats"
+        TopLevelDestination.ACTIONS -> "Actions"
         TopLevelDestination.OBSERVATORY -> "Status"
         TopLevelDestination.DECK -> "Settings"
     }
@@ -753,36 +937,44 @@ fun PersistentHostTopBar(
             color = colors.inkPrimary,
         )
 
-        Row(
+        Box(
             modifier = Modifier
-                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp)
+                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                 .clip(shapes.pill)
-                .background(colors.stratumBase)
-                .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
                 .clickable(onClick = onOpenHostSwitcher)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(vertical = 4.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(wsDotColor(wsState)),
-            )
-            Text(
-                text = host?.label ?: "Select host",
-                style = type.labelUi,
-                color = colors.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = "Switch host",
-                tint = colors.inkMuted,
-                modifier = Modifier.size(16.dp),
-            )
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(shapes.pill)
+                    .background(colors.stratumBase)
+                    .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(wsDotColor(wsState)),
+                )
+                Text(
+                    text = host?.label ?: "Select host",
+                    style = type.labelUi,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = "Switch host",
+                    tint = colors.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -790,6 +982,7 @@ fun PersistentHostTopBar(
 private fun destinationIcon(dest: TopLevelDestination): ImageVector = when (dest) {
     TopLevelDestination.SESSIONS -> Icons.Rounded.Forum
     TopLevelDestination.CONSOLE -> Icons.AutoMirrored.Rounded.Chat
+    TopLevelDestination.ACTIONS -> Icons.Rounded.Bolt
     TopLevelDestination.OBSERVATORY -> Icons.Rounded.Insights
     TopLevelDestination.DECK -> Icons.Rounded.Settings
 }

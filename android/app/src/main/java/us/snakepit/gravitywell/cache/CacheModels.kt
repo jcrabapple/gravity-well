@@ -84,3 +84,36 @@ data class CachedObservatorySnapshot(
     val statusJson: String = "{}",
     val fetchedAt: String,
 )
+
+data class CachedActionJob(
+    val hostId: String,
+    val jobId: String,
+    val name: String,
+    val enabled: Boolean,
+    val triggerType: String,
+    val payloadJson: String,
+    val updatedAt: String,
+)
+
+data class CachedActionRun(
+    val hostId: String,
+    val runId: String,
+    val jobId: String,
+    val jobName: String,
+    val status: String,
+    val attentionLevel: String,
+    val isRead: Boolean,
+    val isStarred: Boolean,
+    val isArchived: Boolean,
+    val payloadJson: String,
+    val startedAt: String,
+)
+
+data class CachedQuickNote(
+    val noteId: String,
+    val content: String,
+    val delayHours: Int,
+    val createdAtMs: Long,
+    val remindAtMs: Long,
+    val fired: Boolean = false,
+)

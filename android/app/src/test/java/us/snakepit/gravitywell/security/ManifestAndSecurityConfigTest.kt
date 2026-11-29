@@ -31,16 +31,26 @@ class ManifestAndSecurityConfigTest {
         val attrs = appEl.attributes
         assertEquals("false", attrs.getNamedItem("android:usesCleartextTraffic")?.nodeValue)
         assertEquals("false", attrs.getNamedItem("android:allowBackup")?.nodeValue)
+        assertEquals("@xml/data_extraction_rules", attrs.getNamedItem("android:dataExtractionRules")?.nodeValue)
+        assertEquals("@xml/backup_rules", attrs.getNamedItem("android:fullBackupContent")?.nodeValue)
         assertEquals(null, attrs.getNamedItem("android:networkSecurityConfig"))
+
+        val extractionFile = File(appDir, "src/main/res/xml/data_extraction_rules.xml")
+        assertTrue("data_extraction_rules.xml must exist", extractionFile.isFile)
 
         val activityEl = doc.getElementsByTagName("activity").item(0)
         assertEquals("singleTask", activityEl.attributes.getNamedItem("android:launchMode")?.nodeValue)
+        assertEquals(
+            "stateAlwaysHidden|adjustResize",
+            activityEl.attributes.getNamedItem("android:windowSoftInputMode")?.nodeValue,
+        )
 
         val permissions = (0 until doc.getElementsByTagName("uses-permission").length).map { i ->
             doc.getElementsByTagName("uses-permission").item(i).attributes
                 .getNamedItem("android:name")?.nodeValue
         }
         assertTrue(permissions.contains("android.permission.INTERNET"))
+        assertTrue(permissions.contains("android.permission.SCHEDULE_EXACT_ALARM"))
     }
 
     @Test

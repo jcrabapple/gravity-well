@@ -22,7 +22,7 @@ object GravityWellPalette {
 
     val InkPrimary = Color(0xFFEDF2F7)
     val InkSecondary = Color(0xFF9BA7BA)
-    val InkMuted = Color(0xFF6E7B90)
+    val InkMuted = Color(0xFF8492A6)
     val InkInverse = Color(0xFF0B0E14)
 
     val SignalCyan = Color(0xFF38BDF8)

@@ -51,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,8 +72,10 @@ import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.sessions.ExternalSessionPresenceDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
+import us.snakepit.gravitywell.ui.sessions.compactTimestamp
 import us.snakepit.gravitywell.ui.shell.AdaptiveShellBreakpoints
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ObservatoryScreen(
     state: ObservatoryUiState,
@@ -100,17 +103,16 @@ fun ObservatoryScreen(
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
 
-    // Live 1Hz clock driving tabular reset countdowns while visible
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMillis = System.currentTimeMillis()
-            delay(1_000L)
-        }
-    }
-
     var daemonExpanded by remember { mutableStateOf(false) }
     var logsExpanded by remember { mutableStateOf(false) }
+
+    val lastUpdatedIso = state.status?.checkedAt?.takeIf { it.isNotBlank() }
+        ?: state.usage?.cachedAt?.takeIf { it.isNotBlank() }
+        ?: state.cachedFetchedAt?.takeIf { it.isNotBlank() }
+    val updatedLabel = remember(lastUpdatedIso) {
+        val formatted = lastUpdatedIso?.let { compactTimestamp(it) }.orEmpty()
+        if (formatted.isBlank()) "Pull down to refresh" else "Updated $formatted"
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -119,89 +121,120 @@ fun ObservatoryScreen(
     ) {
         val isExpanded = maxWidth.value.toInt() >= AdaptiveShellBreakpoints.EXPANDED_WIDTH_DP
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = spacing.lg, vertical = spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(spacing.lg),
+        PullToRefreshBox(
+            isRefreshing = state.isLoading,
+            onRefresh = onRefreshAll,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            // ── Compact Subtitle & Refresh Pill ──────────────────────────────
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.lg, vertical = spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.lg),
             ) {
-                Text(
-                    text = state.hostLabel.ifBlank { "Host overview" },
-                    style = type.bodyCompact,
-                    color = colors.inkSecondary,
-                )
-                OutlinedButton(
-                    onClick = onRefreshAll,
-                    shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
+                // ── Freshness Metadata Line (pull-to-refresh replaces duplicate Refresh button) ──
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (state.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.signalCyan,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh status",
-                            tint = colors.signalCyan,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    Text(
+                        text = updatedLabel,
+                        style = type.labelSmallUi,
+                        color = colors.inkSecondary,
+                    )
+                    if (state.usage?.stale == true) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.pill)
+                                .background(colors.signalAmberDim)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text("Cached · pull to sync", style = type.labelSmallUi, color = colors.signalAmber)
+                        }
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Refresh", style = type.labelUi, color = colors.inkPrimary)
                 }
-            }
 
-            // ── Error Banner ─────────────────────────────────────────────────
-            if (!state.errorBanner.isNullOrBlank()) {
+                // ── Error Banner ─────────────────────────────────────────────────
+                if (!state.errorBanner.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.sm)
+                            .background(colors.signalCrimsonDim)
+                            .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
+                            .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = state.errorBanner,
+                            style = type.bodyCompact,
+                            color = colors.signalCrimson,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = onDismissErrorBanner,
+                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss error",
+                                tint = colors.signalCrimson,
+                            )
+                        }
+                    }
+                }
+
+                // ── 1. Usage & Quotas (Front & Center) ──────────────────────────
+                QuotaGaugesSection(
+                    usage = state.usage,
+                    isRefreshingUsage = state.isRefreshingUsage,
+                    isExpanded = isExpanded,
+                    onRefreshBypassCache = onRefreshUsageBypassCache,
+                )
+
+            // ── 1b. AI Credits (/credits) ────────────────────────────────────
+            state.credits?.let { credits ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
-                        .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
-                        .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clip(shapes.md)
+                        .background(colors.stratumBase)
+                        .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+                        .padding(horizontal = spacing.lg, vertical = spacing.md),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = state.errorBanner,
-                        style = type.bodyCompact,
-                        color = colors.signalCrimson,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = onDismissErrorBanner,
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                        Text("AI Credits", style = type.titleBar, color = colors.inkPrimary)
+                        Text(
+                            text = if (credits.remainingCredits > 0) {
+                                "Available when plan quota is exhausted"
+                            } else {
+                                "No add-on AI credits remaining"
+                            },
+                            style = type.bodyCompact,
+                            color = colors.inkSecondary,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.pill)
+                            .background(
+                                if (credits.remainingCredits > 0) colors.signalEmeraldDim else colors.stratumRaised,
+                            )
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss error",
-                            tint = colors.signalCrimson,
+                        Text(
+                            text = "${credits.remainingCredits} credits",
+                            style = type.monoCode,
+                            color = if (credits.remainingCredits > 0) colors.signalEmerald else colors.inkSecondary,
                         )
                     }
                 }
             }
-
-            // ── 1. Usage & Quotas (Front & Center) ──────────────────────────
-            QuotaGaugesSection(
-                usage = state.usage,
-                isRefreshingUsage = state.isRefreshingUsage,
-                nowMillis = nowMillis,
-                isExpanded = isExpanded,
-                onRefreshBypassCache = onRefreshUsageBypassCache,
-            )
 
             // ── 2. Active Host Sessions (FLOCK-verified) ────────────────────
             ExternalRadarSection(
@@ -290,6 +323,7 @@ fun ObservatoryScreen(
             }
 
             Spacer(modifier = Modifier.height(spacing.md))
+        }
         }
     }
 
@@ -466,7 +500,6 @@ private fun VitalsMetricTile(
 private fun QuotaGaugesSection(
     usage: ObservatoryUsageResponseDto?,
     isRefreshingUsage: Boolean,
-    nowMillis: Long,
     isExpanded: Boolean,
     onRefreshBypassCache: () -> Unit,
     modifier: Modifier = Modifier,
@@ -503,23 +536,24 @@ private fun QuotaGaugesSection(
                 }
             }
 
-            OutlinedButton(
+            IconButton(
                 onClick = onRefreshBypassCache,
                 enabled = !isRefreshingUsage,
-                shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
+                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
             ) {
                 if (isRefreshingUsage) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
                         color = colors.signalCyan,
                     )
-                    Spacer(modifier = Modifier.width(spacing.xs))
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Force refresh quota",
+                        tint = colors.signalCyan,
+                    )
                 }
-                Text("Check quota", style = type.labelUi, color = colors.signalCyan)
             }
         }
 
@@ -534,9 +568,9 @@ private fun QuotaGaugesSection(
                     .padding(spacing.lg),
             ) {
                 Text(
-                    text = "No usage data cached yet. Tap Check quota to fetch your current Antigravity limits.",
+                    text = "No usage data cached yet. Tap the sync icon above or pull down to fetch your Antigravity limits.",
                     style = type.bodyCompact,
-                    color = colors.inkMuted,
+                    color = colors.inkSecondary,
                 )
             }
         } else if (isExpanded && groups.size > 1) {
@@ -548,13 +582,11 @@ private fun QuotaGaugesSection(
                 ) {
                     QuotaGroupCard(
                         group = pair[0],
-                        nowMillis = nowMillis,
                         modifier = Modifier.weight(1f),
                     )
                     if (pair.size > 1) {
                         QuotaGroupCard(
                             group = pair[1],
-                            nowMillis = nowMillis,
                             modifier = Modifier.weight(1f),
                         )
                     } else {
@@ -564,7 +596,7 @@ private fun QuotaGaugesSection(
             }
         } else {
             groups.forEach { group ->
-                QuotaGroupCard(group = group, nowMillis = nowMillis)
+                QuotaGroupCard(group = group)
             }
         }
     }
@@ -573,7 +605,6 @@ private fun QuotaGaugesSection(
 @Composable
 private fun QuotaGroupCard(
     group: UsageQuotaGroupDto,
-    nowMillis: Long,
     modifier: Modifier = Modifier,
 ) {
     val colors = GravityWellTheme.colors
@@ -609,7 +640,7 @@ private fun QuotaGroupCard(
             if (idx > 0) {
                 HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
             }
-            QuotaBucketFuelGauge(bucket = bucket, nowMillis = nowMillis)
+            QuotaBucketFuelGauge(bucket = bucket)
         }
     }
 }
@@ -617,7 +648,7 @@ private fun QuotaGroupCard(
 @Composable
 fun QuotaBucketFuelGauge(
     bucket: UsageQuotaBucketDto,
-    nowMillis: Long,
+    nowMillis: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = GravityWellTheme.colors
@@ -625,19 +656,31 @@ fun QuotaBucketFuelGauge(
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
 
+    // Scoped 1Hz countdown ticker so only this gauge recomposes every second
+    var localNowMillis by remember { mutableLongStateOf(nowMillis ?: System.currentTimeMillis()) }
+    if (nowMillis == null) {
+        LaunchedEffect(bucket.resetTime) {
+            while (true) {
+                localNowMillis = System.currentTimeMillis()
+                delay(1_000L)
+            }
+        }
+    }
+    val effectiveNowMillis = nowMillis ?: localNowMillis
+
     val pct = if (bucket.remainingPercent > 0.0 || bucket.remainingFraction <= 0.0) {
         bucket.remainingPercent
     } else {
         bucket.remainingFraction * 100.0
     }
+    val clampedFraction = (pct / 100.0).toFloat().coerceIn(0f, 1f)
     val tier = ObservatoryTelemetryMath.resolveQuotaTier(pct)
-    val litSegments = ObservatoryTelemetryMath.computeLitFuelSegments(pct)
     val tierColor = when (tier) {
         QuotaHealthTier.HEALTHY -> colors.signalEmerald
         QuotaHealthTier.WARNING -> colors.signalAmber
         QuotaHealthTier.CRITICAL -> colors.signalCrimson
     }
-    val countdownText = ObservatoryTelemetryMath.formatResetCountdown(bucket.resetTime, nowMillis)
+    val countdownText = ObservatoryTelemetryMath.formatResetCountdown(bucket.resetTime, effectiveNowMillis)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -679,27 +722,65 @@ fun QuotaBucketFuelGauge(
                     color = colors.inkMuted,
                 )
             }
-            Text(
-                text = ObservatoryTelemetryMath.formatPercentReadout(pct),
-                style = type.displayMetric,
-                color = tierColor,
-            )
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = ObservatoryTelemetryMath.formatPercentReadout(pct),
+                    style = type.displayMetric,
+                    color = tierColor,
+                )
+                Text(
+                    text = "left",
+                    style = type.labelSmallUi,
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
         }
 
-        // Clean 10-segment rounded linear gauge
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        // Continuous linear fuel gauge with 25% / 50% / 75% calibration ticks (zero rounding mismatch)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(shapes.pill)
+                .background(colors.stratumRaised)
+                .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.pill),
         ) {
-            for (segIdx in 0 until ObservatoryTelemetryMath.FUEL_SEGMENT_COUNT) {
-                val isLit = segIdx < litSegments
+            if (clampedFraction > 0f) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp)
+                        .fillMaxWidth(clampedFraction)
+                        .height(10.dp)
                         .clip(shapes.pill)
-                        .background(if (isLit) tierColor else colors.stratumRaised),
+                        .background(tierColor),
                 )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(10.dp)
+                        .background(colors.chassisVoid.copy(alpha = 0.55f)),
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(10.dp)
+                        .background(colors.chassisVoid.copy(alpha = 0.55f)),
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(10.dp)
+                        .background(colors.chassisVoid.copy(alpha = 0.55f)),
+                )
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }

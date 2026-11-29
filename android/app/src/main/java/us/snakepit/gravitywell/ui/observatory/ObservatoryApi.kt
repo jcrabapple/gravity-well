@@ -22,6 +22,11 @@ interface ObservatoryApi {
         @Query("refresh") refresh: Boolean = false,
     ): ObservatoryUsageResponseDto
 
+    @GET("api/observatory/credits")
+    suspend fun getCredits(
+        @Query("refresh") refresh: Boolean = false,
+    ): ObservatoryCreditsResponseDto
+
     @GET("api/observatory/status")
     suspend fun getStatus(): ObservatoryFullStatusDto
 

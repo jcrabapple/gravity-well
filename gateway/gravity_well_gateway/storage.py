@@ -292,6 +292,10 @@ class StorageManager:
         pinned: bool | None = None,
         archived: bool | None = None,
         deleted: bool | None = None,
+        origin: str | None = None,
+        hidden_from_chats: bool | None = None,
+        action_job_id: str | None = None,
+        action_run_id: str | None = None,
     ) -> dict[str, Any]:
         validate_session_id(session_id)
         overrides = self.get_title_overrides()
@@ -320,6 +324,14 @@ class StorageManager:
                 entry["archived"] = False
             else:
                 entry.pop("deleted_at", None)
+        if origin is not None:
+            entry["origin"] = origin
+        if hidden_from_chats is not None:
+            entry["hidden_from_chats"] = bool(hidden_from_chats)
+        if action_job_id is not None:
+            entry["action_job_id"] = action_job_id
+        if action_run_id is not None:
+            entry["action_run_id"] = action_run_id
         entry["updated_at"] = now_iso
         overrides[session_id] = entry
         atomic_write_json(self.session_meta_path, overrides, mode=0o600)
@@ -373,36 +385,208 @@ class StorageManager:
             ).fetchone()
             if row is None:
                 return None
-            ws_paths = _parse_workspace_uris(row["workspace_uris"])
+            ws_paths = [
+                self._config.to_logical_path(os.path.realpath(p))
+                for p in _parse_workspace_uris(row["workspace_uris"])
+            ]
             custom_title = meta.get("title") if meta else None
+            meta_cwd = meta.get("cwd") if meta and meta.get("cwd") else None
+            resolved_cwd = (
+                self._config.to_logical_path(os.path.realpath(str(meta_cwd)))
+                if meta_cwd
+                else (ws_paths[0] if ws_paths else str(self._config.default_cwd))
+            )
             return {
                 "conversation_id": row["conversation_id"],
                 "title": custom_title or row["title"] or "Untitled Conversation",
                 "title_source": "gateway" if custom_title else "acp",
                 "preview": row["preview"] or "",
                 "workspace_paths": ws_paths,
-                "cwd": (meta.get("cwd") if meta and meta.get("cwd") else (ws_paths[0] if ws_paths else str(self._config.default_cwd))),
+                "cwd": resolved_cwd,
                 "step_count": int(row["step_count"] or 0),
                 "last_modified_time": row["last_modified_time"] or utc_now_iso(),
             }
         finally:
             conn.close()
 
+    def list_session_subagents(self, session_id: str) -> list[dict[str, Any]]:
+        """List child subagent/swarm conversations for `session_id` strictly read-only."""
+        validate_session_id(session_id)
+        conn = self._open_summaries_ro()
+        if conn is None:
+            return []
+        try:
+            tables = {
+                r["name"]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "conversation_summaries" not in tables:
+                return []
+
+            cols = {
+                r["name"]
+                for r in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()
+            }
+            child_ids: list[str] = []
+            seen: set[str] = set()
+            if "conversation_parents" in tables:
+                for r in conn.execute(
+                    "SELECT conversation_id FROM conversation_parents WHERE parent_id = ?",
+                    (session_id,),
+                ).fetchall():
+                    cid = str(r["conversation_id"])
+                    if cid and cid not in seen:
+                        seen.add(cid)
+                        child_ids.append(cid)
+
+            if "parent_conversation_id" in cols:
+                for r in conn.execute(
+                    "SELECT conversation_id FROM conversation_summaries WHERE parent_conversation_id = ?",
+                    (session_id,),
+                ).fetchall():
+                    cid = str(r["conversation_id"])
+                    if cid and cid not in seen:
+                        seen.add(cid)
+                        child_ids.append(cid)
+
+            if not child_ids:
+                return []
+
+            select_cols = [
+                "conversation_id",
+                "title",
+                "preview",
+                "step_count",
+                "last_modified_time",
+            ]
+            for opt_col in ("status", "agent_name", "not_fully_idle", "killed"):
+                if opt_col in cols:
+                    select_cols.append(opt_col)
+            placeholders = ",".join("?" for _ in child_ids)
+            rows = conn.execute(
+                f"""
+                SELECT {", ".join(select_cols)}
+                FROM conversation_summaries
+                WHERE conversation_id IN ({placeholders})
+                ORDER BY last_modified_time DESC
+                """,
+                child_ids,
+            ).fetchall()
+
+            items: list[dict[str, Any]] = []
+            for r in rows:
+                r_keys = set(r.keys())
+                raw_status = str(r["status"]) if "status" in r_keys and r["status"] else ""
+                is_killed = bool(r["killed"]) if "killed" in r_keys else False
+                is_running = bool(r["not_fully_idle"]) if "not_fully_idle" in r_keys else False
+                if is_killed:
+                    status = "killed"
+                elif raw_status:
+                    status = raw_status
+                elif is_running:
+                    status = "working"
+                else:
+                    status = "completed"
+                agent_name = (
+                    str(r["agent_name"]) if "agent_name" in r_keys and r["agent_name"] else ""
+                )
+                title = str(r["title"] or agent_name or "Subagent")
+                items.append(
+                    {
+                        "conversation_id": str(r["conversation_id"]),
+                        "parent_id": session_id,
+                        "title": title,
+                        "agent_name": agent_name or title,
+                        "preview": redact_text(str(r["preview"] or ""))[:400],
+                        "status": status,
+                        "step_count": int(r["step_count"] or 0),
+                        "last_modified_time": str(r["last_modified_time"] or ""),
+                    }
+                )
+            return items
+        finally:
+            conn.close()
+
+    def read_subagent_transcript(
+        self,
+        parent_session_id: str,
+        child_session_id: str,
+        *,
+        limit: int = 80,
+    ) -> dict[str, Any]:
+        """Read redacted recent transcript entries for a child subagent belonging to `parent_session_id`."""
+        validate_session_id(parent_session_id)
+        validate_session_id(child_session_id)
+        children = self.list_session_subagents(parent_session_id)
+        child_meta = next((c for c in children if c["conversation_id"] == child_session_id), None)
+        if child_meta is None:
+            raise GatewayError(404, "not_found", "Subagent conversation not found for this session.")
+
+        entries: list[dict[str, Any]] = []
+        try:
+            content, _ = self.read_brain_artifact(
+                session_id=child_session_id,
+                artifact_path=".system_generated/logs/transcript.jsonl",
+                raw=False,
+            )
+            lines = content.decode("utf-8", errors="replace").splitlines()
+            for idx, raw_line in enumerate(lines[-max(1, min(limit, 200)) :]):
+                raw_line = raw_line.strip()
+                if not raw_line:
+                    continue
+                try:
+                    obj = json.loads(raw_line)
+                except json.JSONDecodeError:
+                    entries.append({"index": idx, "role": "log", "text": redact_text(raw_line[:1200]), "ts": ""})
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                role = str(obj.get("role") or obj.get("type") or "event")
+                raw_text = obj.get("text") or obj.get("content") or obj.get("message") or ""
+                if isinstance(raw_text, list):
+                    raw_text = " ".join(
+                        str(p.get("text") or "") for p in raw_text if isinstance(p, dict)
+                    )
+                text_str = redact_text(str(raw_text).strip())
+                if not text_str:
+                    continue
+                entries.append(
+                    {
+                        "index": idx,
+                        "role": role,
+                        "text": text_str[:2000],
+                        "ts": str(obj.get("timestamp") or obj.get("ts") or ""),
+                    }
+                )
+        except GatewayError:
+            pass
+
+        return {
+            "parent_id": parent_session_id,
+            "conversation_id": child_session_id,
+            "title": child_meta["title"],
+            "agent_name": child_meta["agent_name"],
+            "status": child_meta["status"],
+            "entries": entries,
+        }
+
     def search_conversations(
         self,
         q: str | None = None,
         cwd: str | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
         offset: int = 0,
     ) -> dict[str, Any]:
         """Search conversation_summaries.db strictly read-only via FTS5 (`?mode=ro`)."""
-        clamped_limit = max(1, min(limit, 200))
+        clamped_limit = None if limit is None else max(1, min(limit, 200))
         clamped_offset = max(0, offset)
         cwd_real = os.path.realpath(os.path.expanduser(cwd)) if cwd else None
 
         conn = self._open_summaries_ro()
         if conn is None:
-            return {"items": [], "total": 0, "limit": clamped_limit, "offset": clamped_offset}
+            return {"items": [], "total": 0, "limit": clamped_limit or 0, "offset": clamped_offset}
 
         overrides = self.get_title_overrides()
         try:
@@ -413,7 +597,7 @@ class StorageManager:
                 ).fetchall()
             }
             if "conversation_summaries" not in tables:
-                return {"items": [], "total": 0, "limit": clamped_limit, "offset": clamped_offset}
+                return {"items": [], "total": 0, "limit": clamped_limit or 0, "offset": clamped_offset}
 
             has_fts = "conversations_fts" in tables
             fts_expr = build_fts5_match_query(q) if q and q.strip() else ""
@@ -560,15 +744,18 @@ class StorageManager:
                 meta = overrides.get(cid)
                 if isinstance(meta, dict) and meta.get("deleted"):
                     continue
-                ws_paths = _parse_workspace_uris(r["workspace_uris"])
+                raw_ws_paths = _parse_workspace_uris(r["workspace_uris"])
+                norm_ws = [os.path.realpath(p) for p in raw_ws_paths]
                 if cwd_real is not None:
-                    norm_ws = [os.path.realpath(p) for p in ws_paths]
                     if cwd_real not in norm_ws:
                         continue
+                ws_paths = [self._config.to_logical_path(p) for p in norm_ws]
                 custom_title = meta.get("title") if isinstance(meta, dict) else None
                 is_pinned = bool(meta.get("pinned", False)) if isinstance(meta, dict) else False
                 pinned_at = meta.get("pinned_at") if isinstance(meta, dict) else None
                 explicit_archived = bool(meta.get("archived", False)) if isinstance(meta, dict) else False
+                hidden_from_chats = bool(meta.get("hidden_from_chats", False)) if isinstance(meta, dict) else False
+                origin = str(meta.get("origin") or "chat") if isinstance(meta, dict) else "chat"
                 items.append(
                     {
                         "conversation_id": cid,
@@ -583,15 +770,21 @@ class StorageManager:
                         "explicit_archived": explicit_archived,
                         "pinned": is_pinned,
                         "pinned_at": pinned_at,
+                        "hidden_from_chats": hidden_from_chats,
+                        "origin": origin,
                     }
                 )
 
             total = len(items)
-            paged = items[clamped_offset : clamped_offset + clamped_limit]
+            paged = (
+                items[clamped_offset:]
+                if clamped_limit is None
+                else items[clamped_offset : clamped_offset + clamped_limit]
+            )
             return {
                 "items": paged,
                 "total": total,
-                "limit": clamped_limit,
+                "limit": clamped_limit if clamped_limit is not None else total,
                 "offset": clamped_offset,
             }
         finally:
@@ -611,11 +804,12 @@ class StorageManager:
         candidates: list[tuple[int, str, dict[str, Any]]] = []
         seen_real: set[str] = set()
 
-        for root_real in validated_roots:
+        for root_logical in validated_roots:
+            root_real = os.path.realpath(root_logical)
             for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
                 kept_dirs: list[str] = []
                 for d in sorted(dirnames):
-                    if d in SKIP_WORKSPACE_DIRS:
+                    if d in SKIP_WORKSPACE_DIRS or d.startswith("."):
                         continue
                     full_dir = os.path.join(dirpath, d)
                     if os.path.islink(full_dir):
@@ -665,7 +859,7 @@ class StorageManager:
                             rel_path,
                             {
                                 "path": rel_path,
-                                "root": root_real,
+                                "root": root_logical,
                                 "size_bytes": st.st_size,
                             },
                         )
@@ -677,6 +871,100 @@ class StorageManager:
 
         candidates.sort(key=lambda item: (item[0], len(item[1]), item[1]))
         return [c[2] for c in candidates[:clamped_limit]]
+
+    def list_directories(
+        self,
+        path: str | None = None,
+        *,
+        show_hidden: bool = False,
+    ) -> dict[str, Any]:
+        """Browse host directories strictly within `allowed_roots` and outside `denied_dirs`."""
+        raw_input = (path or "").strip()
+        if raw_input:
+            logical_dir = validate_workspace_dir(raw_input, self._config)
+        else:
+            default_target = (
+                str(self._config.default_cwd)
+                if self._config.default_cwd.is_dir()
+                else str(self._config.home_dir)
+            )
+            logical_dir = validate_workspace_dir(default_target, self._config)
+
+        real_dir = os.path.realpath(logical_dir)
+
+        # Compute safe parent_path if still within allowed_roots and not denied
+        parent_logical: str | None = None
+        parent_real = os.path.realpath(os.path.dirname(real_dir))
+        if (
+            parent_real != real_dir
+            and any(is_subpath(parent_real, root) for root in self._config.allowed_roots)
+            and not any(is_subpath(parent_real, denied) for denied in self._config.denied_dirs)
+        ):
+            parent_logical = self._config.to_logical_path(parent_real)
+
+        items: list[dict[str, Any]] = []
+        try:
+            with os.scandir(real_dir) as it:
+                for entry in it:
+                    name = entry.name
+                    if not show_hidden and name.startswith("."):
+                        continue
+                    try:
+                        if not entry.is_dir(follow_symlinks=True):
+                            continue
+                    except OSError:
+                        continue
+                    real_child = os.path.realpath(entry.path)
+                    if not any(is_subpath(real_child, root) for root in self._config.allowed_roots):
+                        continue
+                    if any(is_subpath(real_child, denied) for denied in self._config.denied_dirs):
+                        continue
+                    if not os.path.isdir(real_child):
+                        continue
+                    is_git = os.path.exists(os.path.join(real_child, ".git"))
+                    items.append(
+                        {
+                            "name": name,
+                            "path": self._config.to_logical_path(real_child),
+                            "is_git_repo": is_git,
+                        }
+                    )
+        except OSError as exc:
+            raise GatewayError(403, "forbidden", f"Cannot list directory: {exc}") from exc
+
+        items.sort(key=lambda item: (item["name"].startswith("."), item["name"].lower()))
+
+        roots_logical = [self._config.to_logical_path(r) for r in self._config.allowed_roots]
+        shortcuts: list[dict[str, str]] = []
+        seen_shortcuts: set[str] = set()
+
+        def _add_shortcut(label: str, raw_p: Path) -> None:
+            if not raw_p.is_dir():
+                return
+            rp = os.path.realpath(raw_p)
+            if not any(is_subpath(rp, root) for root in self._config.allowed_roots):
+                return
+            if any(is_subpath(rp, denied) for denied in self._config.denied_dirs):
+                return
+            lp = self._config.to_logical_path(rp)
+            if lp not in seen_shortcuts:
+                seen_shortcuts.add(lp)
+                shortcuts.append({"name": label, "path": lp})
+
+        _add_shortcut("Home", self._config.home_dir)
+        for sub in ("projects", "Projects", "src", "code", "dev", "workspace"):
+            _add_shortcut(sub, self._config.home_dir / sub)
+        if self._config.default_cwd != self._config.home_dir:
+            _add_shortcut(self._config.default_cwd.name or "Default", self._config.default_cwd)
+
+        return {
+            "path": logical_dir,
+            "parent_path": parent_logical,
+            "is_git_repo": os.path.exists(os.path.join(real_dir, ".git")),
+            "roots": roots_logical,
+            "shortcuts": shortcuts,
+            "items": items,
+        }
 
     def _resolve_session_brain_dir(self, session_id: str) -> tuple[str, str]:
         validate_session_id(session_id)

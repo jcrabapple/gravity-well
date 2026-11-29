@@ -469,4 +469,54 @@ class GatewayWebSocketClientTest {
         backoffBlock.complete(Unit)
         scope.cancel()
     }
+
+    @Test
+    fun `ws client lowers latestCursor when gateway restarts with reset cursor epoch`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val wsClient = GatewayWebSocketClient(
+            okHttpClient = NetworkModule.createOkHttpClient(),
+            baseUrl = server.url("/"),
+            tokenProvider = { "gw_tok_reset" },
+            target = WsTarget.Global,
+            scope = scope,
+            initialCursor = 6525L,
+        )
+
+        val resyncSeen = CompletableDeferred<WsServerFrame.ResyncRequired>()
+        val collectJob = launch {
+            wsClient.frames.collect { frame ->
+                if (frame is WsServerFrame.ResyncRequired && !resyncSeen.isCompleted) {
+                    resyncSeen.complete(frame)
+                }
+            }
+        }
+
+        server.enqueue(MockResponse.Builder().code(201).body("""{"ticket":"gwt_reset1","ttl_seconds":30}""").build())
+        server.enqueue(
+            MockResponse.Builder()
+                .webSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            webSocket.send("""{"frame":"hello","gateway_version":"1.2.0","agy_version":"1.5.15","latest_cursor":4}""")
+                            webSocket.send("""{"frame":"resync_required","after":6525,"min_cursor_retained":1,"latest_cursor":4}""")
+                        }
+
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                )
+                .build(),
+        )
+
+        wsClient.connect(afterCursor = 6525L)
+        val resync = withTimeout(3_000L) { resyncSeen.await() }
+        assertEquals(6525L, resync.after)
+        assertEquals(4L, resync.latestCursor)
+        assertEquals(4L, wsClient.latestCursor)
+
+        wsClient.disconnect()
+        collectJob.cancel()
+        scope.cancel()
+    }
 }

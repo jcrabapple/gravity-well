@@ -3,6 +3,7 @@ package us.snakepit.gravitywell.service
 import android.content.Context
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -45,6 +46,13 @@ class KeepaliveCoordinator(
             summary: String,
         )
         fun cancelGateAlert(context: Context, hostId: String, sessionId: String, requestId: String)
+        fun postActionAlert(
+            context: Context,
+            runId: String,
+            title: String,
+            body: String,
+            isErrorOrAttention: Boolean,
+        ) {}
         fun cancelAllNotifications(context: Context)
     }
 
@@ -89,6 +97,23 @@ class KeepaliveCoordinator(
                 sessionId = sessionId,
                 requestId = requestId,
             )
+        }
+
+        override fun postActionAlert(
+            context: Context,
+            runId: String,
+            title: String,
+            body: String,
+            isErrorOrAttention: Boolean,
+        ) {
+            GravityWellNotifications.postActionNotification(
+                context = context,
+                runId = runId,
+                title = title,
+                body = body,
+                isErrorOrAttention = isErrorOrAttention,
+            )
+            ActionsSyncJobService.markRunNotified(context, runId)
         }
 
         override fun cancelAllNotifications(context: Context) {
@@ -263,6 +288,35 @@ class KeepaliveCoordinator(
                 }
             }
 
+            "action_run_updated" -> {
+                val shouldNotify = frame.payload["notify"]?.jsonPrimitive?.booleanOrNull == true
+                if (shouldNotify && context != null && preferences.isKeepaliveEnabled && !isForegroundProvider()) {
+                    val runId = frame.payload["run_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val jobName = frame.payload["job_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        .ifBlank { "Assistant Action" }
+                    val status = frame.payload["status"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val attention = frame.payload["attention_level"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val summary = frame.payload["error_message"]?.jsonPrimitive?.contentOrNull
+                        ?.takeIf { it.isNotBlank() }
+                        ?: frame.payload["summary"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val isErrorOrAttn = attention == "attention" || attention == "error" ||
+                        status in setOf("failed", "timed_out", "approval_timed_out", "awaiting_approval")
+                    if (runId.isNotBlank()) {
+                        serviceController.postActionAlert(
+                            context = context,
+                            runId = runId,
+                            title = if (status in setOf("failed", "timed_out", "approval_timed_out")) {
+                                "Action Failed · $jobName"
+                            } else {
+                                jobName
+                            },
+                            body = summary,
+                            isErrorOrAttention = isErrorOrAttn,
+                        )
+                    }
+                }
+            }
+
             "session_closed" -> {
                 if (!sid.isNullOrBlank()) {
                     val existingApprovals = cacheStore.listPendingApprovals(host.hostId, sid)
@@ -304,10 +358,12 @@ class KeepaliveCoordinator(
             val toolObj = runCatching { payload["tool_call"]?.jsonObject }.getOrNull()
             val title = toolObj?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             val kind = toolObj?.get("kind")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            val rawInput = toolObj?.get("raw_input")
+            val rawInput = toolObj?.get("rawInput") ?: toolObj?.get("raw_input")
             val cmdLine = runCatching {
-                rawInput?.jsonObject?.get("CommandLine")?.jsonPrimitive?.contentOrNull
-                    ?: rawInput?.jsonObject?.get("command")?.jsonPrimitive?.contentOrNull
+                val inputObj = rawInput?.jsonObject
+                inputObj?.get("CommandLine")?.jsonPrimitive?.contentOrNull
+                    ?: inputObj?.get("command")?.jsonPrimitive?.contentOrNull
+                    ?: inputObj?.get("cmd")?.jsonPrimitive?.contentOrNull
                     ?: rawInput?.jsonPrimitive?.contentOrNull
             }.getOrNull()?.trim().orEmpty()
 

@@ -34,8 +34,15 @@ SENSITIVE_DOTDIR_RELPATHS: tuple[str, ...] = (
     ".gemini",
     ".ssh",
     ".gnupg",
+    ".aws",
+    ".kube",
+    ".docker",
+    ".config/gh",
     ".config/gravity-well",
     ".local/share/keyrings",
+    ".password-store",
+    ".mozilla",
+    ".netrc",
 )
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -78,6 +85,7 @@ STATUS_TO_ERROR_CODE: dict[int, str] = {
     413: "payload_too_large",
     415: "unsupported_media_type",
     422: "validation_error",
+    429: "too_many_requests",
     501: "acp_method_unsupported",
     502: "acp_upstream_error",
     503: "service_unavailable",
@@ -90,6 +98,17 @@ def is_subpath(candidate_real: str, parent_real: str) -> bool:
         return os.path.commonpath([candidate_real, parent_real]) == parent_real
     except ValueError:
         return False
+
+
+def to_logical_home_path(real_path: str, home_logical: str, home_real: str) -> str:
+    """Map a realpath under a symlinked HOME (e.g. /var/home/u -> /home/u) back to logical HOME."""
+    if home_logical != home_real:
+        if real_path == home_real:
+            return home_logical
+        prefix = home_real.rstrip(os.sep) + os.sep
+        if real_path.startswith(prefix):
+            return home_logical.rstrip(os.sep) + os.sep + real_path[len(prefix) :]
+    return real_path
 
 
 def _parse_allowed_roots(raw: str | None, default_home_real: str) -> tuple[str, ...]:
@@ -124,13 +143,23 @@ class GatewayConfig:
     denied_dirs: tuple[str, ...]
     session_ring_maxlen: int = 2000
     global_ring_maxlen: int = 4000
+    actions_enabled: bool = False
+    actions_max_concurrent: int = 2
+    actions_keep_quiet_days: int = 30
+
+    def to_logical_path(self, path_str: str) -> str:
+        """Convert a validated realpath under HOME back to the logical HOME prefix."""
+        home_logical = os.path.normpath(str(self.home_dir))
+        home_real = os.path.realpath(home_logical)
+        return to_logical_home_path(path_str, home_logical, home_real)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> GatewayConfig:
         src = os.environ if env is None else env
         home_raw = src.get("HOME") or str(Path.home())
-        home_real = os.path.realpath(home_raw)
-        home_dir = Path(home_real)
+        home_logical = os.path.normpath(os.path.abspath(os.path.expanduser(home_raw)))
+        home_real = os.path.realpath(home_logical)
+        home_dir = Path(home_logical)
 
         config_dir = Path(
             os.path.realpath(
@@ -157,11 +186,10 @@ class GatewayConfig:
             )
         )
         agy_bin = src.get("GRAVITY_WELL_AGY_BIN") or shutil.which("agy") or str(home_dir / ".local" / "bin" / "agy")
-        default_cwd = Path(
-            os.path.realpath(
-                os.path.expanduser(src.get("GRAVITY_WELL_DEFAULT_CWD") or str(home_dir))
-            )
+        default_cwd_real = os.path.realpath(
+            os.path.expanduser(src.get("GRAVITY_WELL_DEFAULT_CWD") or home_logical)
         )
+        default_cwd = Path(to_logical_home_path(default_cwd_real, home_logical, home_real))
         allowed_roots = _parse_allowed_roots(src.get("GRAVITY_WELL_ALLOWED_ROOTS"), home_real)
 
         denied_set: list[str] = []
@@ -174,6 +202,20 @@ class GatewayConfig:
 
         session_maxlen = int(src.get("GRAVITY_WELL_SESSION_RING_MAXLEN") or "2000")
         global_maxlen = int(src.get("GRAVITY_WELL_GLOBAL_RING_MAXLEN") or "4000")
+        raw_actions_enabled = (src.get("GRAVITY_WELL_ACTIONS_ENABLED") or "0").strip().lower()
+        actions_enabled = raw_actions_enabled in ("1", "true", "yes", "on")
+        try:
+            actions_max_concurrent = max(
+                1, min(4, int(src.get("GRAVITY_WELL_ACTIONS_MAX_CONCURRENT") or "2"))
+            )
+        except ValueError:
+            actions_max_concurrent = 2
+        try:
+            actions_keep_quiet_days = max(
+                0, int(src.get("GRAVITY_WELL_ACTIONS_KEEP_QUIET_DAYS") or "30")
+            )
+        except ValueError:
+            actions_keep_quiet_days = 30
 
         return cls(
             home_dir=home_dir,
@@ -187,6 +229,9 @@ class GatewayConfig:
             denied_dirs=tuple(denied_set),
             session_ring_maxlen=session_maxlen,
             global_ring_maxlen=global_maxlen,
+            actions_enabled=actions_enabled,
+            actions_max_concurrent=actions_max_concurrent,
+            actions_keep_quiet_days=actions_keep_quiet_days,
         )
 
 
@@ -249,7 +294,7 @@ def validate_workspace_dir(path_str: str, config: GatewayConfig) -> str:
             "Workspace directory does not exist.",
             details={"path": path_str},
         )
-    return real
+    return config.to_logical_path(real)
 
 
 def atomic_write_json(path: Path, data: Any, mode: int = 0o600) -> None:

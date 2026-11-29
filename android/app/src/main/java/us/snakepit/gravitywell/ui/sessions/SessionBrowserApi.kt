@@ -2,6 +2,7 @@ package us.snakepit.gravitywell.ui.sessions
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.annotation.Keep
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -23,6 +24,7 @@ import us.snakepit.gravitywell.net.SessionSnapshotDto
 @Serializable
 data class ForkSessionRequestDto(
     val cwd: String? = null,
+    val fallback: Boolean = false,
 )
 
 @Serializable
@@ -110,6 +112,153 @@ data class RevokePermissionRuleResponseDto(
     @SerialName("rule_id") val ruleId: String = "",
 )
 
+@Serializable
+data class GitFileChangeDto(
+    val path: String,
+    val status: String = "modified",
+    val staged: Boolean = false,
+    val unstaged: Boolean = true,
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val diff: String = "",
+)
+
+@Serializable
+data class GitChangesResponseDto(
+    @SerialName("is_git_repo") val isGitRepo: Boolean = false,
+    @SerialName("repo_root") val repoRoot: String = "",
+    val branch: String = "",
+    val scope: String = "uncommitted",
+    val ahead: Int = 0,
+    val behind: Int = 0,
+    @SerialName("base_ref") val baseRef: String = "",
+    val files: List<GitFileChangeDto> = emptyList(),
+)
+
+@Serializable
+data class GitPathActionRequestDto(
+    val path: String,
+)
+
+@Serializable
+data class GitCommitRequestDto(
+    val message: String,
+    val amend: Boolean = false,
+)
+
+@Serializable
+data class GitActionResponseDto(
+    val ok: Boolean = false,
+    val path: String = "",
+    val action: String = "",
+    @SerialName("commit_sha") val commitSha: String = "",
+    val output: String = "",
+)
+
+@Serializable
+data class CodeSearchHitDto(
+    val path: String,
+    val root: String = "",
+    val line: Int = 1,
+    val column: Int = 1,
+    val text: String = "",
+)
+
+@Serializable
+data class CodeSearchResponseDto(
+    val query: String = "",
+    val items: List<CodeSearchHitDto> = emptyList(),
+    val truncated: Boolean = false,
+)
+
+@Serializable
+data class SideQuestionRequestDto(
+    val question: String,
+    val model: String? = null,
+)
+
+@Serializable
+data class SideQuestionResponseDto(
+    @SerialName("session_id") val sessionId: String = "",
+    val question: String = "",
+    val answer: String = "",
+    val ts: String = "",
+)
+
+@Serializable
+data class SubagentConversationDto(
+    @SerialName("conversation_id") val conversationId: String,
+    @SerialName("parent_id") val parentId: String = "",
+    val title: String = "Subagent",
+    @SerialName("agent_name") val agentName: String = "",
+    val preview: String = "",
+    val status: String = "completed",
+    @SerialName("step_count") val stepCount: Int = 0,
+    @SerialName("last_modified_time") val lastModifiedTime: String = "",
+)
+
+@Serializable
+data class SubagentsListResponseDto(
+    @SerialName("session_id") val sessionId: String = "",
+    val items: List<SubagentConversationDto> = emptyList(),
+)
+
+@Serializable
+data class SubagentTranscriptEntryDto(
+    val index: Int = 0,
+    val role: String = "event",
+    val text: String = "",
+    val ts: String = "",
+)
+
+@Serializable
+data class SubagentTranscriptResponseDto(
+    @SerialName("parent_id") val parentId: String = "",
+    @SerialName("conversation_id") val conversationId: String = "",
+    val title: String = "",
+    @SerialName("agent_name") val agentName: String = "",
+    val status: String = "",
+    val entries: List<SubagentTranscriptEntryDto> = emptyList(),
+)
+
+@Serializable
+data class DirectoryEntryDto(
+    val name: String,
+    val path: String,
+    @SerialName("is_git_repo") val isGitRepo: Boolean = false,
+)
+
+@Serializable
+data class DirectoryShortcutDto(
+    val name: String,
+    val path: String,
+)
+
+@Serializable
+data class DirectoryListResponseDto(
+    val path: String = "",
+    @SerialName("parent_path") val parentPath: String? = null,
+    @SerialName("is_git_repo") val isGitRepo: Boolean = false,
+    val roots: List<String> = emptyList(),
+    val shortcuts: List<DirectoryShortcutDto> = emptyList(),
+    val items: List<DirectoryEntryDto> = emptyList(),
+)
+
+@Serializable
+data class AvailableModelSummaryDto(
+    @SerialName("model_id") val modelId: String = "",
+    val family: String = "",
+    val name: String = "",
+    @SerialName("is_default") val isDefault: Boolean = false,
+)
+
+@Serializable
+data class AvailableModelsResponseDto(
+    val items: List<AvailableModelSummaryDto> = emptyList(),
+    @SerialName("default_model_id") val defaultModelId: String? = null,
+    @SerialName("gateway_default_model") val gatewayDefaultModel: String? = null,
+)
+
 data class DownloadedArtifactPayload(
     val bytes: ByteArray,
     val mediaType: String,
@@ -120,6 +269,7 @@ data class DownloadedArtifactPayload(
  * built atop NetworkModule.createRetrofit so AuthHeaderInterceptor and
  * GatewayErrorInterceptor share one exact OkHttp pipeline (D14).
  */
+@Keep
 interface SessionSupplementaryApi {
     @POST("api/sessions/{sessionId}/fork")
     suspend fun forkSession(
@@ -158,6 +308,75 @@ interface SessionSupplementaryApi {
     suspend fun revokePermissionRule(
         @Path("ruleId") ruleId: String,
     ): RevokePermissionRuleResponseDto
+
+    @GET("api/sessions/{sessionId}/changes")
+    suspend fun getSessionChanges(
+        @Path("sessionId") sessionId: String,
+        @Query("scope") scope: String = "uncommitted",
+    ): GitChangesResponseDto
+
+    @POST("api/sessions/{sessionId}/changes/stage")
+    suspend fun stageSessionChange(
+        @Path("sessionId") sessionId: String,
+        @Body body: GitPathActionRequestDto,
+    ): GitActionResponseDto
+
+    @POST("api/sessions/{sessionId}/changes/unstage")
+    suspend fun unstageSessionChange(
+        @Path("sessionId") sessionId: String,
+        @Body body: GitPathActionRequestDto,
+    ): GitActionResponseDto
+
+    @POST("api/sessions/{sessionId}/changes/discard")
+    suspend fun discardSessionChange(
+        @Path("sessionId") sessionId: String,
+        @Body body: GitPathActionRequestDto,
+    ): GitActionResponseDto
+
+    @POST("api/sessions/{sessionId}/changes/commit")
+    suspend fun commitSessionChanges(
+        @Path("sessionId") sessionId: String,
+        @Body body: GitCommitRequestDto,
+    ): GitActionResponseDto
+
+    @POST("api/sessions/{sessionId}/changes/push")
+    suspend fun pushSessionChanges(
+        @Path("sessionId") sessionId: String,
+    ): GitActionResponseDto
+
+    @GET("api/sessions/{sessionId}/search")
+    suspend fun searchWorkspaceCode(
+        @Path("sessionId") sessionId: String,
+        @Query("q") query: String,
+        @Query("limit") limit: Int = 50,
+    ): CodeSearchResponseDto
+
+    @POST("api/sessions/{sessionId}/btw")
+    suspend fun askSideQuestion(
+        @Path("sessionId") sessionId: String,
+        @Body body: SideQuestionRequestDto,
+    ): SideQuestionResponseDto
+
+    @GET("api/sessions/{sessionId}/subagents")
+    suspend fun listSessionSubagents(
+        @Path("sessionId") sessionId: String,
+    ): SubagentsListResponseDto
+
+    @GET("api/sessions/{sessionId}/subagents/{childId}/transcript")
+    suspend fun getSubagentTranscript(
+        @Path("sessionId") sessionId: String,
+        @Path("childId") childId: String,
+        @Query("limit") limit: Int = 80,
+    ): SubagentTranscriptResponseDto
+
+    @GET("api/storage/directories")
+    suspend fun listDirectories(
+        @Query("path") path: String? = null,
+        @Query("show_hidden") showHidden: Boolean = false,
+    ): DirectoryListResponseDto
+
+    @GET("api/ecosystem/models")
+    suspend fun listAvailableModels(): AvailableModelsResponseDto
 
     companion object {
         fun create(

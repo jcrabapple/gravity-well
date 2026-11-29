@@ -67,7 +67,10 @@ object ComposerAutocompleteHelper {
         forceShowSlashBar: Boolean,
         available: List<AvailableCommandDto>,
     ): List<AvailableCommandDto> {
-        val catalog = available.ifEmpty { DEFAULT_FALLBACK_COMMANDS }
+        val base = available.ifEmpty { DEFAULT_FALLBACK_COMMANDS }
+        val existingNames = base.map { it.name.lowercase() }.toSet()
+        val extras = LOCAL_ENHANCED_COMMANDS.filter { it.name.lowercase() !in existingNames }
+        val catalog = base + extras
         val trimmedStart = text.trimStart()
         val isSlashTyping = trimmedStart.startsWith("/") && !trimmedStart.contains(' ') && !trimmedStart.contains('\n')
         if (!forceShowSlashBar && !isSlashTyping) return emptyList()
@@ -84,5 +87,13 @@ object ComposerAutocompleteHelper {
         AvailableCommandDto(name = "plan", description = "Switch to structured planning workflow"),
         AvailableCommandDto(name = "compact", description = "Compact conversation context"),
         AvailableCommandDto(name = "clear", description = "Reset active context window"),
+    )
+
+    private val LOCAL_ENHANCED_COMMANDS: List<AvailableCommandDto> = listOf(
+        AvailableCommandDto(name = "btw", description = "Ask a read-only side question without interrupting"),
+        AvailableCommandDto(name = "diff", description = "Open Git changes & diff review"),
+        AvailableCommandDto(name = "codesearch", description = "Search code across workspace files"),
+        AvailableCommandDto(name = "context", description = "Ask the agent to show context window breakdown"),
+        AvailableCommandDto(name = "swarm", description = "Run a multi-agent swarm on a shared board"),
     )
 }

@@ -445,3 +445,102 @@ def test_monotonic_cursor_seq_ws_replay_and_ring_buffer_truncation(
             assert live_ev["frame"] == "event"
             assert live_ev["type"] == "session_info_update"
             assert live_ev["payload"]["title"] == "Live WS Title"
+
+
+def test_replay_persists_monotonic_cursor_and_seq_across_gateway_restarts_and_flags_stale_after(
+    sandbox: SandboxEnv,
+) -> None:
+    cfg = GatewayConfig.from_env()
+    headers = {"Authorization": f"Bearer {sandbox.token}"}
+
+    # Boot 1: create session, run a turn, close cleanly -> lifespan flushes replay_state.json
+    app1 = create_app(config=cfg)
+    with TestClient(app1) as tc1:
+        sid = tc1.post(
+            "/api/sessions",
+            headers=headers,
+            json={"cwd": str(sandbox.workspace)},
+        ).json()["session_id"]
+        tc1.post(
+            f"/api/sessions/{sid}/prompt",
+            headers=headers,
+            json={"text": "Before restart"},
+        )
+        _wait_idle(tc1, headers, sid)
+        snap_before = tc1.get(f"/api/sessions/{sid}", headers=headers).json()
+        cursor_before = snap_before["cursor"]
+        seq_before = snap_before["seq"]
+        assert cursor_before > 0
+        assert seq_before > 0
+        # Seed session_meta so resumed session is discoverable after restart
+        tc1.patch(f"/api/sessions/{sid}", headers=headers, json={"title": "Persisted Chat"})
+        snap_before_close = tc1.get(f"/api/sessions/{sid}", headers=headers).json()
+        cursor_before_close = snap_before_close["cursor"]
+
+        # Close session explicitly before gateway restart (typical user flow)
+        close_r = tc1.delete(f"/api/sessions/{sid}", headers=headers)
+        assert close_r.status_code == 200
+        snap_after_close = tc1.get(f"/api/sessions/{sid}", headers=headers).json()
+        cursor_before = snap_after_close["cursor"]
+        seq_before = snap_after_close["seq"]
+        assert cursor_before > cursor_before_close
+
+    assert (cfg.config_dir / "replay_state.json").is_file()
+
+    # Boot 2: fresh app process resumes the closed session -> seq & cursor MUST continue monotonically!
+    app2 = create_app(config=cfg)
+    with TestClient(app2) as tc2:
+        resumed = tc2.post(
+            f"/api/sessions/{sid}/resume",
+            headers=headers,
+            json={"cwd": str(sandbox.workspace), "load_history": False},
+        )
+        assert resumed.status_code == 200
+        resumed_snap = resumed.json()
+        assert resumed_snap["cursor"] > cursor_before
+        assert resumed_snap["seq"] > seq_before
+
+        # Prompting after restart emits strictly higher seq/cursor so clients never drop new events
+        p2 = tc2.post(
+            f"/api/sessions/{sid}/prompt",
+            headers=headers,
+            json={"text": "After restart"},
+        )
+        assert p2.status_code == 202
+        _wait_idle(tc2, headers, sid)
+
+        # Client that saw up through session_closed continues seamlessly without truncation
+        evs_after = tc2.get(
+            f"/api/sessions/{sid}/events?after={cursor_before}",
+            headers=headers,
+        ).json()
+        assert evs_after["truncated"] is False
+        user_texts = [e["payload"]["text"] for e in evs_after["events"] if e["type"] == "user_message_chunk"]
+        assert "After restart" in user_texts
+        assert all(e["seq"] > seq_before for e in evs_after["events"])
+        assert all(e["cursor"] > cursor_before for e in evs_after["events"])
+
+        # Client that missed pre-restart events (cursor_before_close) gets truncated=True
+        evs_missed = tc2.get(
+            f"/api/sessions/{sid}/events?after={cursor_before_close}",
+            headers=headers,
+        ).json()
+        assert evs_missed["truncated"] is True
+
+        # Client presenting a cursor AHEAD of the server's latest cursor MUST get truncated / resync_required
+        ahead_cursor = resumed_snap["cursor"] + 5000
+        ahead_http = tc2.get(
+            f"/api/sessions/{sid}/events?after={ahead_cursor}",
+            headers=headers,
+        ).json()
+        assert ahead_http["truncated"] is True
+        assert ahead_http["events"] == []
+
+        ticket = tc2.post("/api/ws-ticket", headers=headers).json()["ticket"]
+        with tc2.websocket_connect(f"/api/ws?after={ahead_cursor}&ticket={ticket}") as ws:
+            hello = ws.receive_json()
+            assert hello["frame"] == "hello"
+            resync = ws.receive_json()
+            assert resync["frame"] == "resync_required"
+            assert resync["after"] == ahead_cursor
+            assert resync["latest_cursor"] == hello["latest_cursor"]

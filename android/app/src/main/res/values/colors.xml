@@ -8,12 +8,13 @@
     <!-- Home screen quota widget palette -->
     <color name="widget_surface">#151A23</color>
     <color name="widget_inner_surface">#0E1117</color>
-    <color name="widget_border">#252D3D</color>
-    <color name="widget_track">#1E2533</color>
+    <color name="widget_border">#364257</color>
+    <color name="widget_track">#252F42</color>
+    <color name="widget_track_stroke">#556580</color>
     <color name="widget_button_bg">#1E2533</color>
     <color name="widget_ink_primary">#EDF2F7</color>
     <color name="widget_ink_secondary">#9BA7BA</color>
-    <color name="widget_ink_muted">#6E7B90</color>
+    <color name="widget_ink_muted">#8492A6</color>
     <color name="widget_accent_gemini">#38BDF8</color>
     <color name="widget_accent_third_party">#A78BFA</color>
     <color name="widget_healthy">#34D399</color>

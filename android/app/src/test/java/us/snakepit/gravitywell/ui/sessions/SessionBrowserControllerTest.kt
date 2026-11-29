@@ -202,6 +202,307 @@ class SessionBrowserControllerTest {
         assertEquals(1, ctrl.state.value.unsupervisedExternalCount)
     }
 
+    @Test
+    fun `folder picker navigates host directories and populates new session cwd and extra dirs`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                val dirParam = request.url.queryParameter("path")
+                return when {
+                    path == "/api/storage/directories" && dirParam == "/home/jason/projects" -> MockResponse.Builder().code(200).body(
+                        """{
+                          "path":"/home/jason/projects",
+                          "parent_path":"/home/jason",
+                          "is_git_repo":false,
+                          "roots":["/home/jason"],
+                          "shortcuts":[{"name":"Home","path":"/home/jason"},{"name":"projects","path":"/home/jason/projects"}],
+                          "items":[
+                            {"name":"gravity-well","path":"/home/jason/projects/gravity-well","is_git_repo":true},
+                            {"name":"feedecho","path":"/home/jason/projects/feedecho","is_git_repo":true}
+                          ]
+                        }""",
+                    ).build()
+                    path == "/api/storage/directories" -> MockResponse.Builder().code(200).body(
+                        """{
+                          "path":"/home/jason",
+                          "parent_path":null,
+                          "is_git_repo":false,
+                          "roots":["/home/jason"],
+                          "shortcuts":[{"name":"Home","path":"/home/jason"}],
+                          "items":[{"name":"projects","path":"/home/jason/projects","is_git_repo":false}]
+                        }""",
+                    ).build()
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h1",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason",
+            isActive = true,
+            createdAt = "2026-11-27T14:00:00Z",
+            lastVerifiedAt = "2026-11-27T14:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionBrowserController(
+            host = host,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            searchDebounceMs = 0L,
+        )
+
+        ctrl.openNewSessionSheet()
+        ctrl.openFolderPicker(FolderPickerTarget.PRIMARY_CWD)
+        awaitCondition { !ctrl.state.value.folderPicker.isLoading && ctrl.state.value.folderPicker.items.size == 1 }
+        assertEquals("/home/jason", ctrl.state.value.folderPicker.currentPath)
+
+        ctrl.navigateFolderPicker("/home/jason/projects")
+        awaitCondition { !ctrl.state.value.folderPicker.isLoading && ctrl.state.value.folderPicker.items.size == 2 }
+        assertTrue(ctrl.state.value.folderPicker.items.first().isGitRepo)
+
+        ctrl.confirmFolderPickerSelection("/home/jason/projects/feedecho")
+        assertEquals(false, ctrl.state.value.folderPicker.isOpen)
+        assertEquals("/home/jason/projects/feedecho", ctrl.state.value.newSessionForm.cwd)
+
+        // Extra directory target appends cleanly to addDirs
+        ctrl.openFolderPicker(FolderPickerTarget.EXTRA_DIR, initialPath = "/home/jason/projects")
+        awaitCondition { !ctrl.state.value.folderPicker.isLoading && ctrl.state.value.folderPicker.items.size == 2 }
+        ctrl.confirmFolderPickerSelection("/home/jason/projects/gravity-well")
+        assertEquals(listOf("/home/jason/projects/gravity-well"), ctrl.state.value.newSessionForm.addDirs)
+    }
+
+    @Test
+    fun `archived scope filter only shows explicitly archived chats and excludes non-archived closed chats`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val status = request.url.queryParameter("status")
+                return when (status) {
+                    "archived" -> MockResponse.Builder().code(200).body(
+                        """{"items":[{"session_id":"explicit_arch","title":"Archived Chat","preview":"","cwd":"/home/jason/projects/gravity-well","is_live":false,"status":"archived","archived":true,"updated_at":"2026-11-28T10:00:00Z"}],"total":1,"limit":100,"offset":0}""",
+                    ).build()
+                    else -> MockResponse.Builder().code(200).body(
+                        """{"items":[{"session_id":"closed_normal","title":"Normal Past Chat","preview":"","cwd":"/home/jason/projects/gravity-well","is_live":false,"status":"archived","archived":false,"updated_at":"2026-11-28T11:00:00Z"}],"total":1,"limit":100,"offset":0}""",
+                    ).build()
+                }
+            }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h_arch",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-28T10:00:00Z",
+            lastVerifiedAt = "2026-11-28T10:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        cacheStore.upsertSession(
+            us.snakepit.gravitywell.cache.CachedSession(
+                hostId = "h_arch",
+                sessionId = "closed_normal",
+                title = "Normal Past Chat",
+                cwd = "/home/jason/projects/gravity-well",
+                status = "archived",
+                isLive = false,
+                isArchived = false,
+                updatedAt = "2026-11-28T11:00:00Z",
+            ),
+        )
+        cacheStore.upsertSession(
+            us.snakepit.gravitywell.cache.CachedSession(
+                hostId = "h_arch",
+                sessionId = "explicit_arch",
+                title = "Archived Chat",
+                cwd = "/home/jason/projects/gravity-well",
+                status = "archived",
+                isLive = false,
+                isArchived = true,
+                updatedAt = "2026-11-28T10:00:00Z",
+            ),
+        )
+
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionBrowserController(
+            host = host,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            searchDebounceMs = 0L,
+        )
+
+        // Default ALL scope shows non-archived closed chat, hides archived chat
+        assertEquals(listOf("closed_normal"), ctrl.state.value.sessions.map { it.sessionId })
+
+        // Switching to ARCHIVED immediately filters cache to only explicitly archived chats
+        ctrl.setScope(SessionScopeFilter.ARCHIVED)
+        assertEquals(listOf("explicit_arch"), ctrl.state.value.sessions.map { it.sessionId })
+        awaitCondition { !ctrl.state.value.isLoading }
+        assertEquals(listOf("explicit_arch"), ctrl.state.value.sessions.map { it.sessionId })
+    }
+
+    @Test
+    fun `new session defaults omit model and thought_level so gateway defaults apply`() = runBlocking {
+        var capturedCreateBody: String? = null
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.url.encodedPath == "/api/sessions" && request.method == "POST" -> {
+                        capturedCreateBody = request.body?.utf8()
+                        MockResponse.Builder().code(201).body(
+                            """{"session_id":"sess_def","title":"New Chat","cwd":"/home/jason/projects/gravity-well","status":"idle","is_live":true,"cursor":1,"seq":1,"updated_at":"2026-11-28T18:55:00Z"}""",
+                        ).build()
+                    }
+                    else -> MockResponse.Builder().code(200).body("""{"items":[],"total":0,"limit":100,"offset":0}""").build()
+                }
+            }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h_def",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-28T18:55:00Z",
+            lastVerifiedAt = "2026-11-28T18:55:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionBrowserController(
+            host = host,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            searchDebounceMs = 0L,
+        )
+
+        ctrl.openNewSessionSheet()
+        assertEquals("", ctrl.state.value.newSessionForm.model)
+        assertEquals("", ctrl.state.value.newSessionForm.thoughtLevel)
+        val createdId = CompletableDeferred<String>()
+        ctrl.submitCreateSession { createdId.complete(it) }
+        assertEquals("sess_def", withTimeout(3_000L) { createdId.await() })
+        val parsed = Json.parseToJsonElement(capturedCreateBody!!).jsonObject
+        assertFalse("model should be omitted when default is chosen", "model" in parsed)
+        assertFalse("thought_level should be omitted when default is chosen", "thought_level" in parsed)
+    }
+
+    @Test
+    fun `opening new session sheet dynamically populates models from ecosystem models endpoint`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.url.encodedPath) {
+                    "/api/ecosystem/models" -> MockResponse.Builder().code(200).body(
+                        """{
+                          "items":[
+                            {"model_id":"gemini-4-pro","family":"gemini-4-pro","name":"Gemini 4 Pro","is_default":true},
+                            {"model_id":"claude-opus-5","family":"claude-opus-5","name":"Claude Opus 5","is_default":false}
+                          ],
+                          "default_model_id":"gemini-4-pro",
+                          "gateway_default_model":"claude-opus-5"
+                        }""",
+                    ).build()
+                    else -> MockResponse.Builder().code(200).body("""{"items":[],"total":0,"limit":100,"offset":0}""").build()
+                }
+            }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h_models",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-28T19:00:00Z",
+            lastVerifiedAt = "2026-11-28T19:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionBrowserController(
+            host = host,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            searchDebounceMs = 0L,
+        )
+
+        ctrl.openNewSessionSheet()
+        awaitCondition { ctrl.state.value.availableModels.size == 2 }
+        assertEquals(listOf("gemini-4-pro", "claude-opus-5"), ctrl.state.value.availableModels)
+        assertEquals("claude-opus-5", ctrl.state.value.gatewayDefaultModel)
+    }
+
+    @Test
+    fun `loadMore paginates sessions when total exceeds initial page`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.url.encodedPath == "/api/sessions") {
+                    val offset = request.url.queryParameter("offset")?.toIntOrNull() ?: 0
+                    return if (offset == 0) {
+                        MockResponse.Builder().code(200).body(
+                            """{"items":[
+                              {"session_id":"s_1","title":"Chat 1","preview":"","cwd":"/home/jason/projects/gravity-well","is_live":false,"status":"archived","updated_at":"2026-11-28T19:00:00Z"},
+                              {"session_id":"s_2","title":"Chat 2","preview":"","cwd":"/home/jason/projects/gravity-well","is_live":false,"status":"archived","updated_at":"2026-11-28T18:00:00Z"}
+                            ],"total":3,"limit":100,"offset":0}""",
+                        ).build()
+                    } else {
+                        MockResponse.Builder().code(200).body(
+                            """{"items":[
+                              {"session_id":"s_3","title":"Chat 3","preview":"","cwd":"/home/jason/projects/gravity-well","is_live":false,"status":"archived","updated_at":"2026-11-28T17:00:00Z"}
+                            ],"total":3,"limit":100,"offset":2}""",
+                        ).build()
+                    }
+                }
+                return MockResponse.Builder().code(200).body("""{"items":[]}""").build()
+            }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h_page",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-28T19:00:00Z",
+            lastVerifiedAt = "2026-11-28T19:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionBrowserController(
+            host = host,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            searchDebounceMs = 0L,
+        )
+
+        ctrl.refresh()
+        awaitCondition { ctrl.state.value.sessions.size == 2 }
+        assertEquals(3, ctrl.state.value.totalSessions)
+        assertTrue(ctrl.state.value.hasMoreSessions)
+
+        ctrl.loadMore()
+        awaitCondition { ctrl.state.value.sessions.size == 3 }
+        assertFalse(ctrl.state.value.hasMoreSessions)
+        assertEquals(listOf("s_1", "s_2", "s_3"), ctrl.state.value.sessions.map { it.sessionId })
+    }
+
     private fun assertNullOrCleared(v: String?) {
         assertEquals(null, v)
     }

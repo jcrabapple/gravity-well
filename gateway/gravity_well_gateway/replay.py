@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from .config import utc_now_iso
+from .config import atomic_write_json, read_json_file, utc_now_iso
+
+_PERSIST_LEASE_STRIDE = 500
 
 
 @dataclass(eq=False)
@@ -49,11 +52,13 @@ class ReplayHub:
         self,
         session_maxlen: int = 2000,
         global_maxlen: int = 4000,
+        state_path: Path | None = None,
     ) -> None:
         if session_maxlen < 1 or global_maxlen < 1:
             raise ValueError("Ring buffer maxlen must be >= 1")
         self._session_maxlen = session_maxlen
         self._global_maxlen = global_maxlen
+        self._state_path = state_path
         self._cursor: int = 0
         self._global_buf: deque[dict[str, Any]] = deque(maxlen=global_maxlen)
         self._global_last_evicted_cursor: int = 0
@@ -63,7 +68,122 @@ class ReplayHub:
         self._session_last_evicted_cursor: dict[str, int] = {}
         self._session_last_cursor: dict[str, int] = {}
 
+        self._persisted_cursor_ceiling: int = 0
+        self._persisted_seq_ceiling: dict[str, int] = {}
+        self._persisted_last_cursor: dict[str, int] = {}
+
         self._subscribers: set[ReplaySubscription] = set()
+        self._load_persisted_state()
+
+    def _load_persisted_state(self) -> None:
+        if self._state_path is None:
+            return
+        raw = read_json_file(self._state_path, {})
+        if not isinstance(raw, dict):
+            return
+        try:
+            saved_cursor = max(0, int(raw.get("cursor") or 0))
+        except (TypeError, ValueError):
+            saved_cursor = 0
+        self._cursor = saved_cursor
+        self._global_last_evicted_cursor = saved_cursor
+        self._persisted_cursor_ceiling = saved_cursor
+
+        raw_seqs = raw.get("session_seq")
+        raw_last_cursors = raw.get("session_last_cursor")
+        if isinstance(raw_seqs, dict):
+            for sid, val in raw_seqs.items():
+                if not isinstance(sid, str) or not sid:
+                    continue
+                try:
+                    seq_int = max(0, int(val))
+                except (TypeError, ValueError):
+                    continue
+                if seq_int <= 0:
+                    continue
+                self._session_seq[sid] = seq_int
+                self._persisted_seq_ceiling[sid] = seq_int
+                s_cursor = saved_cursor
+                if isinstance(raw_last_cursors, dict) and sid in raw_last_cursors:
+                    try:
+                        parsed_c = max(0, int(raw_last_cursors[sid]))
+                        if parsed_c > 0:
+                            s_cursor = min(saved_cursor, parsed_c) if saved_cursor > 0 else parsed_c
+                    except (TypeError, ValueError):
+                        pass
+                if s_cursor > 0:
+                    self._session_last_cursor[sid] = s_cursor
+                    self._session_last_evicted_cursor[sid] = s_cursor
+                    self._persisted_last_cursor[sid] = s_cursor
+
+    def _write_state_file(
+        self,
+        cursor: int,
+        session_seq: dict[str, int],
+        session_last_cursor: dict[str, int],
+    ) -> None:
+        if self._state_path is None:
+            return
+        try:
+            atomic_write_json(
+                self._state_path,
+                {
+                    "cursor": cursor,
+                    "session_seq": session_seq,
+                    "session_last_cursor": session_last_cursor,
+                },
+                mode=0o600,
+            )
+        except OSError:
+            pass
+
+    def _maybe_persist_lease(self, session_id: str | None, seq: int) -> None:
+        if self._state_path is None:
+            return
+        needs_write = self._cursor > self._persisted_cursor_ceiling
+        if session_id is not None and seq > self._persisted_seq_ceiling.get(session_id, 0):
+            needs_write = True
+        if not needs_write:
+            return
+        if self._cursor > self._persisted_cursor_ceiling:
+            self._persisted_cursor_ceiling = self._cursor + _PERSIST_LEASE_STRIDE
+        if session_id is not None:
+            if seq > self._persisted_seq_ceiling.get(session_id, 0):
+                self._persisted_seq_ceiling[session_id] = seq + _PERSIST_LEASE_STRIDE
+            self._persisted_last_cursor[session_id] = self._persisted_cursor_ceiling
+        self._write_state_file(
+            self._persisted_cursor_ceiling,
+            dict(self._persisted_seq_ceiling),
+            dict(self._persisted_last_cursor),
+        )
+
+    def flush_state(self) -> None:
+        """Persist exact monotonic cursor/seq watermarks on graceful shutdown."""
+        if self._state_path is None:
+            return
+        self._persisted_cursor_ceiling = self._cursor
+        self._persisted_seq_ceiling = dict(self._session_seq)
+        self._persisted_last_cursor = dict(self._session_last_cursor)
+        self._write_state_file(
+            self._cursor,
+            dict(self._session_seq),
+            dict(self._session_last_cursor),
+        )
+
+    def forget_session(self, session_id: str) -> None:
+        """Remove replay watermarks/buffers for a permanently deleted session."""
+        self._session_seq.pop(session_id, None)
+        self._session_bufs.pop(session_id, None)
+        self._session_last_evicted_cursor.pop(session_id, None)
+        self._session_last_cursor.pop(session_id, None)
+        self._persisted_seq_ceiling.pop(session_id, None)
+        self._persisted_last_cursor.pop(session_id, None)
+        if self._state_path is not None:
+            self._write_state_file(
+                max(self._cursor, self._persisted_cursor_ceiling),
+                dict(self._persisted_seq_ceiling),
+                dict(self._persisted_last_cursor),
+            )
 
     @property
     def latest_cursor(self) -> int:
@@ -91,6 +211,8 @@ class ReplayHub:
             self._session_last_cursor[session_id] = cursor
         else:
             seq = 0
+
+        self._maybe_persist_lease(session_id, seq)
 
         event: dict[str, Any] = {
             "frame": "event",
@@ -138,7 +260,7 @@ class ReplayHub:
                 latest_cursor=latest_cursor,
                 events=[],
             )
-        truncated = after > 0 and last_evicted_cursor > after
+        truncated = after > 0 and (last_evicted_cursor > after or after > latest_cursor)
         if truncated:
             return ReplayCatchup(
                 after=after,

@@ -6,7 +6,8 @@ Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) w
 
 ## Highlights
 
-- **Chat-first Android UI:** 3-tab navigation (**Chats**, **Status**, **Settings**), right-aligned user bubbles, full-width streaming Markdown with code copy, collapsible Thinking and Tool cards with Unified/Word diff views, smart auto-scroll, and adaptive tablet two-pane layout (`>=600dp`).
+- **Chat-first Android UI:** 4-tab navigation (**Chats**, **Actions**, **Status**, **Settings**), right-aligned user bubbles, full-width streaming Markdown with code copy, collapsible Thinking and Tool cards with Unified/Word diff views, smart auto-scroll, and adaptive tablet two-pane layout (`>=600dp`).
+- **Opt-In Proactive Actions (Personal Assistant):** Optional gateway scheduler (`GRAVITY_WELL_ACTIONS_ENABLED=1`) with **Inbox / Jobs / Issues** views, cron & one-shot timers, zero-token pre-flight gates, quota-floor guardrails, `auto_sandbox` default ACP execution, `[SILENT]` noise suppression, unified diff vs previous run, one-tap **Continue in Chat**, native Gravity Well Android notifications (live WebSocket + periodic background sync), and conversational self-scheduling via `gravity-well-actions` MCP + OpenKnowledge memory.
 - **Non-blocking Approval & Question Cards:** Tool permissions (`Allow once`, `Always allow in project`, `Deny`) and `elicitation/create` questions dock directly above the composer so you can keep scrolling and reading diffs.
 - **Follow-up Queue & Offline Cache:** Enqueue follow-ups while Antigravity is running, reorder/edit/`Send now` without losing your current draft, `@file` autocomplete, `/` slash commands, magic-byte file attachments (`<=10 MiB`), SQLite offline cache, cursor replay/resync, and background approval alerts.
 - **Status & Ecosystem Controls:** Live usage quota gauges with reset countdowns, home-screen **Gemini** and **Claude & GPT** quota widgets (5-hour & weekly remaining with one-tap refresh), host vitals, active host session radar (`FLOCK`-verified), confirm-gated `agy update`, redacted log/crash viewer, MCP servers, plugins, custom agents, and revocable project permission rules.
@@ -153,9 +154,18 @@ cd android
 
 Gravity Well interacts exclusively with the official unmodified `agy` CLI binary via `agy acp --stdio` (Agent Client Protocol JSON-RPC 2.0) and documented CLI subcommands (`models`, `agents`, `mcp`, `plugin`, `remote-control`, `update`, `-p /usage --output-format json`), plus read-only (`?mode=ro`) inspection of `~/.gemini/antigravity-cli/` conversation summaries, brain artifacts, logs, and presence markers. Child processes run with `shell=False` and a scrubbed allowlisted environment (`ANTIGRAVITY_ENV_STRICT=1`). It never reads, extracts, or proxies Google OAuth credentials or calls private backend APIs directly.
 
-### Intended Use (Personal Single-User Thin Client)
+### Intended Use (Personal Single-User Thin Client & Opt-In Personal Assistant)
 
-Gravity Well is intended strictly as a **single-user personal thin client** for interactively driving your own local `agy acp` sessions (for example, from your phone over a private Tailscale tailnet). Do not expose or host the gateway as a multi-user web service, share/pool personal Antigravity accounts across users, or use it to run unattended automated agent loops—always review and follow Google Antigravity's Terms of Service for your account tier.
+Gravity Well is intended strictly as a **single-user personal thin client** for driving your own local `agy acp` sessions (for example, from your phone over a private Tailscale tailnet). Do not expose or host the gateway as a multi-user web service or share/pool personal Antigravity accounts across users.
+
+Proactive scheduled **Actions** are **disabled by default** (`GRAVITY_WELL_ACTIONS_ENABLED=0`) and are designed for low-frequency personal workflows protected by zero-token pre-flight gates, `auto_sandbox` limits, and quota-floor guardrails—not unattended high-frequency loops. Always review and follow Google Antigravity's Terms of Service and quota policies for your account tier (consider API key or Vertex billing for heavy automation).
+
+To opt in on your personal host and register the optional OpenKnowledge-backed `assistant` agent + `gravity-well-actions` MCP server:
+
+```bash
+./gateway/scripts/init_assistant.sh --dry-run
+./gateway/scripts/init_assistant.sh
+```
 
 ## Documentation
 

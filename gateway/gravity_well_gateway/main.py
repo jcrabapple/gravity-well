@@ -15,6 +15,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .actions_engine import ActionsManager
+from .actions_routes import create_actions_router
+from .actions_store import ActionsStore
 from .auth import AuthGateASGIWrapper, AuthManager, require_auth
 from .config import (
     ACP_PROTOCOL_VERSION,
@@ -31,6 +34,16 @@ from .observatory import ObservatoryManager, create_observatory_router
 from .replay import ReplayCatchup, ReplayHub, ReplaySubscription
 from .storage import MAX_ATTACHMENT_BYTES, StorageManager
 from .supervisor import SessionSupervisor
+from .vcs import (
+    ask_side_question,
+    commit_git_changes,
+    discard_git_path,
+    get_git_changes,
+    push_git_changes,
+    search_workspace_code,
+    stage_git_path,
+    unstage_git_path,
+)
 
 
 class CreateSessionRequest(BaseModel):
@@ -42,6 +55,8 @@ class CreateSessionRequest(BaseModel):
     mode: str | None = None
     agent: str | None = None
     sandbox: bool = False
+    create_worktree: bool = False
+    worktree_branch: str | None = None
 
 
 class ResumeSessionRequest(BaseModel):
@@ -53,6 +68,7 @@ class ResumeSessionRequest(BaseModel):
 
 class ForkSessionRequest(BaseModel):
     cwd: str | None = None
+    fallback: bool = False
 
 
 class RenameSessionRequest(BaseModel):
@@ -99,6 +115,20 @@ class ResolveQuestionRequest(BaseModel):
     answers: dict[str, Any] = Field(default_factory=dict)
 
 
+class GitPathActionRequest(BaseModel):
+    path: str
+
+
+class GitCommitRequest(BaseModel):
+    message: str
+    amend: bool = False
+
+
+class SideQuestionRequest(BaseModel):
+    question: str
+    model: str | None = None
+
+
 def _init_runtime_state(fastapi_app: FastAPI, explicit_config: GatewayConfig | None) -> None:
     if getattr(fastapi_app.state, "initialized", False):
         return
@@ -107,11 +137,14 @@ def _init_runtime_state(fastapi_app: FastAPI, explicit_config: GatewayConfig | N
     replay = ReplayHub(
         session_maxlen=cfg.session_ring_maxlen,
         global_maxlen=cfg.global_ring_maxlen,
+        state_path=cfg.config_dir / "replay_state.json",
     )
     storage = StorageManager(cfg)
     supervisor = SessionSupervisor(cfg, replay, storage)
     observatory = ObservatoryManager(cfg, storage, supervisor)
     ecosystem = EcosystemManager(cfg, supervisor)
+    actions_store = ActionsStore(cfg)
+    actions = ActionsManager(cfg, actions_store, supervisor, observatory, replay)
 
     fastapi_app.state.config = cfg
     fastapi_app.state.auth = auth
@@ -120,6 +153,8 @@ def _init_runtime_state(fastapi_app: FastAPI, explicit_config: GatewayConfig | N
     fastapi_app.state.supervisor = supervisor
     fastapi_app.state.observatory = observatory
     fastapi_app.state.ecosystem = ecosystem
+    fastapi_app.state.actions_store = actions_store
+    fastapi_app.state.actions = actions
     fastapi_app.state.started_mono = time.monotonic()
     fastapi_app.state.initialized = True
 
@@ -271,12 +306,20 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
         _init_runtime_state(fastapi_app, config)
+        actions_mgr: ActionsManager | None = getattr(fastapi_app.state, "actions", None)
+        if actions_mgr is not None:
+            await actions_mgr.start()
         try:
             yield
         finally:
+            if actions_mgr is not None:
+                await actions_mgr.shutdown()
             sup: SessionSupervisor | None = getattr(fastapi_app.state, "supervisor", None)
             if sup is not None:
                 await sup.shutdown()
+            replay_hub: ReplayHub | None = getattr(fastapi_app.state, "replay", None)
+            if replay_hub is not None:
+                replay_hub.flush_state()
             fastapi_app.state.initialized = False
 
     fastapi_app = FastAPI(
@@ -364,9 +407,17 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
         cwd: str | None = Query(default=None),
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
+        include_actions: bool = Query(default=False),
     ) -> dict[str, Any]:
         sup: SessionSupervisor = request.app.state.supervisor
-        return sup.list_sessions(status=status, q=q, cwd=cwd, limit=limit, offset=offset)
+        return sup.list_sessions(
+            status=status,
+            q=q,
+            cwd=cwd,
+            limit=limit,
+            offset=offset,
+            include_actions=include_actions,
+        )
 
     @fastapi_app.post("/api/sessions", status_code=201, dependencies=[Depends(require_auth)])
     async def create_session(request: Request, body: CreateSessionRequest) -> dict[str, Any]:
@@ -380,6 +431,8 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
             mode=body.mode,
             agent=body.agent,
             sandbox=body.sandbox,
+            create_worktree=body.create_worktree,
+            worktree_branch=body.worktree_branch,
         )
 
     @fastapi_app.get("/api/sessions/{session_id}", dependencies=[Depends(require_auth)])
@@ -410,7 +463,11 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
         body: ForkSessionRequest | None = None,
     ) -> dict[str, Any]:
         sup: SessionSupervisor = request.app.state.supervisor
-        return await sup.fork_session(session_id=session_id, cwd=body.cwd if body else None)
+        return await sup.fork_session(
+            session_id=session_id,
+            cwd=body.cwd if body else None,
+            fallback=body.fallback if body else False,
+        )
 
     @fastapi_app.patch("/api/sessions/{session_id}", dependencies=[Depends(require_auth)])
     async def rename_session(
@@ -650,6 +707,109 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
         items = storage.search_workspace_files(roots=roots, q=q, limit=limit)
         return {"items": items}
 
+    @fastapi_app.get("/api/sessions/{session_id}/search", dependencies=[Depends(require_auth)])
+    async def search_code(
+        request: Request,
+        session_id: str,
+        q: str = Query(default=""),
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        roots = sup.get_session_roots(session_id)
+        return await search_workspace_code(cfg, roots=roots, q=q, limit=limit)
+
+    @fastapi_app.get("/api/sessions/{session_id}/changes", dependencies=[Depends(require_auth)])
+    async def get_session_changes(
+        request: Request,
+        session_id: str,
+        scope: str = Query(default="uncommitted"),
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        roots = sup.get_session_roots(session_id)
+        return await get_git_changes(cfg, cwd=roots[0], scope=scope)
+
+    @fastapi_app.post("/api/sessions/{session_id}/changes/stage", dependencies=[Depends(require_auth)])
+    async def stage_session_change(
+        request: Request,
+        session_id: str,
+        body: GitPathActionRequest,
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        roots = sup.get_session_roots(session_id)
+        return await stage_git_path(cfg, cwd=roots[0], path=body.path)
+
+    @fastapi_app.post("/api/sessions/{session_id}/changes/unstage", dependencies=[Depends(require_auth)])
+    async def unstage_session_change(
+        request: Request,
+        session_id: str,
+        body: GitPathActionRequest,
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        roots = sup.get_session_roots(session_id)
+        return await unstage_git_path(cfg, cwd=roots[0], path=body.path)
+
+    @fastapi_app.post("/api/sessions/{session_id}/changes/discard", dependencies=[Depends(require_auth)])
+    async def discard_session_change(
+        request: Request,
+        session_id: str,
+        body: GitPathActionRequest,
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        roots = sup.get_session_roots(session_id)
+        return await discard_git_path(cfg, cwd=roots[0], path=body.path)
+
+    @fastapi_app.post("/api/sessions/{session_id}/changes/commit", dependencies=[Depends(require_auth)])
+    async def commit_session_changes(
+        request: Request,
+        session_id: str,
+        body: GitCommitRequest,
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        roots = sup.get_session_roots(session_id)
+        return await commit_git_changes(cfg, cwd=roots[0], message=body.message, amend=body.amend)
+
+    @fastapi_app.post("/api/sessions/{session_id}/changes/push", dependencies=[Depends(require_auth)])
+    async def push_session_changes(
+        request: Request,
+        session_id: str,
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        roots = sup.get_session_roots(session_id)
+        return await push_git_changes(cfg, cwd=roots[0])
+
+    @fastapi_app.post("/api/sessions/{session_id}/btw", dependencies=[Depends(require_auth)])
+    async def submit_side_question(
+        request: Request,
+        session_id: str,
+        body: SideQuestionRequest,
+    ) -> dict[str, Any]:
+        cfg: GatewayConfig = request.app.state.config
+        sup: SessionSupervisor = request.app.state.supervisor
+        storage: StorageManager = request.app.state.storage
+        snap = sup.get_session(session_id)
+        roots = sup.get_session_roots(session_id)
+        chosen_model = body.model
+        if not chosen_model:
+            for opt in snap.get("config_options") or []:
+                if isinstance(opt, dict) and opt.get("id") == "model" and opt.get("currentValue"):
+                    chosen_model = str(opt["currentValue"])
+                    break
+        return await ask_side_question(
+            cfg,
+            storage,
+            session_id=session_id,
+            cwd=roots[0],
+            question=body.question,
+            model=chosen_model,
+        )
+
     @fastapi_app.get("/api/sessions/{session_id}/artifacts", dependencies=[Depends(require_auth)])
     async def list_artifacts(request: Request, session_id: str) -> dict[str, Any]:
         sup: SessionSupervisor = request.app.state.supervisor
@@ -659,6 +819,33 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
             sup.get_session(session_id)
             items = []
         return {"session_id": session_id, "items": items}
+
+    @fastapi_app.get("/api/sessions/{session_id}/subagents", dependencies=[Depends(require_auth)])
+    async def list_subagents(request: Request, session_id: str) -> dict[str, Any]:
+        sup: SessionSupervisor = request.app.state.supervisor
+        storage: StorageManager = request.app.state.storage
+        sup.get_session(session_id)
+        items = storage.list_session_subagents(session_id)
+        return {"session_id": session_id, "items": items}
+
+    @fastapi_app.get(
+        "/api/sessions/{session_id}/subagents/{child_id}/transcript",
+        dependencies=[Depends(require_auth)],
+    )
+    async def get_subagent_transcript(
+        request: Request,
+        session_id: str,
+        child_id: str,
+        limit: int = Query(default=80, ge=1, le=200),
+    ) -> dict[str, Any]:
+        sup: SessionSupervisor = request.app.state.supervisor
+        storage: StorageManager = request.app.state.storage
+        sup.get_session(session_id)
+        return storage.read_subagent_transcript(
+            parent_session_id=session_id,
+            child_session_id=child_id,
+            limit=limit,
+        )
 
     @fastapi_app.get(
         "/api/sessions/{session_id}/artifacts/{artifact_path:path}",
@@ -752,10 +939,20 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
         storage: StorageManager = request.app.state.storage
         return storage.search_conversations(q=q, cwd=cwd, limit=limit, offset=offset)
 
-    # ── 7. Observatory & Ecosystem Routers ───────────────────────────────────
+    @fastapi_app.get("/api/storage/directories", dependencies=[Depends(require_auth)])
+    async def list_storage_directories(
+        request: Request,
+        path: str | None = Query(default=None),
+        show_hidden: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        storage: StorageManager = request.app.state.storage
+        return storage.list_directories(path=path, show_hidden=show_hidden)
+
+    # ── 7. Observatory, Ecosystem & Actions Routers ──────────────────────────
 
     fastapi_app.include_router(create_observatory_router())
     fastapi_app.include_router(create_ecosystem_router())
+    fastapi_app.include_router(create_actions_router())
 
     return fastapi_app
 

@@ -300,6 +300,7 @@ object ConsoleStreamReducer {
                 val rawInput = payload["raw_input"] as? JsonObject ?: JsonObject(emptyMap())
                 val diff = DiffEngine.extractFromToolPayload(rawInput, null, payload["diff"])
                 val (isSwarm, workerName) = detectSubagentWorker(kind, title, rawInput)
+                val parsedPlanSteps = extractPlanSteps(title, kind, rawInput)
 
                 val existingIdx = settled.indexOfFirst {
                     it is LedgerItem.ToolCallBlock && it.toolCallId == toolId
@@ -326,6 +327,7 @@ object ConsoleStreamReducer {
                 base.copy(
                     ledger = settled,
                     swarmWorkers = extractSwarmBadges(settled),
+                    planSteps = parsedPlanSteps ?: base.planSteps,
                 )
             }
 
@@ -559,6 +561,28 @@ object ConsoleStreamReducer {
         val label = explicitAgent
             ?: title.substringAfter(':').trim().take(18).ifBlank { kind.take(14) }
         return true to label
+    }
+
+    private fun extractPlanSteps(
+        title: String,
+        kind: String,
+        rawInput: JsonObject,
+    ): List<PlanStepItem>? {
+        val rawSteps = rawInput["steps"] as? JsonArray ?: return null
+        val isStepsTool = title.contains("update_steps", ignoreCase = true) ||
+            kind.contains("step", ignoreCase = true) ||
+            rawSteps.firstOrNull()?.let { (it as? JsonObject)?.containsKey("status") == true } == true
+        if (!isStepsTool) return null
+        val parsed = rawSteps.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val stepTitle = (obj["title"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val stepStatus = (obj["status"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
+                ?.takeIf { it.isNotEmpty() }
+                ?: "pending"
+            PlanStepItem(title = stepTitle, status = stepStatus)
+        }
+        return parsed.takeIf { it.isNotEmpty() }
     }
 
     private fun extractSwarmBadges(ledger: List<LedgerItem>): List<SwarmWorkerBadge> {

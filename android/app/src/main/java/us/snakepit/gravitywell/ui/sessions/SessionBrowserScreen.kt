@@ -1,5 +1,9 @@
 package us.snakepit.gravitywell.ui.sessions
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -33,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -59,6 +64,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +74,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,9 +87,13 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.console.formatModeLabel
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
+import us.snakepit.gravitywell.ui.console.formatThoughtLevelLabel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionBrowserScreen(
     state: SessionBrowserUiState,
@@ -93,11 +106,6 @@ fun SessionBrowserScreen(
     onOpenNewSession: () -> Unit,
     onSessionClick: (SessionBrowserItem) -> Unit,
     onRenameRequest: (SessionBrowserItem) -> Unit,
-    onTogglePin: (SessionBrowserItem) -> Unit = {},
-    onToggleArchive: (SessionBrowserItem) -> Unit = {},
-    onRequestDelete: (SessionBrowserItem) -> Unit = {},
-    onDismissDelete: () -> Unit = {},
-    onConfirmDelete: () -> Unit = {},
     onCloseSession: (String) -> Unit,
     onForkSession: (SessionBrowserItem) -> Unit,
     onResumeExternalSession: (ExternalSessionPresenceDto) -> Unit,
@@ -113,11 +121,38 @@ fun SessionBrowserScreen(
     onSubmitCreateSession: () -> Unit,
     onDismissNotices: () -> Unit,
     modifier: Modifier = Modifier,
+    onLoadMore: () -> Unit = {},
+    onTogglePin: (SessionBrowserItem) -> Unit = {},
+    onToggleArchive: (SessionBrowserItem) -> Unit = {},
+    onRequestDelete: (SessionBrowserItem) -> Unit = {},
+    onDismissDelete: () -> Unit = {},
+    onConfirmDelete: () -> Unit = {},
+    onOpenFolderPicker: (FolderPickerTarget) -> Unit = {},
+    onDismissFolderPicker: () -> Unit = {},
+    onNavigateFolderPicker: (String) -> Unit = {},
+    onNavigateFolderPickerUp: () -> Unit = {},
+    onToggleFolderPickerHidden: () -> Unit = {},
+    onUpdateFolderPickerFilter: (String) -> Unit = {},
+    onConfirmFolderPicker: (String) -> Unit = {},
+    onOpenQuickNote: () -> Unit = {},
+    onDismissQuickNote: () -> Unit = {},
+    onUpdateQuickNoteDraft: (String) -> Unit = {},
+    onSelectQuickNoteDelayHours: (Int) -> Unit = {},
+    onSaveQuickNote: () -> Unit = {},
+    onSnoozeQuickNote: (String) -> Unit = {},
+    onDeleteQuickNote: (String) -> Unit = {},
+    onToggleQuickNotesBanner: () -> Unit = {},
+    onStartChatFromQuickNote: (String) -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val context = LocalContext.current
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { _ -> },
+    )
 
     Box(
         modifier = modifier
@@ -187,15 +222,48 @@ fun SessionBrowserScreen(
                         modifier = Modifier.weight(1f),
                     )
 
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh chats",
-                            tint = colors.inkSecondary,
-                        )
+                    val pendingNotes = state.quickNote.pendingCount
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        Box(
+                            modifier = Modifier
+                                .size(spacing.touchFloor)
+                                .clip(CircleShape)
+                                .background(if (pendingNotes > 0) colors.signalAmberDim else colors.stratumBase)
+                                .border(
+                                    spacing.hairlineWidth,
+                                    if (pendingNotes > 0) colors.signalAmber else colors.hairline,
+                                    CircleShape,
+                                )
+                                .clickable(role = Role.Button, onClick = onOpenQuickNote),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = if (pendingNotes > 0) {
+                                    "Quick note reminders ($pendingNotes active)"
+                                } else {
+                                    "Quick note reminder"
+                                },
+                                tint = colors.signalAmber,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        if (pendingNotes > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.signalAmber)
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (pendingNotes > 9) "9+" else pendingNotes.toString(),
+                                    style = type.monoMicro,
+                                    color = colors.inkInverse,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -230,6 +298,18 @@ fun SessionBrowserScreen(
             }
 
             Spacer(modifier = Modifier.height(spacing.xs))
+
+            // ── Active Quick Note Reminders Strip ────────────────────────────
+            if (state.quickNote.savedNotes.isNotEmpty()) {
+                ActiveQuickNotesStrip(
+                    notes = state.quickNote.savedNotes,
+                    expanded = state.quickNotesBannerExpanded,
+                    onToggle = onToggleQuickNotesBanner,
+                    onStartChatFromNote = onStartChatFromQuickNote,
+                    onDeleteNote = onDeleteQuickNote,
+                    modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.xs),
+                )
+            }
 
             // ── Active External Host Sessions Banner (FLOCK-verified, D10) ───
             if (state.externalSessions.isNotEmpty()) {
@@ -281,79 +361,122 @@ fun SessionBrowserScreen(
                 }
             }
 
-            // ── Chat List ────────────────────────────────────────────────────
-            if (state.sessions.isEmpty() && !state.isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(spacing.xxl),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
-                    ) {
+            // ── Chat List with Pull-to-Refresh & Loading Skeleton ───────────
+            PullToRefreshBox(
+                isRefreshing = state.isLoading && state.sessions.isNotEmpty(),
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when {
+                    state.sessions.isEmpty() && state.isLoading -> {
+                        SessionListLoadingSkeleton(modifier = Modifier.fillMaxSize())
+                    }
+                    state.sessions.isEmpty() -> {
                         Box(
                             modifier = Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                                .background(colors.stratumBase),
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(spacing.xxl),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Forum,
-                                contentDescription = null,
-                                tint = colors.inkMuted,
-                                modifier = Modifier.size(24.dp),
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.stratumBase),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Forum,
+                                        contentDescription = null,
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                                Text(
+                                    text = "No chats yet",
+                                    style = type.titleBar,
+                                    color = colors.inkPrimary,
+                                )
+                                Text(
+                                    text = "Start a new conversation or pull down to refresh.",
+                                    style = type.bodyCompact,
+                                    color = colors.inkSecondary,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
-                        Text(
-                            text = "No chats yet",
-                            style = type.titleBar,
-                            color = colors.inkPrimary,
-                        )
-                        Text(
-                            text = "Start a new conversation or broaden your search filter.",
-                            style = type.bodyCompact,
-                            color = colors.inkSecondary,
-                            textAlign = TextAlign.Center,
-                        )
                     }
-                }
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = spacing.md,
-                        end = spacing.md,
-                        top = spacing.xs,
-                        bottom = 92.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(
-                        items = state.sessions,
-                        key = { it.sessionId },
-                    ) { item ->
-                        TelemetrySessionRow(
-                            item = item,
-                            isSelected = item.sessionId == selectedSessionId,
-                            forkSupported = state.capabilities.fork,
-                            agyVersion = state.agyVersion,
-                            onClick = { onSessionClick(item) },
-                            onTogglePin = { onTogglePin(item) },
-                            onRename = { onRenameRequest(item) },
-                            onToggleArchive = { onToggleArchive(item) },
-                            onClose = { onCloseSession(item.sessionId) },
-                            onDelete = { onRequestDelete(item) },
-                            onFork = { onForkSession(item) },
-                        )
+                    else -> {
+                        LazyColumn(
+                            contentPadding = PaddingValues(
+                                start = spacing.md,
+                                end = spacing.md,
+                                top = spacing.xs,
+                                bottom = 108.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(
+                                items = state.sessions,
+                                key = { it.sessionId },
+                            ) { item ->
+                                TelemetrySessionRow(
+                                    item = item,
+                                    isSelected = item.sessionId == selectedSessionId,
+                                    forkSupported = state.capabilities.fork,
+                                    agyVersion = state.agyVersion,
+                                    onClick = { onSessionClick(item) },
+                                    onTogglePin = { onTogglePin(item) },
+                                    onRename = { onRenameRequest(item) },
+                                    onToggleArchive = { onToggleArchive(item) },
+                                    onClose = { onCloseSession(item.sessionId) },
+                                    onDelete = { onRequestDelete(item) },
+                                    onFork = { onForkSession(item) },
+                                )
+                            }
+                            if (state.hasMoreSessions) {
+                                item(key = "__load_more__") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = spacing.sm),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = onLoadMore,
+                                            enabled = !state.isLoadingMore,
+                                            shape = shapes.pill,
+                                            border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                                            modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
+                                        ) {
+                                            Text(
+                                                text = if (state.isLoadingMore) {
+                                                    "Loading more chats..."
+                                                } else {
+                                                    "Load more (${state.sessions.size} of ${state.totalSessions})"
+                                                },
+                                                style = type.labelUi,
+                                                color = colors.signalCyan,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // ── Floating New Chat Pill Button ────────────────────────────────────
+        // ── Floating New Chat Primary CTA ────────────────────────────────────
         Button(
             onClick = onOpenNewSession,
             shape = shapes.pill,
@@ -490,13 +613,106 @@ fun SessionBrowserScreen(
         NewSessionBottomSheet(
             form = state.newSessionForm,
             recentWorkspaces = state.availableWorkspaces,
+            availableModels = state.availableModels,
+            gatewayDefaultModel = state.gatewayDefaultModel,
             spawnAddDirSupported = state.capabilities.spawnAddDir,
             onUpdateForm = onUpdateNewSessionForm,
+            onBrowseFolder = { onOpenFolderPicker(FolderPickerTarget.PRIMARY_CWD) },
+            onBrowseExtraDir = { onOpenFolderPicker(FolderPickerTarget.EXTRA_DIR) },
             onAddExtraDir = onAddExtraDir,
             onRemoveExtraDir = onRemoveExtraDir,
             onSubmit = onSubmitCreateSession,
             onDismiss = onDismissNewSession,
         )
+    }
+
+    // ── Host Folder Picker Sheet ─────────────────────────────────────────────
+    if (state.folderPicker.isOpen) {
+        HostFolderPickerSheet(
+            state = state.folderPicker,
+            onNavigate = onNavigateFolderPicker,
+            onNavigateUp = onNavigateFolderPickerUp,
+            onToggleShowHidden = onToggleFolderPickerHidden,
+            onFilterChange = onUpdateFolderPickerFilter,
+            onConfirmSelection = onConfirmFolderPicker,
+            onDismiss = onDismissFolderPicker,
+        )
+    }
+
+    // ── Quick Note Reminder Overlay ──────────────────────────────────────────
+    if (state.quickNote.isOpen) {
+        QuickNoteOverlayDialog(
+            state = state.quickNote,
+            onDraftChange = onUpdateQuickNoteDraft,
+            onSelectDelayHours = onSelectQuickNoteDelayHours,
+            onSaveReminder = {
+                if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !GravityWellNotifications.hasPostNotificationsPermission(context)
+                ) {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                onSaveQuickNote()
+            },
+            onStartChatFromNote = onStartChatFromQuickNote,
+            onSnoozeNote = onSnoozeQuickNote,
+            onDeleteNote = onDeleteQuickNote,
+            onDismiss = onDismissQuickNote,
+        )
+    }
+}
+
+@Composable
+private fun SessionListLoadingSkeleton(modifier: Modifier = Modifier) {
+    val colors = GravityWellTheme.colors
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    val transition = rememberInfiniteTransition(label = "session_skeleton")
+    val shimmerAlpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "skeleton_alpha",
+    )
+    LazyColumn(
+        contentPadding = PaddingValues(start = spacing.md, end = spacing.md, top = spacing.xs, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        modifier = modifier,
+    ) {
+        items(5) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shapes.md)
+                    .background(colors.stratumBase)
+                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+                    .padding(spacing.lg)
+                    .alpha(shimmerAlpha),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.62f)
+                        .height(16.dp)
+                        .clip(shapes.pill)
+                        .background(colors.stratumRaised),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.9f)
+                        .height(12.dp)
+                        .clip(shapes.pill)
+                        .background(colors.stratumRaised),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(110.dp)
+                        .height(18.dp)
+                        .clip(shapes.pill)
+                        .background(colors.stratumRaised),
+                )
+            }
+        }
     }
 }
 
@@ -523,7 +739,7 @@ private fun ScopeSegmentedStrip(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp)
+                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                     .clip(shapes.pill)
                     .background(if (isSelected) colors.signalCyanDim else colors.stratumBase)
                     .clickable(role = Role.Tab) { onSelect(option) }
@@ -553,23 +769,169 @@ private fun WorkspaceFilterChip(
 
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = 36.dp)
+            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
             .clip(shapes.pill)
-            .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-            .border(
-                width = spacing.hairlineWidth,
-                color = if (selected) colors.signalCyan else colors.hairline,
-                shape = shapes.pill,
-            )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = type.labelSmallUi,
-            color = if (selected) colors.signalCyan else colors.inkSecondary,
-        )
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minHeight = 36.dp)
+                .clip(shapes.pill)
+                .background(if (selected) colors.signalCyanDim else colors.stratumBase)
+                .border(
+                    width = spacing.hairlineWidth,
+                    color = if (selected) colors.signalCyan else colors.hairline,
+                    shape = shapes.pill,
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = type.labelSmallUi,
+                color = if (selected) colors.signalCyan else colors.inkSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveQuickNotesStrip(
+    notes: List<us.snakepit.gravitywell.cache.CachedQuickNote>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onStartChatFromNote: (String) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    val pendingCount = notes.count { !it.fired }
+    val headerLabel = if (pendingCount > 0) {
+        val noun = if (pendingCount == 1) "reminder" else "reminders"
+        "$pendingCount active quick note $noun"
+    } else {
+        val noun = if (notes.size == 1) "quick note" else "quick notes"
+        "${notes.size} recent $noun"
+    }
+    val nextPending = notes.firstOrNull { !it.fired }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shapes.md)
+            .background(colors.signalAmberDim)
+            .border(spacing.hairlineWidth, colors.signalAmber, shapes.md),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = spacing.touchFloor)
+                .clickable(onClick = onToggle)
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = null,
+                    tint = colors.signalAmber,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = headerLabel,
+                        style = type.labelUi,
+                        color = colors.signalAmber,
+                    )
+                    if (!expanded && nextPending != null) {
+                        Text(
+                            text = "${formatReminderTargetLabel(nextPending.remindAtMs)} · ${nextPending.content}",
+                            style = type.labelSmallUi,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Collapse quick notes" else "Expand quick notes",
+                tint = colors.signalAmber,
+            )
+        }
+
+        if (expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = spacing.md, end = spacing.md, bottom = spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                notes.forEach { note ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.sm)
+                            .background(colors.stratumBase)
+                            .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = note.content,
+                                style = type.bodyCompact,
+                                color = colors.inkPrimary,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (note.fired) {
+                                    "Notified · ${formatReminderTargetLabel(note.remindAtMs)}"
+                                } else {
+                                    "Reminds ${formatReminderTargetLabel(note.remindAtMs)}"
+                                },
+                                style = type.monoMicro,
+                                color = if (note.fired) colors.signalEmerald else colors.signalAmber,
+                            )
+                        }
+                        TextButton(
+                            onClick = { onStartChatFromNote(note.noteId) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
+                        ) {
+                            Text("Start chat", style = type.labelUi, color = colors.signalCyan)
+                        }
+                        IconButton(
+                            onClick = { onDeleteNote(note.noteId) },
+                            modifier = Modifier.size(spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss quick note",
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -721,12 +1083,14 @@ private fun TelemetrySessionRow(
         1f
     }
 
-    val dotColor = when (item.status) {
-        "running", "starting" -> colors.signalCyan
-        "awaiting_approval", "awaiting_question" -> colors.signalAmber
-        "idle" -> colors.signalEmerald
-        "error" -> colors.signalCrimson
-        else -> colors.inkMuted
+    val (dotColor, statusDescription) = when (item.status) {
+        "running" -> colors.signalCyan to "Running"
+        "starting" -> colors.signalCyan to "Starting"
+        "awaiting_approval" -> colors.signalAmber to "Needs approval"
+        "awaiting_question" -> colors.signalAmber to "Waiting for answer"
+        "idle" -> colors.signalEmerald to "Active and ready"
+        "error" -> colors.signalCrimson to "Error"
+        else -> colors.inkMuted to if (item.isArchived) "Archived" else "Inactive"
     }
 
     var menuExpanded by remember { mutableStateOf(false) }
@@ -755,7 +1119,8 @@ private fun TelemetrySessionRow(
                 .size(9.dp)
                 .alpha(pulseAlpha)
                 .clip(CircleShape)
-                .background(dotColor),
+                .background(dotColor)
+                .semantics { contentDescription = "Status: $statusDescription" },
         )
 
         Spacer(modifier = Modifier.width(spacing.md))
@@ -849,7 +1214,22 @@ private fun TelemetrySessionRow(
                     ) {
                         Text("Needs approval", style = type.labelSmallUi, color = colors.signalAmber)
                     }
-                } else if (item.isLive && !item.modelId.isNullOrBlank()) {
+                } else if (item.isArchived) {
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.pill)
+                            .background(colors.stratumRaised)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text("Archived", style = type.labelSmallUi, color = colors.inkSecondary)
+                    }
+                } else if (!item.isLive) {
+                    Text(
+                        text = "Inactive",
+                        style = type.labelSmallUi,
+                        color = colors.inkMuted,
+                    )
+                } else if (!item.modelId.isNullOrBlank()) {
                     Text(
                         text = formatModelDisplayName(item.modelId),
                         style = type.labelSmallUi,
@@ -1037,8 +1417,12 @@ private fun ResumeSessionSheet(
 private fun NewSessionBottomSheet(
     form: NewSessionFormState,
     recentWorkspaces: List<String>,
+    availableModels: List<String>,
+    gatewayDefaultModel: String?,
     spawnAddDirSupported: Boolean,
     onUpdateForm: ((NewSessionFormState) -> NewSessionFormState) -> Unit,
+    onBrowseFolder: () -> Unit,
+    onBrowseExtraDir: () -> Unit,
     onAddExtraDir: () -> Unit,
     onRemoveExtraDir: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -1060,25 +1444,31 @@ private fun NewSessionBottomSheet(
         unfocusedTextColor = colors.inkPrimary,
     )
 
-    val modelPresets = remember(form.model) {
+    val modelPresets = remember(form.model, availableModels) {
         buildList {
-            addAll(listOf("gemini-4-neon", "gemini-3.8-flash", "claude-sonnet-5-5"))
+            add("") // Use host/gateway default model
+            if (availableModels.isNotEmpty()) {
+                addAll(availableModels)
+            } else {
+                addAll(listOf("gemini-4-neon", "gemini-3.8-flash", "claude-sonnet-5-5"))
+            }
             if (form.model.isNotBlank()) add(form.model)
         }.distinct()
     }
 
     val thoughtOptions = listOf(
-        "low" to "Low",
-        "medium" to "Medium",
-        "high" to "High",
-        "xhigh" to "Max",
+        "" to formatThoughtLevelLabel(""),
+        "low" to formatThoughtLevelLabel("low"),
+        "medium" to formatThoughtLevelLabel("medium"),
+        "high" to formatThoughtLevelLabel("high"),
+        "xhigh" to formatThoughtLevelLabel("xhigh"),
     )
 
     val modeOptions = listOf(
-        "default" to "Ask first",
-        "accept-edits" to "Accept edits",
-        "auto" to "Auto-run",
-        "plan" to "Plan only",
+        "default" to formatModeLabel("default"),
+        "accept-edits" to formatModeLabel("accept-edits"),
+        "auto" to formatModeLabel("auto"),
+        "plan" to formatModeLabel("plan"),
     )
 
     ModalBottomSheet(
@@ -1098,15 +1488,100 @@ private fun NewSessionBottomSheet(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("New chat", style = type.headlineSection, color = colors.inkPrimary)
                 Text(
-                    text = "Pick a workspace and model to start chatting with Antigravity.",
+                    text = if (form.sourceQuickNoteId != null) {
+                        "Pick a project folder to start chatting about your quick note."
+                    } else {
+                        "Pick a workspace and model to start chatting with Antigravity."
+                    },
                     style = type.bodyCompact,
                     color = colors.inkSecondary,
                 )
             }
 
+            if (form.sourceQuickNoteId != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.md)
+                        .background(colors.signalAmberDim)
+                        .border(spacing.hairlineWidth, colors.signalAmber, shapes.md)
+                        .padding(spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = null,
+                            tint = colors.signalAmber,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "From quick note · Reminder will be cancelled",
+                            style = type.labelSmallUi,
+                            color = colors.signalAmber,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = form.initialPrompt,
+                        onValueChange = { v -> onUpdateForm { it.copy(initialPrompt = v) } },
+                        minLines = 2,
+                        maxLines = 5,
+                        textStyle = type.bodyCompact,
+                        shape = shapes.sm,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Send note as first message",
+                            style = type.labelSmallUi,
+                            color = colors.inkPrimary,
+                        )
+                        Switch(
+                            checked = form.sendInitialPromptImmediately,
+                            onCheckedChange = { checked ->
+                                onUpdateForm { it.copy(sendInitialPromptImmediately = checked) }
+                            },
+                        )
+                    }
+                }
+            }
+
             // 1. Workspace Picker
             Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Text("Project folder", style = type.labelUi, color = colors.inkSecondary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Project folder", style = type.labelUi, color = colors.inkSecondary)
+                    OutlinedButton(
+                        onClick = onBrowseFolder,
+                        shape = shapes.pill,
+                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.signalCyanDim,
+                            contentColor = colors.signalCyan,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Browse", style = type.labelSmallUi)
+                    }
+                }
                 if (recentWorkspaces.isNotEmpty()) {
                     Row(
                         modifier = Modifier
@@ -1127,6 +1602,18 @@ private fun NewSessionBottomSheet(
                     value = form.cwd,
                     onValueChange = { v -> onUpdateForm { it.copy(cwd = v, error = null) } },
                     placeholder = { Text("/home/user/projects/my-app", style = type.monoCode, color = colors.inkMuted) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = onBrowseFolder,
+                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = "Browse host folders",
+                                tint = colors.signalCyan,
+                            )
+                        }
+                    },
                     textStyle = type.monoCode,
                     singleLine = true,
                     shape = shapes.sm,
@@ -1137,7 +1624,22 @@ private fun NewSessionBottomSheet(
 
             // 2. Model Selector Chips
             Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Text("Model", style = type.labelUi, color = colors.inkSecondary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Model", style = type.labelUi, color = colors.inkSecondary)
+                    if (!gatewayDefaultModel.isNullOrBlank()) {
+                        Text(
+                            text = "Host default: ${formatModelDisplayName(gatewayDefaultModel)}",
+                            style = type.monoMicro,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -1159,7 +1661,7 @@ private fun NewSessionBottomSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = formatModelDisplayName(m),
+                                text = if (m.isBlank()) "Default" else formatModelDisplayName(m),
                                 style = type.labelSmallUi,
                                 color = if (selected) colors.signalCyan else colors.inkPrimary,
                             )
@@ -1316,6 +1818,15 @@ private fun NewSessionBottomSheet(
                                 value = form.addDirDraft,
                                 onValueChange = { v -> onUpdateForm { it.copy(addDirDraft = v) } },
                                 label = { Text("Extra workspace directory", style = type.labelSmallUi) },
+                                trailingIcon = {
+                                    IconButton(onClick = onBrowseExtraDir) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FolderOpen,
+                                            contentDescription = "Browse extra folder",
+                                            tint = colors.signalCyan,
+                                        )
+                                    }
+                                },
                                 textStyle = type.monoCode,
                                 singleLine = true,
                                 shape = shapes.sm,
@@ -1389,6 +1900,43 @@ private fun NewSessionBottomSheet(
                         Switch(
                             checked = form.sandbox,
                             onCheckedChange = { checked -> onUpdateForm { it.copy(sandbox = checked) } },
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.sm)
+                            .background(colors.stratumRaised)
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("New Git worktree", style = type.labelUi, color = colors.inkPrimary)
+                            Text(
+                                "Create an isolated Git branch & worktree for parallel work",
+                                style = type.bodyCompact,
+                                color = colors.inkSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = form.createWorktree,
+                            onCheckedChange = { checked -> onUpdateForm { it.copy(createWorktree = checked) } },
+                        )
+                    }
+
+                    if (form.createWorktree) {
+                        OutlinedTextField(
+                            value = form.worktreeBranch,
+                            onValueChange = { v -> onUpdateForm { it.copy(worktreeBranch = v) } },
+                            label = { Text("Worktree branch name (optional)", style = type.labelSmallUi) },
+                            placeholder = { Text("gw/feature-branch", style = type.monoCode, color = colors.inkMuted) },
+                            textStyle = type.monoCode,
+                            singleLine = true,
+                            shape = shapes.sm,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

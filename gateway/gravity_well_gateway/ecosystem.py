@@ -15,11 +15,11 @@ from fastapi import APIRouter, Body, Depends, Request
 from pydantic import BaseModel, Field
 
 from .auth import require_auth
+from .cli_runner import run_agy_cli
 from .config import (
     GatewayConfig,
     GatewayError,
     atomic_write_json,
-    build_child_env,
     is_subpath,
     read_json_file,
 )
@@ -30,11 +30,43 @@ from .supervisor import SessionSupervisor
 AGENT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 MCP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 PLUGIN_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$")
+MARKETPLACE_TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 THOUGHT_LEVELS = frozenset({"low", "medium", "high", "xhigh"})
 SETTINGS_ALLOWLIST: dict[str, frozenset[str]] = {
     "general": frozenset({"previewFeatures", "enablePromptCompletion"}),
 }
+CLI_SETTINGS_BOOL_KEYS: frozenset[str] = frozenset(
+    {
+        "enableTerminalSandbox",
+        "allowNonWorkspaceAccess",
+        "useG1Credits",
+        "notifications",
+        "showTips",
+        "hideActiveItems",
+    }
+)
+CLI_SETTINGS_ENUM_KEYS: dict[str, frozenset[str]] = {
+    "agentMode": frozenset({"", "accept-edits", "auto", "plan"}),
+    "toolPermission": frozenset({"request-review", "proceed-in-sandbox", "always-proceed", "strict"}),
+    "artifactReviewPolicy": frozenset({"asks-for-review", "agent-decides", "always-proceed"}),
+    "queuedMessages": frozenset({"queue", "send-immediately"}),
+    "verbosity": frozenset({"low", "medium", "high"}),
+}
+CLI_SETTINGS_DEFAULTS: dict[str, Any] = {
+    "agentMode": "",
+    "toolPermission": "request-review",
+    "artifactReviewPolicy": "asks-for-review",
+    "queuedMessages": "queue",
+    "verbosity": "medium",
+    "enableTerminalSandbox": False,
+    "allowNonWorkspaceAccess": False,
+    "useG1Credits": False,
+    "notifications": False,
+    "showTips": True,
+    "hideActiveItems": False,
+}
+SKILL_RULE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SYSTEM_DENIED_DIRS: tuple[str, ...] = (
     "/etc",
     "/proc",
@@ -89,6 +121,17 @@ class InstallPluginRequest(BaseModel):
     target: str
 
 
+class UpsertSkillRequest(BaseModel):
+    slug: str
+    description: str = ""
+    content: str
+
+
+class UpsertRuleRequest(BaseModel):
+    slug: str
+    content: str
+
+
 def _validate_flag_safe_name(name: str, *, pattern: re.Pattern[str], label: str) -> str:
     if not isinstance(name, str) or not name:
         raise GatewayError(400, "bad_request", f"{label} must be non-empty.")
@@ -119,6 +162,9 @@ def _validate_plugin_target(target: str, config: GatewayConfig) -> str:
         parsed = urlparse(cleaned)
         if not parsed.netloc or any(ch.isspace() for ch in cleaned):
             raise GatewayError(400, "bad_request", "Malformed plugin target URL.")
+        return cleaned
+
+    if MARKETPLACE_TARGET_RE.fullmatch(cleaned) and ".." not in cleaned:
         return cleaned
 
     local_raw = unquote(urlparse(cleaned).path) if cleaned.startswith("file://") else cleaned
@@ -283,54 +329,17 @@ class EcosystemManager:
     def settings_path(self) -> Path:
         return self._config.gemini_dir / "settings.json"
 
+    @property
+    def cli_settings_path(self) -> Path:
+        return self._config.agy_cli_dir / "settings.json"
+
     async def _run_agy(
         self,
         args: list[str],
         *,
         timeout: float = 15.0,
     ) -> tuple[int, str, str]:
-        cwd = str(self._config.default_cwd if self._config.default_cwd.is_dir() else self._config.home_dir)
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                self._config.agy_bin,
-                *args,
-                cwd=cwd,
-                env=build_child_env(home_override=self._config.home_dir),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        except FileNotFoundError as exc:
-            raise GatewayError(
-                503,
-                "service_unavailable",
-                f"Antigravity CLI binary not found: {self._config.agy_bin}",
-            ) from exc
-        except OSError as exc:
-            raise GatewayError(
-                502,
-                "acp_upstream_error",
-                f"Failed to launch agy CLI: {exc}",
-            ) from exc
-
-        try:
-            out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError as exc:
-            try:
-                proc.kill()
-                await proc.wait()
-            except ProcessLookupError:
-                pass
-            raise GatewayError(
-                502,
-                "acp_upstream_error",
-                f"agy {' '.join(args[:2])} timed out after {timeout:.0f}s.",
-            ) from exc
-
-        return (
-            int(proc.returncode or 0),
-            out_b.decode("utf-8", errors="replace"),
-            err_b.decode("utf-8", errors="replace"),
-        )
+        return await run_agy_cli(self._config, args, timeout=timeout)
 
     # ── Models ───────────────────────────────────────────────────────────────
 
@@ -928,6 +937,394 @@ class EcosystemManager:
         atomic_write_json(self.settings_path, existing, mode=0o600)
         return self.get_settings()
 
+    # ── Antigravity CLI Allowlisted Settings (~/.gemini/antigravity-cli/settings.json) ──
+
+    def get_cli_settings(self) -> dict[str, Any]:
+        """Return ONLY allowlisted safe keys from ~/.gemini/antigravity-cli/settings.json."""
+        raw = read_json_file(self.cli_settings_path, {})
+        if not isinstance(raw, dict):
+            raw = {}
+        out: dict[str, Any] = dict(CLI_SETTINGS_DEFAULTS)
+        for key in CLI_SETTINGS_BOOL_KEYS:
+            if key in raw and isinstance(raw[key], bool):
+                out[key] = raw[key]
+        for key, allowed_vals in CLI_SETTINGS_ENUM_KEYS.items():
+            if key in raw and isinstance(raw[key], str) and raw[key] in allowed_vals:
+                out[key] = raw[key]
+        return {
+            "settings": out,
+            "allowlist": sorted(set(CLI_SETTINGS_BOOL_KEYS) | set(CLI_SETTINGS_ENUM_KEYS.keys())),
+        }
+
+    def patch_cli_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Validate strictly against safe CLI settings allowlist and atomically update disk."""
+        if not isinstance(payload, dict):
+            raise GatewayError(422, "validation_error", "CLI settings payload must be a JSON object.")
+        if not payload:
+            raise GatewayError(400, "bad_request", "No allowlisted CLI settings provided.")
+
+        allowed_all = set(CLI_SETTINGS_BOOL_KEYS) | set(CLI_SETTINGS_ENUM_KEYS.keys())
+        updates: dict[str, Any] = {}
+        for key, val in payload.items():
+            if key not in allowed_all:
+                raise GatewayError(403, "forbidden", f"CLI setting key '{key}' is not allowlisted.")
+            if key in CLI_SETTINGS_BOOL_KEYS:
+                if not isinstance(val, bool):
+                    raise GatewayError(422, "validation_error", f"CLI setting '{key}' must be a boolean.")
+                updates[key] = val
+            else:
+                if not isinstance(val, str) or val not in CLI_SETTINGS_ENUM_KEYS[key]:
+                    raise GatewayError(
+                        422,
+                        "validation_error",
+                        f"CLI setting '{key}' must be one of {sorted(CLI_SETTINGS_ENUM_KEYS[key])}.",
+                    )
+                updates[key] = val
+
+        existing: dict[str, Any] = {}
+        if self.cli_settings_path.exists():
+            if not self.cli_settings_path.is_file():
+                raise GatewayError(409, "conflict", "CLI settings.json is not a regular file.")
+            try:
+                parsed = json.loads(self.cli_settings_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise GatewayError(409, "conflict", "Existing CLI settings.json is unreadable or malformed.") from exc
+            if not isinstance(parsed, dict):
+                raise GatewayError(409, "conflict", "Existing CLI settings.json root must be a JSON object.")
+            existing = dict(parsed)
+
+        existing.update(updates)
+        atomic_write_json(self.cli_settings_path, existing, mode=0o600)
+        return self.get_cli_settings()
+
+    # ── Skills (~/.gemini/skills, ~/.agents/skills, builtin/skills) ──────────
+
+    def _scan_skills_dir(self, directory: Path, source: str, editable: bool) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        if not directory.is_dir():
+            return items
+        real_base = os.path.realpath(directory)
+        for entry in sorted(os.listdir(real_base)):
+            sdir = os.path.join(real_base, entry)
+            if os.path.islink(sdir) or not os.path.isdir(sdir):
+                continue
+            real_sdir = os.path.realpath(sdir)
+            if not is_subpath(real_sdir, real_base) or real_sdir == real_base:
+                continue
+            skill_md = os.path.join(real_sdir, "SKILL.md")
+            if os.path.islink(skill_md) or not os.path.isfile(skill_md):
+                continue
+            real_md = os.path.realpath(skill_md)
+            if not is_subpath(real_md, real_sdir):
+                continue
+            try:
+                raw = Path(real_md).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            parsed = _parse_agent_markdown(raw, entry)
+            items.append(
+                {
+                    "slug": entry,
+                    "name": parsed["name"],
+                    "description": redact_text(parsed["description"]),
+                    "content": redact_text(parsed["prompt"])[:16000],
+                    "source": source,
+                    "editable": editable,
+                }
+            )
+        return items
+
+    def list_skills(self) -> dict[str, Any]:
+        by_slug: dict[str, dict[str, Any]] = {}
+        for directory, source, editable in (
+            (self._config.agy_cli_dir / "builtin" / "skills", "builtin", False),
+            (self._config.home_dir / ".agents" / "skills", "agents", False),
+            (self._config.gemini_dir / "skills", "user", True),
+        ):
+            for item in self._scan_skills_dir(directory, source, editable):
+                by_slug[item["slug"]] = item
+        return {"items": sorted(by_slug.values(), key=lambda x: (not x["editable"], x["slug"]))}
+
+    def upsert_skill(self, *, slug: str, description: str, content: str) -> dict[str, Any]:
+        safe_slug = _validate_flag_safe_name(slug, pattern=SKILL_RULE_SLUG_RE, label="skill slug")
+        if not isinstance(content, str) or not content.strip():
+            raise GatewayError(422, "validation_error", "Skill content must be non-empty.")
+        clean_desc = (description or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()
+        skills_base = self._config.gemini_dir / "skills"
+        skills_base.mkdir(parents=True, exist_ok=True)
+        real_base = os.path.realpath(skills_base)
+        skill_dir = Path(real_base) / safe_slug
+        if os.path.islink(skill_dir):
+            raise GatewayError(403, "forbidden", "Skill directory must not be a symlink.")
+        skill_dir.mkdir(parents=True, exist_ok=True)
+        real_sdir = os.path.realpath(skill_dir)
+        if not is_subpath(real_sdir, real_base) or real_sdir == real_base:
+            raise GatewayError(403, "forbidden", "Skill directory escapes skills root.")
+        target = Path(real_sdir) / "SKILL.md"
+        if os.path.islink(target):
+            raise GatewayError(403, "forbidden", "SKILL.md must not be a symlink.")
+        body = content.rstrip() + "\n"
+        full_md = f"---\nname: {safe_slug}\ndescription: {clean_desc}\n---\n{body}"
+        _atomic_write_text(target, full_md, mode=0o600)
+        return {
+            "slug": safe_slug,
+            "name": safe_slug,
+            "description": clean_desc,
+            "content": body.rstrip("\n"),
+            "source": "user",
+            "editable": True,
+        }
+
+    def delete_skill(self, slug: str) -> dict[str, Any]:
+        safe_slug = _validate_flag_safe_name(slug, pattern=SKILL_RULE_SLUG_RE, label="skill slug")
+        skills_base = self._config.gemini_dir / "skills"
+        real_base = os.path.realpath(skills_base)
+        skill_dir = Path(real_base) / safe_slug
+        if os.path.islink(skill_dir):
+            raise GatewayError(403, "forbidden", "Skill directory must not be a symlink.")
+        real_sdir = os.path.realpath(skill_dir)
+        if not is_subpath(real_sdir, real_base) or real_sdir == real_base:
+            raise GatewayError(403, "forbidden", "Skill directory escapes skills root.")
+        skill_md = Path(real_sdir) / "SKILL.md"
+        if not skill_md.is_file():
+            raise GatewayError(404, "not_found", f"User skill not found: {safe_slug}")
+        os.unlink(skill_md)
+        try:
+            os.rmdir(real_sdir)
+        except OSError:
+            pass
+        return {"deleted": True, "slug": safe_slug}
+
+    # ── Rules (~/.gemini/GEMINI.md and ~/.gemini/rules/*.md) ─────────────────
+
+    def list_rules(self) -> dict[str, Any]:
+        items: list[dict[str, Any]] = []
+        gemini_md = self._config.gemini_dir / "GEMINI.md"
+        if gemini_md.is_file() and not gemini_md.is_symlink():
+            try:
+                raw = gemini_md.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                raw = ""
+            items.append(
+                {
+                    "slug": "gemini-global",
+                    "filename": "GEMINI.md",
+                    "scope": "global",
+                    "content": redact_text(raw)[:16000],
+                    "editable": True,
+                }
+            )
+        rules_dir = self._config.gemini_dir / "rules"
+        if rules_dir.is_dir():
+            real_base = os.path.realpath(rules_dir)
+            for entry in sorted(os.listdir(real_base)):
+                if not entry.endswith(".md"):
+                    continue
+                full = os.path.join(real_base, entry)
+                if os.path.islink(full) or not os.path.isfile(full):
+                    continue
+                real_f = os.path.realpath(full)
+                if not is_subpath(real_f, real_base) or real_f == real_base:
+                    continue
+                try:
+                    raw = Path(real_f).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                items.append(
+                    {
+                        "slug": entry[:-3],
+                        "filename": entry,
+                        "scope": "rules",
+                        "content": redact_text(raw)[:16000],
+                        "editable": True,
+                    }
+                )
+        return {"items": items}
+
+    def upsert_rule(self, *, slug: str, content: str) -> dict[str, Any]:
+        if not isinstance(content, str) or not content.strip():
+            raise GatewayError(422, "validation_error", "Rule content must be non-empty.")
+        body = content.rstrip() + "\n"
+        if slug == "gemini-global":
+            target = self._config.gemini_dir / "GEMINI.md"
+            if target.is_symlink():
+                raise GatewayError(403, "forbidden", "GEMINI.md must not be a symlink.")
+            _atomic_write_text(target, body, mode=0o600)
+            return {
+                "slug": "gemini-global",
+                "filename": "GEMINI.md",
+                "scope": "global",
+                "content": body.rstrip("\n"),
+                "editable": True,
+            }
+        safe_slug = _validate_flag_safe_name(slug, pattern=SKILL_RULE_SLUG_RE, label="rule slug")
+        rules_dir = self._config.gemini_dir / "rules"
+        rules_dir.mkdir(parents=True, exist_ok=True)
+        real_base = os.path.realpath(rules_dir)
+        target = Path(real_base) / f"{safe_slug}.md"
+        if os.path.islink(target):
+            raise GatewayError(403, "forbidden", "Rule file must not be a symlink.")
+        real_target = os.path.realpath(target)
+        if not is_subpath(real_target, real_base) or real_target == real_base:
+            raise GatewayError(403, "forbidden", "Rule file escapes rules directory.")
+        _atomic_write_text(Path(real_target), body, mode=0o600)
+        return {
+            "slug": safe_slug,
+            "filename": f"{safe_slug}.md",
+            "scope": "rules",
+            "content": body.rstrip("\n"),
+            "editable": True,
+        }
+
+    def delete_rule(self, slug: str) -> dict[str, Any]:
+        if slug == "gemini-global":
+            raise GatewayError(400, "bad_request", "Cannot delete global GEMINI.md; edit its contents instead.")
+        safe_slug = _validate_flag_safe_name(slug, pattern=SKILL_RULE_SLUG_RE, label="rule slug")
+        rules_dir = self._config.gemini_dir / "rules"
+        real_base = os.path.realpath(rules_dir)
+        target = Path(real_base) / f"{safe_slug}.md"
+        if os.path.islink(target):
+            raise GatewayError(403, "forbidden", "Rule file must not be a symlink.")
+        real_target = os.path.realpath(target)
+        if not is_subpath(real_target, real_base) or real_target == real_base:
+            raise GatewayError(403, "forbidden", "Rule file escapes rules directory.")
+        if not os.path.isfile(real_target):
+            raise GatewayError(404, "not_found", f"Rule not found: {safe_slug}")
+        os.unlink(real_target)
+        return {"deleted": True, "slug": safe_slug}
+
+    # ── Hooks & Projects ─────────────────────────────────────────────────────
+
+    def list_hooks(self) -> dict[str, Any]:
+        items: list[dict[str, Any]] = []
+        for path, source in (
+            (self._config.gemini_dir / "hooks.json", "gemini"),
+            (self._config.agy_cli_dir / "hooks.json", "antigravity-cli"),
+        ):
+            raw = read_json_file(path, None)
+            if not isinstance(raw, dict):
+                continue
+            hooks_obj = raw.get("hooks") if isinstance(raw.get("hooks"), dict) else raw
+            for event_name, entries in hooks_obj.items():
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    matcher = redact_text(str(entry.get("matcher") or "*"))
+                    nested = entry.get("hooks")
+                    if isinstance(nested, list):
+                        for h in nested:
+                            if not isinstance(h, dict):
+                                continue
+                            cmd = redact_text(str(h.get("command") or h.get("prompt") or ""))
+                            items.append(
+                                {
+                                    "event": str(event_name),
+                                    "matcher": matcher,
+                                    "type": str(h.get("type") or "command"),
+                                    "command": cmd[:400],
+                                    "source": source,
+                                }
+                            )
+                    else:
+                        cmd = redact_text(str(entry.get("command") or entry.get("prompt") or ""))
+                        items.append(
+                            {
+                                "event": str(event_name),
+                                "matcher": matcher,
+                                "type": str(entry.get("type") or "command"),
+                                "command": cmd[:400],
+                                "source": source,
+                            }
+                        )
+        return {"items": items}
+
+    def list_projects(self) -> dict[str, Any]:
+        items: list[dict[str, Any]] = []
+        seen_paths: set[str] = set()
+        for proj_dir, source in (
+            (self._config.gemini_dir / "config" / "projects", "gemini"),
+            (self._config.agy_cli_dir / "projects", "antigravity-cli"),
+        ):
+            if not proj_dir.is_dir():
+                continue
+            real_base = os.path.realpath(proj_dir)
+            for entry in sorted(os.listdir(real_base)):
+                if not entry.endswith(".json"):
+                    continue
+                full = os.path.join(real_base, entry)
+                if os.path.islink(full) or not os.path.isfile(full):
+                    continue
+                data = read_json_file(Path(full), None)
+                if not isinstance(data, dict):
+                    continue
+                raw_path = str(data.get("path") or data.get("root") or data.get("workspacePath") or "").strip()
+                if not raw_path:
+                    continue
+                logical_path = self._config.to_logical_path(os.path.realpath(os.path.expanduser(raw_path)))
+                if logical_path in seen_paths:
+                    continue
+                seen_paths.add(logical_path)
+                items.append(
+                    {
+                        "id": str(data.get("id") or entry[:-5]),
+                        "name": str(data.get("name") or Path(logical_path).name or entry[:-5]),
+                        "path": logical_path,
+                        "source": source,
+                    }
+                )
+        return {"items": items}
+
+    # ── Plugin Discover Catalog ──────────────────────────────────────────────
+
+    async def discover_plugins(self) -> dict[str, Any]:
+        installed_names: set[str] = set()
+        try:
+            pl = await self.list_plugins()
+            for item in pl.get("items") or []:
+                if isinstance(item, dict) and item.get("name"):
+                    installed_names.add(str(item["name"]).lower())
+            for b in pl.get("builtins") or []:
+                if isinstance(b, dict) and b.get("name"):
+                    installed_names.add(str(b["name"]).lower())
+        except GatewayError:
+            pass
+
+        catalog: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        # Scan any cached marketplace manifests under ~/.gemini/antigravity-cli/marketplaces
+        mp_dir = self._config.agy_cli_dir / "marketplaces"
+        if mp_dir.is_dir():
+            for root, _dirs, files in os.walk(os.path.realpath(mp_dir), followlinks=False):
+                for fname in files:
+                    if fname != "marketplace.json":
+                        continue
+                    data = read_json_file(Path(root) / fname, None)
+                    if not isinstance(data, dict):
+                        continue
+                    mp_name = str(data.get("name") or Path(root).name)
+                    for plug in data.get("plugins") or []:
+                        if not isinstance(plug, dict) or not plug.get("name"):
+                            continue
+                        pname = str(plug["name"])
+                        key = pname.lower()
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        catalog.append(
+                            {
+                                "name": pname,
+                                "display_name": str(plug.get("displayName") or pname),
+                                "description": redact_text(str(plug.get("description") or "")),
+                                "install_target": f"{pname}@{mp_name}",
+                                "marketplace": mp_name,
+                                "installed": key in installed_names,
+                            }
+                        )
+
+        return {"items": catalog}
+
 
 def create_ecosystem_router() -> APIRouter:
     """Create the authenticated `/api/ecosystem` FastAPI router."""
@@ -1031,6 +1428,11 @@ def create_ecosystem_router() -> APIRouter:
         eco: EcosystemManager = request.app.state.ecosystem
         return await eco.list_plugins()
 
+    @router.get("/plugins/discover")
+    async def discover_plugins(request: Request) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return await eco.discover_plugins()
+
     @router.post("/plugins/validate")
     async def validate_plugin(
         request: Request,
@@ -1074,5 +1476,64 @@ def create_ecosystem_router() -> APIRouter:
     ) -> dict[str, Any]:
         eco: EcosystemManager = request.app.state.ecosystem
         return eco.patch_settings(body)
+
+    @router.get("/cli-settings")
+    async def get_cli_settings(request: Request) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.get_cli_settings()
+
+    @router.patch("/cli-settings")
+    async def patch_cli_settings(
+        request: Request,
+        body: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.patch_cli_settings(body)
+
+    @router.get("/skills")
+    async def list_skills(request: Request) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.list_skills()
+
+    @router.post("/skills", status_code=201)
+    async def upsert_skill(
+        request: Request,
+        body: UpsertSkillRequest,
+    ) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.upsert_skill(slug=body.slug, description=body.description, content=body.content)
+
+    @router.delete("/skills/{slug}")
+    async def delete_skill(request: Request, slug: str) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.delete_skill(slug=slug)
+
+    @router.get("/rules")
+    async def list_rules(request: Request) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.list_rules()
+
+    @router.post("/rules", status_code=201)
+    async def upsert_rule(
+        request: Request,
+        body: UpsertRuleRequest,
+    ) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.upsert_rule(slug=body.slug, content=body.content)
+
+    @router.delete("/rules/{slug}")
+    async def delete_rule(request: Request, slug: str) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.delete_rule(slug=slug)
+
+    @router.get("/hooks")
+    async def list_hooks(request: Request) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.list_hooks()
+
+    @router.get("/projects")
+    async def list_projects(request: Request) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return eco.list_projects()
 
     return router

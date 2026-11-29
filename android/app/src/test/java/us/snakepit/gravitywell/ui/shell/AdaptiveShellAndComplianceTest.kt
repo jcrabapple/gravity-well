@@ -140,16 +140,18 @@ class AdaptiveShellAndComplianceTest {
     }
 
     @Test
-    fun `primary navigation exposes 3 chat-first tabs`() {
+    fun `primary navigation exposes 4 tabs including Actions`() {
         assertEquals(
             listOf(
                 TopLevelDestination.SESSIONS,
+                TopLevelDestination.ACTIONS,
                 TopLevelDestination.OBSERVATORY,
                 TopLevelDestination.DECK,
             ),
             TopLevelDestination.primaryTabs,
         )
         assertEquals("Chats", TopLevelDestination.SESSIONS.label)
+        assertEquals("Actions", TopLevelDestination.ACTIONS.label)
         assertEquals("Status", TopLevelDestination.OBSERVATORY.label)
         assertEquals("Settings", TopLevelDestination.DECK.label)
     }
@@ -434,6 +436,93 @@ class AdaptiveShellAndComplianceTest {
             assertEquals("Live Renamed Session", updatedBrowserItem.title)
             assertEquals("user", updatedBrowserItem.titleSource)
             assertEquals("Must update without HTTP listSessions refresh", refreshesBeforeWs, listSessionsCalls.get())
+
+            shell.shutdown()
+        } finally {
+            scope.cancel()
+            dbHelper.close()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `reopening previously attached session re-syncs console with gateway`() = runBlocking {
+        val server = MockWebServer()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbHelper = GravityWellDbHelper(context, File(tempFolder.root, "shell_reopen.db").absolutePath)
+        val cacheStore = OfflineCacheStore(dbHelper)
+        val tokenVault = TokenVault(File(tempFolder.root, "reopen_vault.json"), TestAesGcmEngine())
+        val getSessionCalls = AtomicInteger(0)
+
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.url.encodedPath
+                    return when (path) {
+                        "/api/sessions" -> MockResponse.Builder()
+                            .code(200)
+                            .body("""{"items":[{"session_id":"sess_reopen","title":"Reopen Chat","preview":"","cwd":"/home/jason","status":"idle","is_live":true,"step_count":1,"updated_at":"2026-11-26T15:00:00Z"}],"total":1}""")
+                            .build()
+                        "/api/sessions/sess_reopen" -> {
+                            val n = getSessionCalls.incrementAndGet()
+                            val status = if (n == 1) "closed" else "idle"
+                            val isLive = n > 1
+                            MockResponse.Builder()
+                                .code(200)
+                                .body("""{"session_id":"sess_reopen","title":"Reopen Chat","title_source":"acp","cwd":"/home/jason","status":"$status","is_live":$isLive,"cursor":${n * 5},"seq":$n,"updated_at":"2026-11-26T15:00:0${n}Z"}""")
+                                .build()
+                        }
+                        "/api/sessions/sess_reopen/events" -> MockResponse.Builder()
+                            .code(200)
+                            .body("""{"session_id":"sess_reopen","after":0,"min_cursor_retained":1,"latest_cursor":${getSessionCalls.get() * 5},"truncated":false,"events":[]}""")
+                            .build()
+                        "/api/sessions/sess_reopen/queue" -> MockResponse.Builder()
+                            .code(200)
+                            .body("""{"items":[],"paused":false}""")
+                            .build()
+                        "/api/observatory/status" -> MockResponse.Builder()
+                            .code(200)
+                            .body("""{"external_sessions":[]}""")
+                            .build()
+                        else -> MockResponse.Builder().code(404).build()
+                    }
+                }
+            }
+            server.start()
+
+            val host = CachedHost(
+                hostId = "h1",
+                label = "aurora",
+                baseUrl = server.url("/").toString(),
+                defaultCwd = "/home/jason",
+                isActive = true,
+                createdAt = "2026-11-26T14:00:00Z",
+                lastVerifiedAt = "2026-11-26T14:00:00Z",
+            )
+            cacheStore.upsertHost(host)
+            tokenVault.putToken("h1", "gw_tok_reopen")
+
+            val shell = ShellController(
+                cacheStore = cacheStore,
+                tokenVault = tokenVault,
+                scope = scope,
+                isDebugBuild = true,
+                autoConnectWebSocket = false,
+            )
+
+            // Open once (returns closed snapshot)
+            shell.openSessionInConsole("sess_reopen")
+            awaitShellCondition { getSessionCalls.get() >= 1 && shell.sessionConsoleController.value?.state?.value?.session?.status == "closed" }
+
+            // Back out to Sessions (controller stays bound to sess_reopen) and re-open after resume
+            shell.exitCompactConsoleToSessions()
+            shell.openSessionInConsole("sess_reopen")
+            awaitShellCondition {
+                getSessionCalls.get() >= 2 &&
+                    shell.sessionConsoleController.value?.state?.value?.session?.isLive == true &&
+                    shell.sessionConsoleController.value?.state?.value?.session?.status == "idle"
+            }
 
             shell.shutdown()
         } finally {

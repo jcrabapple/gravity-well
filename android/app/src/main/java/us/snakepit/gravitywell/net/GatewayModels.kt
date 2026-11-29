@@ -35,6 +35,7 @@ data class CapabilitiesDto(
     @SerialName("spawn_add_dir") val spawnAddDir: Boolean = false,
     val elicitation: Boolean = false,
     @SerialName("remote_control") val remoteControl: Boolean = false,
+    val actions: Boolean = false,
 )
 
 @Serializable
@@ -207,6 +208,8 @@ data class CreateSessionRequest(
     val mode: String? = null,
     val agent: String? = null,
     val sandbox: Boolean = false,
+    @SerialName("create_worktree") val createWorktree: Boolean = false,
+    @SerialName("worktree_branch") val worktreeBranch: String? = null,
 )
 
 @Serializable

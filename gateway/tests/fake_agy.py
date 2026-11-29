@@ -293,6 +293,38 @@ class FakeAcpServer:
                     },
                 )
                 reply_text = "LARGE_FRAME_OK"
+            elif "[TOOL_LOOP:" in full_text:
+                m_loop = re.search(r"\[TOOL_LOOP:(\d+)\]", full_text)
+                count = int(m_loop.group(1)) if m_loop else 5
+                for idx in range(count):
+                    if cancel_ev.is_set():
+                        await self.send(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": rpc_id,
+                                "result": {
+                                    "stopReason": "cancelled",
+                                    "usage": {"inputTokens": 10, "outputTokens": 2, "totalTokens": 12},
+                                },
+                            }
+                        )
+                        return
+                    await self.send_update(
+                        sid,
+                        {
+                            "sessionUpdate": "tool_call",
+                            "toolCallId": f"call_loop_{idx}",
+                            "title": f"Loop step {idx}",
+                            "kind": "read",
+                            "status": "pending",
+                            "rawInput": {"i": idx},
+                        },
+                    )
+                    await asyncio.sleep(0.01)
+                reply_text = f"LOOP_DONE:{count}"
+            elif "[EMIT:" in full_text:
+                m_emit = re.search(r"\[EMIT:(.*)\]", full_text, flags=re.DOTALL)
+                reply_text = m_emit.group(1) if m_emit else ""
             else:
                 has_img = any(
                     isinstance(b, dict) and b.get("type") == "image" for b in prompt_blocks

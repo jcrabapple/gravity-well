@@ -161,6 +161,75 @@ class GravityWellDbHelper(
             );
             """.trimIndent(),
         )
+
+        createActionsTables(db)
+        createQuickNotesTable(db)
+    }
+
+    private fun createQuickNotesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS quick_notes (
+                note_id      TEXT PRIMARY KEY,
+                content      TEXT NOT NULL,
+                delay_hours  INTEGER NOT NULL,
+                created_at   INTEGER NOT NULL,
+                remind_at    INTEGER NOT NULL,
+                fired        INTEGER NOT NULL DEFAULT 0
+            );
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS idx_quick_notes_remind_at
+                ON quick_notes(fired, remind_at ASC);
+            """.trimIndent(),
+        )
+    }
+
+    private fun createActionsTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS action_jobs (
+                host_id      TEXT NOT NULL,
+                job_id       TEXT NOT NULL,
+                name         TEXT NOT NULL,
+                enabled      INTEGER NOT NULL DEFAULT 1,
+                trigger_type TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                updated_at   TEXT NOT NULL,
+                PRIMARY KEY (host_id, job_id),
+                FOREIGN KEY (host_id) REFERENCES hosts(host_id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS action_runs (
+                host_id         TEXT NOT NULL,
+                run_id          TEXT NOT NULL,
+                job_id          TEXT NOT NULL,
+                job_name        TEXT NOT NULL,
+                status          TEXT NOT NULL,
+                attention_level TEXT NOT NULL DEFAULT 'normal',
+                is_read         INTEGER NOT NULL DEFAULT 0,
+                is_starred      INTEGER NOT NULL DEFAULT 0,
+                is_archived     INTEGER NOT NULL DEFAULT 0,
+                payload_json    TEXT NOT NULL,
+                started_at      TEXT NOT NULL,
+                PRIMARY KEY (host_id, run_id),
+                FOREIGN KEY (host_id) REFERENCES hosts(host_id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+        )
+
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS idx_action_runs_host_started
+                ON action_runs(host_id, started_at DESC);
+            """.trimIndent(),
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -169,11 +238,18 @@ class GravityWellDbHelper(
             db.execSQL("ALTER TABLE sessions ADD COLUMN pinned_at TEXT;")
             db.execSQL("ALTER TABLE sessions ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0;")
         }
+        if (oldVersion < 3) {
+            createActionsTables(db)
+        }
+        if (oldVersion < 4) {
+            createQuickNotesTable(db)
+        }
     }
 
     companion object {
         const val DATABASE_NAME = "gravity_well_cache.db"
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 4
         const val MAX_EVENTS_PER_SESSION = 1000
+        const val MAX_CACHED_ACTION_RUNS = 200
     }
 }

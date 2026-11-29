@@ -8,6 +8,13 @@ from typing import Iterable
 REDACTED = "[REDACTED]"
 
 _REDACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Multi-line PEM / PKCS private keys
+    (
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+        ),
+        REDACTED,
+    ),
     # HTTP Authorization headers (Bearer / Basic / Token)
     (
         re.compile(r"(?i)(authorization\s*:\s*(?:bearer|basic|token)\s+)[^\s\"',;]+"),
@@ -18,11 +25,20 @@ _REDACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"),
         f"Bearer {REDACTED}",
     ),
-    # Google API keys, Google OAuth access/refresh tokens, OpenAI/Anthropic sk-*, GitHub, WS tickets
+    # URL-embedded credentials (e.g. https://user:pass@host)
+    (
+        re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)"),
+        rf"\1{REDACTED}\3",
+    ),
+    # Google API keys, Google OAuth access/refresh tokens, OpenAI/Anthropic sk-*, GitHub, AWS, Stripe, Slack, JWTs, WS tickets
     (re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"), REDACTED),
     (re.compile(r"\bya29\.[0-9A-Za-z._-]+\b"), REDACTED),
     (re.compile(r"(?<![A-Za-z0-9:/])1//[0-9A-Za-z_-]{20,}\b"), REDACTED),
     (re.compile(r"\bsk-(?:ant-|proj-)?[0-9A-Za-z_-]{16,}\b"), REDACTED),
+    (re.compile(r"\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b"), REDACTED),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), REDACTED),
+    (re.compile(r"\bxox[abpr]-[0-9A-Za-z-]{10,}\b"), REDACTED),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), REDACTED),
     (re.compile(r"\bgh[pous]_[0-9A-Za-z_]{16,}\b"), REDACTED),
     (re.compile(r"\bgithub_pat_[0-9A-Za-z_]{16,}\b"), REDACTED),
     (re.compile(r"\bgwt_[0-9A-Za-z_-]{16,}\b"), REDACTED),
@@ -39,6 +55,25 @@ _REDACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
             r"""(?i)(["'](?:client_secret|refresh_token|access_token|id_token|api_key|bearer_token|private_key|password|authorization)["']\s*:\s*["'])[^"']*(["'])"""
         ),
         rf"\1{REDACTED}\2",
+    ),
+    # YAML-style credential lines (quoted and unquoted)
+    (
+        re.compile(
+            r'(?im)^([ \t-]*[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_]*\s*:\s*)"[^"]+"'
+        ),
+        rf'\1"{REDACTED}"',
+    ),
+    (
+        re.compile(
+            r"(?im)^([ \t-]*[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_]*\s*:\s*)'[^']+'"
+        ),
+        rf"\1'{REDACTED}'",
+    ),
+    (
+        re.compile(
+            r"(?im)^([ \t-]*[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_]*\s*:\s*)([^\s\"'#,\{\}\[\]]+)"
+        ),
+        rf"\1{REDACTED}",
     ),
     # Quoted KEY=VALUE / TOKEN=VALUE / SECRET=VALUE / PASSWORD=VALUE
     (

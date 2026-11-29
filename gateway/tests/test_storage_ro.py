@@ -349,3 +349,48 @@ def test_attachments_magic_bytes_size_cap_and_prompt_forwarding(
     evs = client.get(f"/api/sessions/{sid}/events?after=0", headers=auth_headers).json()["events"]
     msgs = [e["payload"]["text"] for e in evs if e["type"] == "agent_message_chunk"]
     assert any("[WITH_IMAGE]" in m for m in msgs)
+
+
+def test_symlinked_home_preserves_logical_workspace_paths_and_containment(tmp_path: Path) -> None:
+    """Fedora Atomic /home -> /var/home symlinked HOME must keep logical /home paths while enforcing realpath security."""
+    from gravity_well_gateway.config import GatewayConfig, GatewayError, validate_workspace_dir
+    from gravity_well_gateway.storage import StorageManager
+
+    var_home = tmp_path / "var" / "home" / "alice"
+    proj = var_home / "projects" / "demo"
+    proj.mkdir(parents=True)
+    (proj / "README.md").write_text("hello", encoding="utf-8")
+    (var_home / ".ssh").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    escape_link = proj / "escape"
+    escape_link.symlink_to(outside)
+
+    logical_home_parent = tmp_path / "home"
+    logical_home_parent.symlink_to(tmp_path / "var" / "home")
+    logical_home = logical_home_parent / "alice"
+    logical_proj = logical_home / "projects" / "demo"
+
+    cfg = GatewayConfig.from_env({"HOME": str(logical_home)})
+    assert str(cfg.home_dir) == str(logical_home)
+    assert str(cfg.default_cwd) == str(logical_home)
+
+    # Both logical (/home/alice/...) and canonical (/var/home/alice/...) resolve to logical /home/alice/...
+    assert validate_workspace_dir(str(logical_proj), cfg) == str(logical_proj)
+    assert validate_workspace_dir(str(proj), cfg) == str(logical_proj)
+
+    # Symlink escape and denied dotdir are still blocked via realpath containment
+    with pytest.raises(GatewayError) as exc_escape:
+        validate_workspace_dir(str(escape_link), cfg)
+    assert exc_escape.value.status == 403
+
+    with pytest.raises(GatewayError) as exc_ssh:
+        validate_workspace_dir(str(logical_home / ".ssh"), cfg)
+    assert exc_ssh.value.status == 403
+
+    # @file search still works under symlinked HOME and reports the logical root
+    storage = StorageManager(cfg)
+    files = storage.search_workspace_files(roots=[str(logical_proj)], q="README")
+    assert len(files) == 1
+    assert files[0]["path"] == "README.md"
+    assert files[0]["root"] == str(logical_proj)

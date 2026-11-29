@@ -8,12 +8,14 @@ import us.snakepit.gravitywell.net.WsConnectionState
 enum class TopLevelDestination(val label: String) {
     SESSIONS("Chats"),
     CONSOLE("Chat"),
+    ACTIONS("Actions"),
     OBSERVATORY("Status"),
     DECK("Settings");
 
     companion object {
         val primaryTabs: List<TopLevelDestination> = listOf(
             SESSIONS,
+            ACTIONS,
             OBSERVATORY,
             DECK,
         )
@@ -34,7 +36,7 @@ object AdaptiveShellBreakpoints {
 
     /**
      * Resolves adaptive layout:
-     * - < 600dp: 3-tab bottom bar (Chats / Status / Settings), hidden when inside an attached
+     * - < 600dp: 4-tab bottom bar (Chats / Actions / Status / Settings), hidden when inside an attached
      *   Chat so the rounded composer and docked approval/question cards sit cleanly at the bottom.
      * - >= 600dp: left NavigationRail + 360dp Chats sidebar / Chat detail two-pane split.
      */

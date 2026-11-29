@@ -304,6 +304,132 @@ data class EcosystemSettingsResponseDto(
     val allowlist: List<String> = emptyList(),
 )
 
+@Keep
+@Serializable
+data class CliSettingsValuesDto(
+    val agentMode: String = "",
+    val toolPermission: String = "request-review",
+    val artifactReviewPolicy: String = "asks-for-review",
+    val queuedMessages: String = "queue",
+    val verbosity: String = "medium",
+    val enableTerminalSandbox: Boolean = false,
+    val allowNonWorkspaceAccess: Boolean = false,
+    val useG1Credits: Boolean = false,
+    val notifications: Boolean = false,
+    val showTips: Boolean = true,
+    val hideActiveItems: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class CliSettingsResponseDto(
+    val settings: CliSettingsValuesDto = CliSettingsValuesDto(),
+    val allowlist: List<String> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class SkillItemDto(
+    val slug: String,
+    val name: String = "",
+    val description: String = "",
+    val content: String = "",
+    val source: String = "user",
+    val editable: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class SkillsListResponseDto(
+    val items: List<SkillItemDto> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class UpsertSkillRequestDto(
+    val slug: String,
+    val description: String = "",
+    val content: String,
+)
+
+@Keep
+@Serializable
+data class RuleItemDto(
+    val slug: String,
+    val filename: String = "",
+    val scope: String = "rules",
+    val content: String = "",
+    val editable: Boolean = true,
+)
+
+@Keep
+@Serializable
+data class RulesListResponseDto(
+    val items: List<RuleItemDto> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class UpsertRuleRequestDto(
+    val slug: String,
+    val content: String,
+)
+
+@Keep
+@Serializable
+data class DeleteSlugResponseDto(
+    val deleted: Boolean = false,
+    val slug: String = "",
+)
+
+@Keep
+@Serializable
+data class HookItemDto(
+    val event: String = "",
+    val matcher: String = "*",
+    val type: String = "command",
+    val command: String = "",
+    val source: String = "",
+)
+
+@Keep
+@Serializable
+data class HooksListResponseDto(
+    val items: List<HookItemDto> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class ProjectItemDto(
+    val id: String = "",
+    val name: String = "",
+    val path: String = "",
+    val source: String = "",
+)
+
+@Keep
+@Serializable
+data class ProjectsListResponseDto(
+    val items: List<ProjectItemDto> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class DiscoverPluginItemDto(
+    val name: String,
+    @SerialName("display_name") val displayName: String = "",
+    val description: String = "",
+    @SerialName("install_target") val installTarget: String = "",
+    val marketplace: String = "official",
+    val installed: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class DiscoverPluginsResponseDto(
+    val items: List<DiscoverPluginItemDto> = emptyList(),
+)
+
 /**
  * Pure validation & parsing rules for Control Deck forms and allowlisted settings (D12).
  */
@@ -450,6 +576,30 @@ data class AgentEditorFormState(
 )
 
 @Immutable
+data class SkillEditorFormState(
+    val isEditingExisting: Boolean = false,
+    val slug: String = "",
+    val description: String = "",
+    val content: String = "",
+)
+
+@Immutable
+data class RuleEditorFormState(
+    val isEditingExisting: Boolean = false,
+    val slug: String = "",
+    val content: String = "",
+)
+
+@Immutable
+data class PendingRiskyCliSetting(
+    val key: String,
+    val boolValue: Boolean? = null,
+    val stringValue: String? = null,
+    val title: String,
+    val detail: String,
+)
+
+@Immutable
 data class ControlDeckUiState(
     val hostId: String = "",
     val activeTab: ControlDeckTab = ControlDeckTab.MCP,
@@ -461,6 +611,7 @@ data class ControlDeckUiState(
     val activeOAuthFlow: McpOAuthFlowUiState? = null,
     val pendingRemoveMcpName: String? = null,
     val plugins: List<PluginUiItem> = emptyList(),
+    val discoverPlugins: List<DiscoverPluginItemDto> = emptyList(),
     val pluginTargetDraft: String = "",
     val pluginValidateStrict: Boolean = false,
     val lastPluginValidation: ValidatePluginResponseDto? = null,
@@ -470,9 +621,21 @@ data class ControlDeckUiState(
     val showAgentEditorSheet: Boolean = false,
     val agentForm: AgentEditorFormState = AgentEditorFormState(),
     val pendingDeleteAgentSlug: String? = null,
+    val skills: List<SkillItemDto> = emptyList(),
+    val showSkillEditorSheet: Boolean = false,
+    val skillForm: SkillEditorFormState = SkillEditorFormState(),
+    val pendingDeleteSkillSlug: String? = null,
+    val rules: List<RuleItemDto> = emptyList(),
+    val showRuleEditorSheet: Boolean = false,
+    val ruleForm: RuleEditorFormState = RuleEditorFormState(),
+    val pendingDeleteRuleSlug: String? = null,
+    val hooks: List<HookItemDto> = emptyList(),
+    val projects: List<ProjectItemDto> = emptyList(),
     val permissionRules: List<PermissionRuleDto> = emptyList(),
     val previewFeaturesEnabled: Boolean = false,
     val promptCompletionEnabled: Boolean = false,
+    val cliSettings: CliSettingsValuesDto = CliSettingsValuesDto(),
+    val pendingRiskyCliSetting: PendingRiskyCliSetting? = null,
     val availableModels: List<EcosystemModelItemDto> = emptyList(),
     val defaultModelId: String? = null,
     val gatewayDefaultModel: String? = null,

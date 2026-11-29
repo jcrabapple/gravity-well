@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -28,15 +30,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.snakepit.gravitywell.theme.GravityWellColors
@@ -47,7 +54,7 @@ sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class Paragraph(val text: String) : MarkdownBlock
     data class CodeFence(val language: String, val code: String, val isClosed: Boolean) : MarkdownBlock
-    data class ListBlock(val ordered: Boolean, val items: List<String>) : MarkdownBlock
+    data class ListBlock(val ordered: Boolean, val items: List<String>, val startNumber: Int = 1) : MarkdownBlock
     data class BlockQuote(val text: String) : MarkdownBlock
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MarkdownBlock
     data object Rule : MarkdownBlock
@@ -61,7 +68,7 @@ sealed interface MarkdownBlock {
 object ConsoleMarkdownParser {
     private val headingRegex = Regex("""^(#{1,6})\s+(.+)$""")
     private val unorderedRegex = Regex("""^\s*[-*+]\s+(.+)$""")
-    private val orderedRegex = Regex("""^\s*\d+\.\s+(.+)$""")
+    private val orderedRegex = Regex("""^\s*(\d+)\.\s+(.+)$""")
     private val hrRegex = Regex("""^\s*(?:---+|\*\*\*+|___+)\s*$""")
     private val tableSepRegex = Regex("""^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$""")
 
@@ -147,50 +154,47 @@ object ConsoleMarkdownParser {
                 continue
             }
 
-            // 7. Unordered list
+            // 7. Unordered list (supports multi-line item continuations)
             val ulMatch = unorderedRegex.matchEntire(line)
             if (ulMatch != null) {
                 val items = mutableListOf<String>()
                 while (i < lines.size) {
                     val m = unorderedRegex.matchEntire(lines[i]) ?: break
-                    items += m.groupValues[1]
+                    val itemBuf = StringBuilder(m.groupValues[1].trimEnd())
                     i++
+                    while (i < lines.size && !isStructuralLine(lines, i)) {
+                        itemBuf.append('\n').append(lines[i].trimEnd())
+                        i++
+                    }
+                    items += itemBuf.toString()
                 }
                 blocks += MarkdownBlock.ListBlock(ordered = false, items = items)
                 continue
             }
 
-            // 8. Ordered list
+            // 8. Ordered list (preserves start number and supports multi-line item continuations)
             val olMatch = orderedRegex.matchEntire(line)
             if (olMatch != null) {
+                val startNumber = olMatch.groupValues[1].toIntOrNull() ?: 1
                 val items = mutableListOf<String>()
                 while (i < lines.size) {
                     val m = orderedRegex.matchEntire(lines[i]) ?: break
-                    items += m.groupValues[1]
+                    val itemBuf = StringBuilder(m.groupValues[2].trimEnd())
                     i++
+                    while (i < lines.size && !isStructuralLine(lines, i)) {
+                        itemBuf.append('\n').append(lines[i].trimEnd())
+                        i++
+                    }
+                    items += itemBuf.toString()
                 }
-                blocks += MarkdownBlock.ListBlock(ordered = true, items = items)
+                blocks += MarkdownBlock.ListBlock(ordered = true, items = items, startNumber = startNumber)
                 continue
             }
 
             // 9. Paragraph (consume until blank line or structural starter)
             val paraLines = mutableListOf<String>()
-            while (i < lines.size) {
-                val cur = lines[i]
-                val curTrim = cur.trimStart()
-                if (cur.isBlank() ||
-                    curTrim.startsWith("```") ||
-                    curTrim.startsWith("~~~") ||
-                    headingRegex.matches(cur) ||
-                    hrRegex.matches(cur) ||
-                    curTrim.startsWith(">") ||
-                    unorderedRegex.matches(cur) ||
-                    orderedRegex.matches(cur) ||
-                    (cur.contains('|') && i + 1 < lines.size && tableSepRegex.matches(lines[i + 1]))
-                ) {
-                    break
-                }
-                paraLines += cur
+            while (i < lines.size && !isStructuralLine(lines, i)) {
+                paraLines += lines[i].trimEnd()
                 i++
             }
             blocks += MarkdownBlock.Paragraph(paraLines.joinToString("\n"))
@@ -199,10 +203,36 @@ object ConsoleMarkdownParser {
         return blocks
     }
 
+    private fun isStructuralLine(lines: List<String>, index: Int): Boolean {
+        val cur = lines[index]
+        val curTrim = cur.trimStart()
+        return cur.isBlank() ||
+            curTrim.startsWith("```") ||
+            curTrim.startsWith("~~~") ||
+            headingRegex.matches(cur) ||
+            hrRegex.matches(cur) ||
+            curTrim.startsWith(">") ||
+            unorderedRegex.matches(cur) ||
+            orderedRegex.matches(cur) ||
+            (cur.contains('|') && index + 1 < lines.size && tableSepRegex.matches(lines[index + 1]))
+    }
+
     private fun splitPipeRow(row: String): List<String> =
         row.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
 
-    fun parseInline(text: String, colors: GravityWellColors): AnnotatedString = buildAnnotatedString {
+    fun parseInline(
+        text: String,
+        colors: GravityWellColors,
+        clickableLinks: Boolean = true,
+    ): AnnotatedString = buildAnnotatedString {
+        appendInline(text, colors, clickableLinks)
+    }
+
+    private fun AnnotatedString.Builder.appendInline(
+        text: String,
+        colors: GravityWellColors,
+        clickableLinks: Boolean,
+    ) {
         var idx = 0
         while (idx < text.length) {
             when {
@@ -234,7 +264,7 @@ object ConsoleMarkdownParser {
                     val close = text.indexOf("**", idx + 2)
                     if (close > idx) {
                         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)) {
-                            append(text.substring(idx + 2, close))
+                            appendInline(text.substring(idx + 2, close), colors, clickableLinks)
                         }
                         idx = close + 2
                     } else {
@@ -248,7 +278,7 @@ object ConsoleMarkdownParser {
                     val close = text.indexOf("~~", idx + 2)
                     if (close > idx) {
                         withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = colors.inkMuted)) {
-                            append(text.substring(idx + 2, close))
+                            appendInline(text.substring(idx + 2, close), colors, clickableLinks)
                         }
                         idx = close + 2
                     } else {
@@ -262,7 +292,7 @@ object ConsoleMarkdownParser {
                     val close = text.indexOf('*', idx + 1)
                     if (close > idx && !text.substring(idx + 1, close).contains('\n')) {
                         withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                            append(text.substring(idx + 1, close))
+                            appendInline(text.substring(idx + 1, close), colors, clickableLinks)
                         }
                         idx = close + 1
                     } else {
@@ -282,13 +312,26 @@ object ConsoleMarkdownParser {
                     val closeParen = if (openParen > 0) text.indexOf(')', openParen + 1) else -1
                     if (closeParen > openParen) {
                         val label = text.substring(idx + 1, closeBracket)
-                        withStyle(
-                            SpanStyle(
-                                color = colors.signalCyan,
-                                textDecoration = TextDecoration.Underline,
-                            ),
-                        ) {
-                            append(label)
+                        val url = text.substring(openParen + 1, closeParen).trim()
+                        val linkStyle = SpanStyle(
+                            color = colors.signalCyan,
+                            textDecoration = TextDecoration.Underline,
+                        )
+                        val isHttpUrl = url.startsWith("http://", ignoreCase = true) ||
+                            url.startsWith("https://", ignoreCase = true)
+                        if (clickableLinks && isHttpUrl) {
+                            withLink(
+                                LinkAnnotation.Url(
+                                    url = url,
+                                    styles = TextLinkStyles(style = linkStyle),
+                                ),
+                            ) {
+                                appendInline(label, colors, clickableLinks = false)
+                            }
+                        } else {
+                            withStyle(linkStyle) {
+                                appendInline(label, colors, clickableLinks = false)
+                            }
                         }
                         idx = closeParen + 1
                     } else {
@@ -310,6 +353,7 @@ object ConsoleMarkdownParser {
 fun MarkdownStratumContent(
     markdown: String,
     modifier: Modifier = Modifier,
+    horizontalMargin: Dp = GravityWellTheme.spacing.proseHorizontalMargin,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -335,7 +379,7 @@ fun MarkdownStratumContent(
                             text = ConsoleMarkdownParser.parseInline(block.text, colors),
                             style = headingStyle,
                             color = colors.inkPrimary,
-                            modifier = Modifier.padding(horizontal = spacing.proseHorizontalMargin),
+                            modifier = Modifier.padding(horizontal = horizontalMargin),
                         )
                     }
 
@@ -344,19 +388,19 @@ fun MarkdownStratumContent(
                             text = ConsoleMarkdownParser.parseInline(block.text, colors),
                             style = type.bodyProse,
                             color = colors.inkPrimary,
-                            modifier = Modifier.padding(horizontal = spacing.proseHorizontalMargin),
+                            modifier = Modifier.padding(horizontal = horizontalMargin),
                         )
                     }
 
                     is MarkdownBlock.ListBlock -> {
                         Column(
-                            modifier = Modifier.padding(horizontal = spacing.proseHorizontalMargin),
+                            modifier = Modifier.padding(horizontal = horizontalMargin),
                             verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             block.items.forEachIndexed { idx, itemText ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                                     Text(
-                                        text = if (block.ordered) "${idx + 1}." else "•",
+                                        text = if (block.ordered) "${block.startNumber + idx}." else "•",
                                         style = type.monoCode,
                                         color = colors.signalCyan,
                                     )
@@ -364,6 +408,7 @@ fun MarkdownStratumContent(
                                         text = ConsoleMarkdownParser.parseInline(itemText, colors),
                                         style = type.bodyProse,
                                         color = colors.inkPrimary,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
@@ -373,7 +418,7 @@ fun MarkdownStratumContent(
                     is MarkdownBlock.BlockQuote -> {
                         Row(
                             modifier = Modifier
-                                .padding(horizontal = spacing.proseHorizontalMargin)
+                                .padding(horizontal = horizontalMargin)
                                 .fillMaxWidth()
                                 .clip(shapes.sm)
                                 .background(colors.stratumBase)
@@ -396,9 +441,11 @@ fun MarkdownStratumContent(
 
                     is MarkdownBlock.CodeFence -> {
                         var copied by remember(block.code) { mutableStateOf(false) }
+                        var wrapLines by remember(block.code) { mutableStateOf(false) }
+                        val codeScrollState = rememberScrollState()
                         Column(
                             modifier = Modifier
-                                .padding(horizontal = spacing.proseHorizontalMargin)
+                                .padding(horizontal = horizontalMargin)
                                 .fillMaxWidth()
                                 .clip(shapes.md)
                                 .background(colors.stratumWell)
@@ -419,40 +466,84 @@ fun MarkdownStratumContent(
                                     },
                                     style = type.monoMicro,
                                     color = if (block.isClosed) colors.inkMuted else colors.signalCyan,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .defaultMinSize(
-                                            minWidth = spacing.touchFloor,
-                                            minHeight = spacing.touchFloor,
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(
+                                                minWidth = spacing.touchFloor,
+                                                minHeight = spacing.touchFloor,
+                                            )
+                                            .clip(shapes.sm)
+                                            .clickable { wrapLines = !wrapLines }
+                                            .padding(horizontal = spacing.sm),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (wrapLines) "Unwrap" else "Wrap",
+                                            style = type.labelSmallUi,
+                                            color = if (wrapLines) colors.signalCyan else colors.inkSecondary,
                                         )
-                                        .clip(shapes.sm)
-                                        .clickable {
-                                            copyToClipboard(context, block.code)
-                                            copied = true
-                                        }
-                                        .padding(horizontal = spacing.sm),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = if (copied) "Copied" else "Copy",
-                                        style = type.labelSmallUi,
-                                        color = if (copied) colors.signalEmerald else colors.signalCyan,
-                                    )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(
+                                                minWidth = spacing.touchFloor,
+                                                minHeight = spacing.touchFloor,
+                                            )
+                                            .clip(shapes.sm)
+                                            .clickable {
+                                                copyToClipboard(context, block.code)
+                                                copied = true
+                                            }
+                                            .padding(horizontal = spacing.sm),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (copied) "Copied" else "Copy",
+                                            style = type.labelSmallUi,
+                                            color = if (copied) colors.signalEmerald else colors.signalCyan,
+                                        )
+                                    }
                                 }
                             }
                             HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(spacing.md),
-                            ) {
-                                Text(
-                                    text = block.code,
-                                    style = type.monoCode,
-                                    color = colors.inkPrimary,
-                                )
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                val scrollMod = if (wrapLines) {
+                                    Modifier.fillMaxWidth()
+                                } else {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(codeScrollState)
+                                }
+                                Box(modifier = scrollMod.padding(spacing.md)) {
+                                    Text(
+                                        text = block.code,
+                                        style = type.monoCode,
+                                        color = colors.inkPrimary,
+                                    )
+                                }
+                                if (!wrapLines && codeScrollState.canScrollForward) {
+                                    Box(
+                                        modifier = Modifier.matchParentSize(),
+                                        contentAlignment = Alignment.CenterEnd,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(28.dp)
+                                                .fillMaxHeight()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(
+                                                            colors.stratumWell.copy(alpha = 0f),
+                                                            colors.stratumWell,
+                                                        ),
+                                                    ),
+                                                ),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -460,7 +551,7 @@ fun MarkdownStratumContent(
                     is MarkdownBlock.Table -> {
                         Box(
                             modifier = Modifier
-                                .padding(horizontal = spacing.proseHorizontalMargin)
+                                .padding(horizontal = horizontalMargin)
                                 .clip(shapes.md)
                                 .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                                 .horizontalScroll(rememberScrollState()),
@@ -469,7 +560,7 @@ fun MarkdownStratumContent(
                                 Row(modifier = Modifier.background(colors.stratumRaised)) {
                                     block.headers.forEach { header ->
                                         Text(
-                                            text = header,
+                                            text = ConsoleMarkdownParser.parseInline(header, colors),
                                             style = type.labelSmallUi,
                                             color = colors.inkPrimary,
                                             modifier = Modifier
@@ -483,7 +574,10 @@ fun MarkdownStratumContent(
                                     Row(modifier = Modifier.background(colors.stratumBase)) {
                                         block.headers.indices.forEach { colIdx ->
                                             Text(
-                                                text = row.getOrNull(colIdx).orEmpty(),
+                                                text = ConsoleMarkdownParser.parseInline(
+                                                    row.getOrNull(colIdx).orEmpty(),
+                                                    colors,
+                                                ),
                                                 style = type.bodyCompact,
                                                 color = colors.inkSecondary,
                                                 modifier = Modifier
@@ -504,7 +598,7 @@ fun MarkdownStratumContent(
                         HorizontalDivider(
                             thickness = spacing.hairlineWidth,
                             color = colors.hairline,
-                            modifier = Modifier.padding(horizontal = spacing.proseHorizontalMargin),
+                            modifier = Modifier.padding(horizontal = horizontalMargin),
                         )
                     }
                 }

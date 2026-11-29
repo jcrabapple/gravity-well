@@ -112,6 +112,7 @@ class ObservatoryController(
         scope.launch {
             _state.update { it.copy(isLoading = true, errorBanner = null) }
             val usageDeferred = async { runCatching { api.getUsage(refresh = forceRefreshUsage) } }
+            val creditsDeferred = async { runCatching { api.getCredits(refresh = forceRefreshUsage) } }
             val statusDeferred = async { runCatching { api.getStatus() } }
             val logsDeferred = async {
                 val cur = _state.value
@@ -126,6 +127,7 @@ class ObservatoryController(
             }
 
             val usageRes = usageDeferred.await()
+            val creditsRes = creditsDeferred.await()
             val statusRes = statusDeferred.await()
             val logsRes = logsDeferred.await()
 
@@ -134,6 +136,7 @@ class ObservatoryController(
                 ?: logsRes.exceptionOrNull()
 
             val nextUsage = usageRes.getOrNull() ?: _state.value.usage
+            val nextCredits = creditsRes.getOrNull() ?: _state.value.credits
             val nextStatus = statusRes.getOrNull() ?: _state.value.status
             if (usageRes.isSuccess || statusRes.isSuccess) {
                 persistSnapshot(nextUsage, nextStatus)
@@ -144,6 +147,7 @@ class ObservatoryController(
                 st.copy(
                     isLoading = false,
                     usage = nextUsage,
+                    credits = nextCredits,
                     status = nextStatus,
                     logLines = logsDto?.lines ?: st.logLines,
                     logTotalMatched = logsDto?.totalMatched ?: st.logTotalMatched,
@@ -167,10 +171,18 @@ class ObservatoryController(
     fun refreshUsageBypassCache() {
         scope.launch {
             _state.update { it.copy(isRefreshingUsage = true, errorBanner = null) }
+            val creditsDef = async { runCatching { api.getCredits(refresh = true) }.getOrNull() }
             runCatching { api.getUsage(refresh = true) }
                 .onSuccess { freshUsage ->
+                    val freshCredits = creditsDef.await() ?: _state.value.credits
                     persistSnapshot(freshUsage, _state.value.status)
-                    _state.update { it.copy(isRefreshingUsage = false, usage = freshUsage) }
+                    _state.update {
+                        it.copy(
+                            isRefreshingUsage = false,
+                            usage = freshUsage,
+                            credits = freshCredits,
+                        )
+                    }
                 }
                 .onFailure { err ->
                     _state.update {

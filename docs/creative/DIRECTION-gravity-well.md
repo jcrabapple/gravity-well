@@ -1,40 +1,19 @@
 <!--
   Authority: Creative Direction & Compose Token Spec
   Deliverable: Gravity Well
-  Status: Updated (Chat-First Dark Polish)
+  Status: Canonical (Chat-First Dark Instrument)
 -->
 # Gravity Well - Creative Direction & Compose Design Spec
 
-## 1. Creative Brief & Chat-First Evolution
+## 1. Creative Brief & Canonical Direction
 
-**Reading the brief:** Pair the full power of a self-hosted Antigravity (`agy`) gateway with a calm, spacious, modern dark chat experience on Android — zero removed functionality, clean 3-tab navigation (`Chats`, `Status`, `Settings`), right-aligned user bubbles, editorial full-width AI markdown, compact inline Thinking & Tool pills, and non-blocking docked approval/question cards.
-
-### Ideation Method
-Applied **Lateral Provocations** (Reversal + Distortion) combined with structural theft from physical avionics and audio hardware. Rejected the baseline distribution of AI mobile apps (chat bubbles, floating action buttons, pastel Material You surfaces, circular donut charts) before drafting.
-
-### Directions Explored
-
-1. **Vernier Rig** - Precision monochrome instrument chassis with hairline ledger strata and hardware-grade interlocks
-   - **How it works:** Treats every session as an oscilloscope bay. Turns are full-bleed horizontal strata divided by `1dp` rules and `3dp` semantic edge rails instead of chat bubbles. All telemetry (context tokens, cursor seq, quota countdowns, CPU/RAM) renders in tabular monospace (`tnum`) along fixed vertical axes. Dangerous actions (`session/request_permission`, `agy update`) use amber hardware interlocks docked at the bottom edge so the user never loses sight of the diff or command being approved.
-   - **Precedent:** Teenage Engineering TP-7 Field System, Tektronix bench oscilloscopes, Linear's monochrome density.
-   - **Risk:** Can feel austere or cramped on sub-380dp phones if full-bleed code/diff wells do not keep clean `16dp` prose margins and `48dp` touch targets.
-   - **Buildable first step:** Define `GravityWellColors`, `GravityWellTypography`, and `GravityWellShapes` in `theme/` with `dynamicColor = false` and `0.dp` shadow elevation across all surfaces.
-
-2. **Type-Specimen Broadsheet** - Warm archival paper manuscript with marginalia tool footnotes
-   - **How it works:** Formats agent prose as a long-form technical broadsheet (`#F4F1EA` bone canvas, `#1A1917` ink) with serifed display headers and collapsed tool calls tucked into margin callouts.
-   - **Precedent:** iA Writer, New York Review of Books, Panic Nova light mode.
-   - **Risk:** High luminance strains OLED screens during long backgrounded monitoring, and syntax diffs, crash logs, and permission red/amber states lose urgency on warm paper.
-   - **Buildable first step:** Build a high-contrast light token sheet with tabular serif/mono pairing.
-
-3. **Switchboard Rack** - Eurorack patch-bay tile matrix
-   - **How it works:** Breaks every screen into stackable 4U horizontal hardware modules (Host Bay, Process Slot, Queue Tape, Quota Meter) linked by status LEDs and patch labels.
-   - **Precedent:** Mutable Instruments faceplates, Ableton Live Session View, tmux pane multiplexers.
-   - **Risk:** Persistent module headers consume ~160dp of vertical height; when the Android IME opens for `@file` autocomplete and slash chips above a docked approval bar, the visible transcript collapses to a narrow slit.
-   - **Buildable first step:** Prototype a collapsible module header component with fixed `48dp` slot height.
-
-**The safe one I'm refusing:** The **Material You AI Chat Wrapper** (`dynamicColor = true` pastel purple/teal rounded `24dp` chat bubbles aligned left/right, a floating "+" FAB, a slide-out navigation drawer for chat history, full-screen modal alert dialogs for tool permissions, and oversized circular donut charts for quota). It wastes 30% of horizontal phone width on bubble padding, fragments unified diffs inside narrow cards, masks dangerous permissions in friendly wallpaper colors, and lies about what `agy acp --stdio` is (a supervised OS child process, not a friend texting you).
-
-**Pick:** **Vernier Rig** because it gives code, diffs, streaming tokens, permission gates, and host vitals maximum horizontal real estate on `<600dp` phones while expanding cleanly into a two-pane instrument bench on `>=600dp` tablets, with zero visual clutter competing against live machine state.
+**Canonical aesthetic — Chat-First Dark Instrument:** Pair the precision and safety of a self-hosted Antigravity (`agy`) gateway with a calm, legible, modern dark chat interface on Android. All four primary tabs (`Chats`, `Actions`, `Status`, `Settings`) share a single unified component language:
+- **Zero drop shadows** (`0.dp` tonal and shadow elevation everywhere); depth comes strictly from tonal surface steps (`chassisVoid` -> `stratumBase` -> `stratumRaised`) and `1.dp` hairline strokes.
+- **Unified card & chip geometry:** `shapes.md` (`16.dp`) hairline-bordered dark cards for session rows, action runs/jobs, quota/vitals tiles, and settings panels; `shapes.pill` (`999.dp`) for segmented tab strips, filter chips, status pills, and primary/secondary buttons; `shapes.sm` (`10.dp`) for recessed code/diff wells and inputs.
+- **Unified status language:** `9.dp` circular status dots (`CircleShape` with explicit TalkBack semantics) across `Chats` and `Actions` (`signalCyan` running, `signalAmber` awaiting approval/attention, `signalEmerald` idle/healthy, `signalCrimson` error, `inkMuted` inactive/archived).
+- **Chat-first console:** Right-aligned `userBubble` user prompts paired with full-bleed editorial AI Markdown (`chassisVoid` canvas), collapsible Thinking and Tool cards, a persistent `2.dp` hairline context meter along `ConsoleTopBar`, and non-blocking docked approval/question cards above the thumb-zone composer.
+- **Standard Android ergonomics:** Material 3 `PullToRefreshBox` across all 4 data tabs (eliminating stray refresh icon buttons), strict `48.dp` (`touchFloor`) interactive hit targets everywhere, overflow (`MoreVert`) menus for destructive actions on cards, and native Material 3 Date/Time pickers for scheduled actions.
+- **Hard anti-patterns refused:** No `dynamicColor` wallpaper tinting, no center-blocking permission modals, no circular donut quota charts, no exposed destructive delete buttons scattered on every list card.
 
 ---
 
@@ -42,45 +21,46 @@ Applied **Lateral Provocations** (Reversal + Distortion) combined with structura
 
 ### Hard Theme Invariants
 - **`dynamicColor = false`** strictly enforced in `GravityWellTheme`. System wallpaper colors (`dynamicDarkColorScheme`) are never read.
-- **Single Canonical Theme:** Dark instrument chassis (`ChassisVoid` `#0B0D10`). `isSystemInDarkTheme()` does not switch to a light theme.
-- **Zero Drop Shadows:** Elevation is communicated solely through tonal surface steps and `1.dp` hairline borders (`0.dp` `shadowElevation` and `tonalElevation` everywhere, including `NavigationBar`, `NavigationRail`, and `ModalBottomSheet` overrides).
+- **Single Canonical Theme:** Dark instrument canvas (`ChassisVoid` `#0E1117`). `isSystemInDarkTheme()` does not switch to a light theme.
+- **Zero Drop Shadows:** Elevation is communicated solely through tonal surface steps and `1.dp` hairline borders (`0.dp` `shadowElevation` and `tonalElevation` everywhere, including navigation surfaces and `ModalBottomSheet` overrides).
 - **Zero Literal Hex in UI:** All composables under `ui/` MUST read from `GravityWellTheme.colors` (`LocalGravityWellColors`) or `MaterialTheme.colorScheme`. Literal `Color(0x...)` declarations are permitted ONLY inside `theme/Color.kt`.
+- **WCAG 2.2 AA Contrast:** All text tokens clear `>= 4.5:1` on their target surfaces (`inkMuted` `#8492A6` clears `>= 4.5:1` on `chassisVoid`, `stratumBase`, and `stratumRaised`; use `inkSecondary` `#9BA7BA` on `stratumRaised` chips and `stratumUser` bubbles). Non-text tracks and widget progress bars maintain `>= 3.0:1` boundary contrast.
 
 ### Color Tokens (`GravityWellColors`)
 
 | Token | Hex | Role & Usage |
 |---|---|---|
-| `chassisVoid` | `#0B0D10` | App canvas, agent prose stratum background (full-bleed) |
-| `stratumBase` | `#101318` | Top bars, bottom navigation, session rows, sheet background |
-| `stratumRaised` | `#161B22` | Input fields, telemetry strip, chip fill, secondary buttons |
-| `stratumUser` | `#171D26` | User prompt stratum background |
-| `stratumWell` | `#080A0D` | Recessed code blocks, tool `rawInput`/`rawOutput`, log viewport |
-| `hairline` | `#242B36` | Default `1.dp` dividers, card/row strokes, tool gutter border |
-| `hairlineStrong` | `#343E4F` | Focused inputs, active segmented borders, sheet handles |
-| `inkPrimary` | `#E6EDF3` | Headings, prose, command titles, primary numeric values |
-| `inkSecondary` | `#9BA7B8` | Metadata, file paths, subtitles, collapsed summaries |
-| `inkMuted` | `#657183` | Timestamps, line numbers, disabled states, placeholders |
-| `inkInverse` | `#0B0D10` | Text/icons atop solid signal fills (`signalCyan`, `signalAmber`) |
-| `signalCyan` | `#38BDF8` | Primary interactive accent, active stream rail, live tab indicator |
-| `signalCyanDim` | `#122634` | Selected chip tint, active workspace filter fill |
-| `signalAmber` | `#F59E0B` | User rail, permission gate border/CTA, queue-paused warning, 30% quota threshold |
-| `signalAmberDim` | `#2A1F0D` | Docked permission/question bar surface, warning banner fill |
+| `chassisVoid` | `#0E1117` | App canvas, agent prose stratum background (full-bleed) |
+| `stratumBase` | `#151A23` | Top bars, bottom navigation, session/action/settings cards, sheet background |
+| `stratumRaised` | `#1E2533` | Elevated chips, segmented containers, menus, secondary buttons |
+| `stratumUser` | `#1C3554` | Right-aligned user message bubble background |
+| `stratumWell` | `#0B0E14` | Recessed code blocks, diff viewports, tool `rawInput`/`rawOutput`, log viewport |
+| `hairline` | `#252D3D` | Default `1.dp` dividers, card strokes, tool gutter border |
+| `hairlineStrong` | `#364257` | Focused inputs, active segmented borders, sheet handles, gauge track borders |
+| `inkPrimary` | `#EDF2F7` | Headings, prose, command titles, primary numeric values |
+| `inkSecondary` | `#9BA7BA` | Metadata, file paths, subtitles, chip labels on `stratumRaised` |
+| `inkMuted` | `#8492A6` | Timestamps, line numbers, disabled states, placeholders (WCAG AA on `stratumBase`/`chassisVoid`) |
+| `inkInverse` | `#0B0E14` | Text/icons atop solid signal fills (`signalCyan`, `signalAmber`) |
+| `signalCyan` | `#38BDF8` | Primary interactive accent, active stream indicator, live tab pill |
+| `signalCyanDim` | `#13293D` | Selected chip tint, active tab pill fill |
+| `signalAmber` | `#F59E0B` | Permission gate border/CTA, queue-paused warning, 10%–29.9% quota threshold, Quick Notes |
+| `signalAmberDim` | `#2E220F` | Permission warning badge/banner tint |
 | `signalEmerald` | `#34D399` | Verified 3-leg check, healthy quota (`>=30%`), daemon active, completed tool |
-| `signalEmeraldDim` | `#112A22` | Verified status pill background |
+| `signalEmeraldDim` | `#112C23` | Verified status pill background |
 | `signalCrimson` | `#F87171` | Destructive deny/revoke/stop, error state, `<10%` critical quota, crash alert |
-| `signalCrimsonDim` | `#33171B` | Error banner background, reject action hover/fill |
-| `signalViolet` | `#A78BFA` | `/thinking` reasoning block accent, `gateway` custom title tag |
-| `signalVioletDim` | `#1F1933` | Collapsed `/thinking` badge tint |
-| `diffAddBg` | `#112A22` | Unified diff `+` line background |
-| `diffAddWordBg` | `#1B4737` | Word-level diff added token highlight |
+| `signalCrimsonDim` | `#35191F` | Error banner background, reject action fill |
+| `signalViolet` | `#A78BFA` | `/thinking` reasoning block accent, redacted badges, plan mode accent |
+| `signalVioletDim` | `#241C3A` | Collapsed `/thinking` badge tint, `[REDACTED]` chip fill |
+| `diffAddBg` | `#112C23` | Unified diff `+` line background |
+| `diffAddWordBg` | `#1D4D3C` | Word-level diff added token highlight |
 | `diffAddInk` | `#34D399` | Unified diff `+` gutter prefix and added text |
-| `diffDelBg` | `#33171B` | Unified diff `-` line background |
-| `diffDelWordBg` | `#542128` | Word-level diff removed token highlight |
+| `diffDelBg` | `#35191F` | Unified diff `-` line background |
+| `diffDelWordBg` | `#5A232B` | Word-level diff removed token highlight |
 | `diffDelInk` | `#F87171` | Unified diff `-` gutter prefix and deleted text |
-| `diffHunkBg` | `#141A24` | Unified diff `@@` hunk header strip |
+| `diffHunkBg` | `#161D29` | Unified diff `@@` hunk header strip |
 
 ### Material 3 `darkColorScheme` Mapping
-Map `primary = signalCyan`, `onPrimary = inkInverse`, `primaryContainer = signalCyanDim`, `onPrimaryContainer = inkPrimary`, `secondary = signalAmber`, `onSecondary = inkInverse`, `secondaryContainer = signalAmberDim`, `onSecondaryContainer = inkPrimary`, `tertiary = signalViolet`, `onTertiary = inkInverse`, `background = chassisVoid`, `onBackground = inkPrimary`, `surface = stratumBase`, `onSurface = inkPrimary`, `surfaceVariant = stratumRaised`, `onSurfaceVariant = inkSecondary`, `outline = hairlineStrong`, `outlineVariant = hairline`, `error = signalCrimson`, `onError = inkInverse`, `errorContainer = signalCrimsonDim`, `onErrorContainer = signalCrimson`, `scrim = Color(0xCC050709)`.
+Map `primary = signalCyan`, `onPrimary = inkInverse`, `primaryContainer = signalCyanDim`, `onPrimaryContainer = inkPrimary`, `secondary = signalAmber`, `onSecondary = inkInverse`, `secondaryContainer = signalAmberDim`, `onSecondaryContainer = inkPrimary`, `tertiary = signalViolet`, `onTertiary = inkInverse`, `tertiaryContainer = signalVioletDim`, `onTertiaryContainer = inkPrimary`, `background = chassisVoid`, `onBackground = inkPrimary`, `surface = stratumBase`, `onSurface = inkPrimary`, `surfaceVariant = stratumRaised`, `onSurfaceVariant = inkSecondary`, `outline = hairlineStrong`, `outlineVariant = hairline`, `error = signalCrimson`, `onError = inkInverse`, `errorContainer = signalCrimsonDim`, `onErrorContainer = signalCrimson`, `scrim = Color(0xCC07090D)`.
 
 ### Typography (`GravityWellTypography`)
 Uses system `FontFamily.SansSerif` for readable prose/UI and `FontFamily.Monospace` for code, paths, diffs, commands, and telemetry. Every numeric readout style sets `fontFeatureSettings = "tnum"`.
@@ -99,11 +79,11 @@ Uses system `FontFamily.SansSerif` for readable prose/UI and `FontFamily.Monospa
 ### Shapes, Spacing & Touch Floor
 - **Grid:** `4.dp` base unit (`4, 8, 12, 16, 20, 24.dp`). Prose horizontal margin: `16.dp`. Full-bleed diff/code wells span edge-to-edge inside `0.dp` horizontal margin with `12.dp` internal padding.
 - **Corner Radii (`GravityWellShapes`):**
-  - `none = RoundedCornerShape(0.dp)`: Full-bleed ledger turns, docked bars, list rows, hairline gauges.
-  - `xs = RoundedCornerShape(2.dp)`: Segmented fuel bar ticks, status rails.
-  - `sm = RoundedCornerShape(4.dp)`: Code wells, diff blocks, slash chips, status badges, tool gutters.
-  - `md = RoundedCornerShape(8.dp)`: Bottom sheets, modal confirm cards, composer input well, vitals tiles.
-  - Forbidden: `>=16.dp` pill/chat bubbles on turn items.
+  - `none = RoundedCornerShape(0.dp)`: Full-bleed AI ledger turns, list rows, hairline gauges.
+  - `xs = RoundedCornerShape(4.dp)`: Segmented fuel bar ticks, compact filter chips, inline code badges.
+  - `sm = RoundedCornerShape(10.dp)`: Code wells, diff blocks, status badges, tool gutters.
+  - `md = RoundedCornerShape(16.dp)` / `lg = RoundedCornerShape(20.dp)`: Docked cards, composer input well, vitals tiles, dialogs.
+  - `userBubble = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)`: Right-aligned user message bubbles (agent responses remain full-bleed strata).
 - **Touch Floor:** All interactive triggers (approval buttons, `Send Now`, chip deletes, gutter expanders, nav items) maintain `minWidth = 48.dp, minHeight = 48.dp` via layout size or touch target padding (`defaultMinSize`).
 
 ---
@@ -112,11 +92,11 @@ Uses system `FontFamily.SansSerif` for readable prose/UI and `FontFamily.Monospa
 
 Breakpoint: **`600.dp` window width** (`WindowWidthSizeClass` / `maxWidth >= 600.dp`).
 
-### Top-Level Destinations (4 Fixed Lanes)
-1. **Sessions** (`Icons` / geometric stack): Workspace & Session Browser
-2. **Console** (terminal reticle): Live Session Console (if no session attached, shows quick-attach list of live sessions + "New Session" prompt)
-3. **Observatory** (gauge / pulse): Quota, Host Vitals, External Radar, Daemon, Update, Logs
-4. **Deck** (switchboard / sliders): Control Deck (MCP, Plugins, Agents, Permission Rules, Allowlisted Settings, Hosts)
+### Top-Level Destinations (4 Primary Tabs + Attached Console)
+1. **Chats** (`SESSIONS`): Workspace & Session Browser (plus attached **Chat** `CONSOLE` view)
+2. **Actions** (`ACTIONS`): Proactive Actions Inbox, Scheduled/Webhook Jobs, and Issues
+3. **Status** (`OBSERVATORY`): Quota, Host Vitals, External Radar, Daemon, Update, Logs
+4. **Settings** (`DECK`): Control Deck (MCP, Plugins, Agents, Permission Rules, Allowlisted Settings, Hosts)
 
 ### Layout Behavior
 - **Compact (`<600.dp`):**
@@ -313,15 +293,16 @@ Structured as 4 clean sub-tabs (`MCP` | `PLUGINS` | `AGENTS & RULES` | `SYSTEM`)
 
 ---
 
-## 10. Critique Audit Checklist (for `w3-creative-critique`)
+## 10. Critique Audit Checklist
 
-The Wave 3 creative audit scores the built Android code as **`HOLDS`** only if all checks pass:
+The Android UI holds quality standards when all checks pass:
 1. `dynamicColor = false` hardcoded in `Theme.kt`; zero `dynamicDarkColorScheme` / `dynamicLightColorScheme` calls.
-2. Zero literal `Color(0x...)` outside `theme/Color.kt`; `0.dp` shadow/tonal elevation on bars, rows, and sheets.
-3. Zero Material 3 rounded chat bubbles (`>=16.dp` corner pill containers) in `ui/console/`.
-4. Tabular monospace (`fontFeatureSettings = "tnum"`) applied to token counters, quota percentages, countdowns, and diff line numbers.
-5. Permission/Question gates are docked in-console (not center-blocking modals) and dynamically driven by `options` / `requestedSchema`.
-6. Queued `Send Now` preserves `composer_drafts`; `@file` autocomplete is IME-bounded above composer.
-7. Observatory uses linear segmented fuel bars + countdowns (no donut charts) and two-step confirm for `agy update`.
-8. `ic_notification.xml` is strict 24dp `#FFFFFF` monochrome vector; notification actions never expose `allow_rule` or secrets.
+2. Zero literal `Color(0x...)` outside `theme/Color.kt`; `0.dp` shadow/tonal elevation on bars, cards, and sheets.
+3. WCAG 2.2 AA contrast (`>= 4.5:1` for text including `InkMuted`, `>= 3.0:1` for UI component/widget tracks) and `>= 48.dp` touch targets on all interactive controls.
+4. Consistent card (`shapes.md`), pill chip/segment (`shapes.pill`), and circular status dot (`CircleShape` with TalkBack semantics) design language across `Chats`, `Actions`, `Status`, and `Settings`.
+5. Tabular monospace (`fontFeatureSettings = "tnum"`) applied to token counters, quota percentages, countdowns, and diff line numbers.
+6. Permission/Question gates are docked in-console (not center-blocking modals) with non-wrapping side-by-side `Deny` / `Allow once` buttons and bounded scroll containers.
+7. Queued `Send Now` preserves `composer_drafts`; `@file` autocomplete is IME-bounded above composer; Send button stays anchored at bottom-right while Voice call lives cleanly in `ConsoleTopBar`.
+8. Observatory uses continuous calibrated linear fuel bars (25%/50%/75% ticks) + scoped 1Hz countdowns (no donut charts) and two-step confirm for `agy update`.
+9. `ic_notification.xml` is strict 24dp `#FFFFFF` monochrome vector; notification actions never expose `allow_rule` or secrets.
 

@@ -89,6 +89,9 @@ interface EcosystemApi {
     @GET("api/ecosystem/plugins")
     suspend fun listPlugins(): PluginsListResponseDto
 
+    @GET("api/ecosystem/plugins/discover")
+    suspend fun discoverPlugins(): DiscoverPluginsResponseDto
+
     @POST("api/ecosystem/plugins/validate")
     suspend fun validatePlugin(
         @Body body: ValidatePluginRequestDto,
@@ -121,6 +124,46 @@ interface EcosystemApi {
     suspend fun patchSettings(
         @Body body: JsonObject,
     ): EcosystemSettingsResponseDto
+
+    @GET("api/ecosystem/cli-settings")
+    suspend fun getCliSettings(): CliSettingsResponseDto
+
+    @PATCH("api/ecosystem/cli-settings")
+    suspend fun patchCliSettings(
+        @Body body: JsonObject,
+    ): CliSettingsResponseDto
+
+    @GET("api/ecosystem/skills")
+    suspend fun listSkills(): SkillsListResponseDto
+
+    @POST("api/ecosystem/skills")
+    suspend fun upsertSkill(
+        @Body body: UpsertSkillRequestDto,
+    ): SkillItemDto
+
+    @DELETE("api/ecosystem/skills/{slug}")
+    suspend fun deleteSkill(
+        @Path("slug") slug: String,
+    ): DeleteSlugResponseDto
+
+    @GET("api/ecosystem/rules")
+    suspend fun listRules(): RulesListResponseDto
+
+    @POST("api/ecosystem/rules")
+    suspend fun upsertRule(
+        @Body body: UpsertRuleRequestDto,
+    ): RuleItemDto
+
+    @DELETE("api/ecosystem/rules/{slug}")
+    suspend fun deleteRule(
+        @Path("slug") slug: String,
+    ): DeleteSlugResponseDto
+
+    @GET("api/ecosystem/hooks")
+    suspend fun listHooks(): HooksListResponseDto
+
+    @GET("api/ecosystem/projects")
+    suspend fun listProjects(): ProjectsListResponseDto
 
     companion object {
         fun create(

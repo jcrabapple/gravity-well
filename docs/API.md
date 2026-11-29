@@ -528,6 +528,34 @@ All routes in this section require `Authorization: Bearer <token>`.
   - Forbidden (never read/returned/mutated): `security.*`, `oauth*`, `auth*`, or any unknown top-level key.
 - `PATCH /api/ecosystem/settings`: validates keys strictly against allowlist (unknown/disallowed keys return `403 Forbidden`), updates `~/.gemini/settings.json` atomically (`tempfile` + `fsync` + `os.replace`) preserving non-allowlisted fields untouched on disk.
 
+---
+
+## 7. Proactive Personal Assistant (`Actions`) Endpoints
+
+Opt-in subsystem gated by `GRAVITY_WELL_ACTIONS_ENABLED=1` (advertised via `GET /api/info` -> `capabilities.actions`). When disabled, `GET /api/actions/summary` returns `{"actions_enabled": false, ...}` and mutating endpoints return `403 Forbidden` (`error.code = "actions_disabled"`). Persisted in `~/.config/gravity-well/actions.db` (`0600`, SQLite WAL + FTS5) with mandatory secret redaction before insert.
+
+- `GET /api/actions/summary`: unread inbox count, attention count, active/approval-waiting runs, broken/error issues count, enabled job count, and latest run watermark.
+- `POST /api/actions/cron/preview`: `{"cron_expr", "timezone", "count"}` -> previews next `N` UTC timestamps (DST-aware).
+- `GET /api/actions/jobs`: list all Action jobs (`cron`, `once`, `manual`, `webhook`).
+- `POST /api/actions/jobs`: create a new Action job (defaults: `model="gemini-3.8-flash"`, `thought_level="low"`, `permission_policy="auto_sandbox"`, `quota_min_5h_percent=20`, `quota_min_weekly_percent=15`, `max_duration_seconds=300`, `max_tool_calls=40`).
+- `GET /api/actions/jobs/{job_id}`: single job + recent runs + next-runs preview.
+- `PATCH /api/actions/jobs/{job_id}`: update job config/schedule or toggle `enabled` (re-enabling clears `auto_paused_reason` and `failure_streak`).
+- `DELETE /api/actions/jobs/{job_id}`: delete job and cascade runs.
+- `POST /api/actions/jobs/{job_id}/run`: trigger immediately (`202 Accepted`, supports `trigger_source`, optional `payload`, `bypass_gate`, `bypass_quota`).
+- `GET /api/actions/runs?view=inbox|attention|reports|errors|starred|quiet|archive|all&job_id=&q=&limit=50&offset=0`: paged list with SQLite FTS5 search (`q`).
+- `GET /api/actions/runs/{run_id}`: full run detail including `report_markdown`, `diff_vs_previous`, `gate_output_excerpt`, `error_message`, and linked `session_id`.
+- `PATCH /api/actions/runs/{run_id}`: update triage flags (`is_read`, `is_starred`, `is_archived`, `snoozed_until`).
+- `POST /api/actions/runs/{run_id}/cancel` / `POST /api/actions/runs/{run_id}/retry`.
+- `POST /api/actions/runs/{run_id}/continue-in-chat`: promotes the hidden Action `session_id` into `Chats` (`hidden_from_chats = false`) and resumes it with `load_history = true`, returning `SessionSnapshot`.
+- `GET /api/actions/issues`: broken/auto-paused/overdue jobs + recent failed/timed-out/quota-skipped runs.
+
+### Action WebSocket Events (`WS /api/ws`)
+| `type` | `payload` keys |
+|---|---|
+| `action_run_started` | `run_id`, `job_id`, `job_name`, `trigger_source`, `status` |
+| `action_run_updated` | `run_id`, `job_id`, `job_name`, `status`, `attention_level`, `summary`, `error_code?`, `error_message?`, `session_id?`, `notify` |
+| `action_job_updated` | `job_id`, `name?`, `enabled?`, `next_run_at?`, `failure_streak?`, `auto_paused_reason?`, `deleted?` |
+
 
 
 

@@ -20,6 +20,8 @@ class MainActivity : ComponentActivity() {
 
     internal val deepLinkQueue = DeepLinkIntentQueue()
     private val pendingDestination = MutableStateFlow<TopLevelDestination?>(null)
+    private val pendingActionRunId = MutableStateFlow<String?>(null)
+    private val pendingQuickNoteId = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -35,6 +37,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val headDeepLink by deepLinkQueue.head.collectAsState()
             val requestedDestination by pendingDestination.collectAsState()
+            val requestedActionRunId by pendingActionRunId.collectAsState()
+            val requestedQuickNoteId by pendingQuickNoteId.collectAsState()
             GravityWellApp(
                 pendingDeepLink = headDeepLink,
                 onDeepLinkConsumed = {
@@ -45,6 +49,10 @@ class MainActivity : ComponentActivity() {
                 },
                 requestedDestination = requestedDestination,
                 onDestinationConsumed = { pendingDestination.value = null },
+                requestedActionRunId = requestedActionRunId,
+                onActionRunConsumed = { pendingActionRunId.value = null },
+                requestedQuickNoteId = requestedQuickNoteId,
+                onQuickNoteConsumed = { pendingQuickNoteId.value = null },
             )
         }
     }
@@ -72,6 +80,29 @@ class MainActivity : ComponentActivity() {
 
     private fun enqueueAndClearDeepLinkExtras(targetIntent: Intent?) {
         if (targetIntent == null) return
+        // Handle custom URI deep links from ntfy notifications:
+        // gravitywell://actions/run/<run_id>, gravitywell://actions/inbox, gravitywell://session/<session_id>
+        val uri = targetIntent.data
+        if (uri != null && uri.scheme.equals("gravitywell", ignoreCase = true)) {
+            val host = uri.host?.lowercase().orEmpty()
+            val segments = uri.pathSegments.orEmpty()
+            when (host) {
+                "actions" -> {
+                    pendingDestination.value = TopLevelDestination.ACTIONS
+                    if (segments.size >= 2 && segments[0] == "run" && segments[1].isNotBlank()) {
+                        pendingActionRunId.value = segments[1].trim()
+                    }
+                    targetIntent.data = null
+                }
+                "session" -> {
+                    val sid = segments.firstOrNull()?.trim().orEmpty()
+                    if (sid.isNotEmpty()) {
+                        targetIntent.putExtra(EXTRA_SESSION_ID, sid)
+                    }
+                    targetIntent.data = null
+                }
+            }
+        }
         if (deepLinkQueue.enqueueIntent(targetIntent)) {
             targetIntent.removeExtra(EXTRA_SESSION_ID)
             targetIntent.removeExtra(EXTRA_HOST_ID)
@@ -80,6 +111,21 @@ class MainActivity : ComponentActivity() {
         if (destRaw == DESTINATION_STATUS) {
             pendingDestination.value = TopLevelDestination.OBSERVATORY
             targetIntent.removeExtra(EXTRA_DESTINATION)
+        } else if (destRaw == DESTINATION_ACTIONS) {
+            pendingDestination.value = TopLevelDestination.ACTIONS
+            targetIntent.removeExtra(EXTRA_DESTINATION)
+        }
+        val runId = targetIntent.getStringExtra(EXTRA_ACTION_RUN_ID)?.trim().orEmpty()
+        if (runId.isNotEmpty()) {
+            pendingDestination.value = TopLevelDestination.ACTIONS
+            pendingActionRunId.value = runId
+            targetIntent.removeExtra(EXTRA_ACTION_RUN_ID)
+        }
+        val quickNoteId = targetIntent.getStringExtra(EXTRA_QUICK_NOTE_ID)?.trim().orEmpty()
+        if (quickNoteId.isNotEmpty()) {
+            pendingDestination.value = TopLevelDestination.SESSIONS
+            pendingQuickNoteId.value = quickNoteId
+            targetIntent.removeExtra(EXTRA_QUICK_NOTE_ID)
         }
     }
 
@@ -87,7 +133,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_HOST_ID = "us.snakepit.gravitywell.extra.HOST_ID"
         const val EXTRA_SESSION_ID = "us.snakepit.gravitywell.extra.SESSION_ID"
         const val EXTRA_DESTINATION = "us.snakepit.gravitywell.extra.DESTINATION"
+        const val EXTRA_ACTION_RUN_ID = "us.snakepit.gravitywell.extra.ACTION_RUN_ID"
+        const val EXTRA_QUICK_NOTE_ID = "us.snakepit.gravitywell.extra.QUICK_NOTE_ID"
         const val DESTINATION_STATUS = "status"
+        const val DESTINATION_ACTIONS = "actions"
 
         fun extractDeepLink(intent: Intent?): PendingDeepLink? {
             if (intent == null) return null

@@ -353,7 +353,10 @@ class GatewayWebSocketClient(
             when (frame) {
                 is WsServerFrame.Hello -> {
                     onHealthyHello()
-                    if (!expectingReplay && lastSeenCursor.get() == 0L && frame.latestCursor > 0L) {
+                    val currentCursor = lastSeenCursor.get()
+                    if (frame.latestCursor < currentCursor) {
+                        lastSeenCursor.set(frame.latestCursor.coerceAtLeast(0L))
+                    } else if (!expectingReplay && currentCursor == 0L && frame.latestCursor > 0L) {
                         lastSeenCursor.accumulateAndGet(frame.latestCursor, ::maxOf)
                     }
                     _state.value = if (expectingReplay) {
@@ -366,11 +369,15 @@ class GatewayWebSocketClient(
                     lastSeenCursor.accumulateAndGet(frame.cursor, ::maxOf)
                 }
                 is WsServerFrame.ReplayComplete -> {
-                    lastSeenCursor.accumulateAndGet(frame.latestCursor, ::maxOf)
+                    if (frame.after > frame.latestCursor || frame.latestCursor < lastSeenCursor.get()) {
+                        lastSeenCursor.set(frame.latestCursor.coerceAtLeast(0L))
+                    } else {
+                        lastSeenCursor.accumulateAndGet(frame.latestCursor, ::maxOf)
+                    }
                     _state.value = WsConnectionState.Live
                 }
                 is WsServerFrame.ResyncRequired -> {
-                    lastSeenCursor.accumulateAndGet(frame.latestCursor, ::maxOf)
+                    lastSeenCursor.set(frame.latestCursor.coerceAtLeast(0L))
                     _state.value = WsConnectionState.Live
                 }
                 is WsServerFrame.Pong,

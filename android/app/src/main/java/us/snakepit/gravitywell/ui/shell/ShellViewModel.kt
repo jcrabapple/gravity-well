@@ -32,9 +32,12 @@ import us.snakepit.gravitywell.net.WsConnectionState
 import us.snakepit.gravitywell.net.WsServerFrame
 import us.snakepit.gravitywell.net.WsTarget
 import us.snakepit.gravitywell.security.TokenVault
+import us.snakepit.gravitywell.service.ActionsSyncJobService
 import us.snakepit.gravitywell.service.AppForegroundTracker
 import us.snakepit.gravitywell.service.KeepaliveCoordinator
 import us.snakepit.gravitywell.service.KeepalivePreferences
+import us.snakepit.gravitywell.ui.actions.ActionsApi
+import us.snakepit.gravitywell.ui.actions.ActionsController
 import us.snakepit.gravitywell.ui.console.SessionConsoleController
 import us.snakepit.gravitywell.ui.deck.ControlDeckController
 import us.snakepit.gravitywell.ui.deck.EcosystemApi
@@ -96,6 +99,9 @@ class ShellController(
     private val _observatoryController = MutableStateFlow<ObservatoryController?>(null)
     val observatoryController: StateFlow<ObservatoryController?> = _observatoryController.asStateFlow()
 
+    private val _actionsController = MutableStateFlow<ActionsController?>(null)
+    val actionsController: StateFlow<ActionsController?> = _actionsController.asStateFlow()
+
     private val _controlDeckController = MutableStateFlow<ControlDeckController?>(null)
     val controlDeckController: StateFlow<ControlDeckController?> = _controlDeckController.asStateFlow()
 
@@ -103,6 +109,7 @@ class ShellController(
     private var activeGatewayApi: GatewayApi? = null
     private var activeSupplementaryApi: SessionSupplementaryApi? = null
     private var activeObservatoryApi: ObservatoryApi? = null
+    private var activeActionsApi: ActionsApi? = null
     private var activeEcosystemApi: EcosystemApi? = null
     private var activeWsClient: GatewayWebSocketClient? = null
     private var wsCollectorJob: Job? = null
@@ -164,6 +171,13 @@ class ShellController(
             attachedSessionId = _state.value.attachedSessionId,
         )
         _keepaliveEnabled.value = keepalivePrefs.isKeepaliveEnabled
+        boundAppContext?.let { ctx ->
+            if (keepalivePrefs.isKeepaliveEnabled) {
+                ActionsSyncJobService.schedulePeriodicSync(ctx)
+            } else {
+                ActionsSyncJobService.cancelPeriodicSync(ctx)
+            }
+        }
     }
 
     private fun createOnboardingController(targetHost: CachedHost?): HostOnboardingController =
@@ -238,12 +252,14 @@ class ShellController(
         val gwApi = NetworkModule.createGatewayApi(parsedBaseUrl, okHttp, json)
         val suppApi = SessionSupplementaryApi.create(parsedBaseUrl, okHttp, json)
         val obsApi = ObservatoryApi.create(parsedBaseUrl, okHttp, json)
+        val actApi = ActionsApi.create(parsedBaseUrl, okHttp, json)
         val ecoApi = EcosystemApi.create(parsedBaseUrl, okHttp, json)
 
         activeHostClient = okHttp
         activeGatewayApi = gwApi
         activeSupplementaryApi = suppApi
         activeObservatoryApi = obsApi
+        activeActionsApi = actApi
         activeEcosystemApi = ecoApi
 
         val browser = SessionBrowserController(
@@ -281,11 +297,30 @@ class ShellController(
         )
         _controlDeckController.value = deck
 
+        val actionsCtrl = ActionsController(
+            host = host,
+            api = actApi,
+            cacheStore = cacheStore,
+            scope = scope,
+            json = json,
+            initialActionsEnabled = _state.value.activeCapabilities.actions,
+        )
+        _actionsController.value = actionsCtrl
+        actionsCtrl.refreshSummaryOnly()
+        boundAppContext?.let { ctx ->
+            if (keepalivePrefs.isKeepaliveEnabled) {
+                ActionsSyncJobService.schedulePeriodicSync(ctx)
+            } else {
+                ActionsSyncJobService.cancelPeriodicSync(ctx)
+            }
+        }
+
         browser.refresh()
-        if (_state.value.destination == TopLevelDestination.OBSERVATORY) {
-            observatory.refreshAll()
-        } else if (_state.value.destination == TopLevelDestination.DECK) {
-            deck.refreshAll()
+        when (_state.value.destination) {
+            TopLevelDestination.ACTIONS -> actionsCtrl.refreshAll()
+            TopLevelDestination.OBSERVATORY -> observatory.refreshAll()
+            TopLevelDestination.DECK -> deck.refreshAll()
+            else -> Unit
         }
 
         browserWatchJob = scope.launch {
@@ -342,12 +377,25 @@ class ShellController(
     private fun handleGlobalWsFrame(host: CachedHost, frame: WsServerFrame) {
         when (frame) {
             is WsServerFrame.Hello -> {
-                cacheStore.updateHostLastCursor(host.hostId, frame.latestCursor)
+                val cursorReset = frame.latestCursor < _state.value.latestCursor
+                if (cursorReset) {
+                    cacheStore.setHostLastCursor(host.hostId, frame.latestCursor)
+                } else {
+                    cacheStore.updateHostLastCursor(host.hostId, frame.latestCursor)
+                }
                 _state.update {
                     it.copy(
-                        latestCursor = maxOf(it.latestCursor, frame.latestCursor),
+                        latestCursor = if (cursorReset) {
+                            frame.latestCursor
+                        } else {
+                            maxOf(it.latestCursor, frame.latestCursor)
+                        },
                         activeCapabilities = frame.capabilities,
                     )
+                }
+                if (cursorReset) {
+                    _sessionBrowserController.value?.refresh()
+                    _sessionConsoleController.value?.syncWithGateway()
                 }
             }
             is WsServerFrame.Event -> {
@@ -365,6 +413,7 @@ class ShellController(
                 }
                 _sessionBrowserController.value?.onWebSocketFrame(frame)
                 _observatoryController.value?.onWebSocketFrame(frame)
+                _actionsController.value?.onWebSocketFrame(frame)
                 keepaliveCoordinator.onWebSocketEvent(
                     context = boundAppContext,
                     host = host,
@@ -373,13 +422,43 @@ class ShellController(
                 )
             }
             is WsServerFrame.ReplayComplete -> {
-                cacheStore.updateHostLastCursor(host.hostId, frame.latestCursor)
-                _state.update { it.copy(latestCursor = maxOf(it.latestCursor, frame.latestCursor)) }
+                val cursorReset = frame.after > frame.latestCursor || frame.latestCursor < _state.value.latestCursor
+                if (cursorReset) {
+                    cacheStore.setHostLastCursor(host.hostId, frame.latestCursor)
+                } else {
+                    cacheStore.updateHostLastCursor(host.hostId, frame.latestCursor)
+                }
+                _state.update {
+                    it.copy(
+                        latestCursor = if (cursorReset) {
+                            frame.latestCursor
+                        } else {
+                            maxOf(it.latestCursor, frame.latestCursor)
+                        },
+                    )
+                }
                 _sessionConsoleController.value?.onWebSocketFrame(frame)
+                if (cursorReset) {
+                    _sessionBrowserController.value?.refresh()
+                    _sessionConsoleController.value?.syncWithGateway()
+                }
             }
             is WsServerFrame.ResyncRequired -> {
-                cacheStore.updateHostLastCursor(host.hostId, frame.latestCursor)
-                _state.update { it.copy(latestCursor = maxOf(it.latestCursor, frame.latestCursor)) }
+                val cursorReset = frame.latestCursor < _state.value.latestCursor
+                if (cursorReset) {
+                    cacheStore.setHostLastCursor(host.hostId, frame.latestCursor)
+                } else {
+                    cacheStore.updateHostLastCursor(host.hostId, frame.latestCursor)
+                }
+                _state.update {
+                    it.copy(
+                        latestCursor = if (cursorReset) {
+                            frame.latestCursor
+                        } else {
+                            maxOf(it.latestCursor, frame.latestCursor)
+                        },
+                    )
+                }
                 _sessionBrowserController.value?.refresh()
                 _sessionConsoleController.value?.onWebSocketFrame(frame)
             }
@@ -401,7 +480,14 @@ class ShellController(
             return
         }
         val existing = cacheStore.getSession(host.hostId, sid)
+        val epochReset = frame.type == "session_started" &&
+            existing != null &&
+            ((frame.seq > 0L && frame.seq < existing.lastSeq) || (frame.cursor > 0L && frame.cursor < existing.lastCursor))
+        if (epochReset) {
+            cacheStore.clearSessionEvents(host.hostId, sid)
+        }
         val updatedStatus = when (frame.type) {
+            "session_started" -> "idle"
             "session_status" -> frame.payload["status"]?.jsonPrimitive?.contentOrNull ?: existing?.status ?: "running"
             "session_closed" -> "closed"
             "permission_requested" -> "awaiting_approval"
@@ -454,8 +540,8 @@ class ShellController(
                 isPinned = updatedPinned,
                 pinnedAt = updatedPinnedAt,
                 isArchived = updatedArchived,
-                lastCursor = maxOf(existing?.lastCursor ?: 0L, frame.cursor),
-                lastSeq = maxOf(existing?.lastSeq ?: 0L, frame.seq),
+                lastCursor = if (epochReset) frame.cursor else maxOf(existing?.lastCursor ?: 0L, frame.cursor),
+                lastSeq = if (epochReset) frame.seq else maxOf(existing?.lastSeq ?: 0L, frame.seq),
                 updatedAt = frame.ts.ifBlank { existing?.updatedAt ?: Instant.now().toString() },
             ),
         )
@@ -482,6 +568,8 @@ class ShellController(
 
         val current = _sessionConsoleController.value
         if (current != null && current.state.value.session.sessionId == sessionId && current.state.value.hostId == host.hostId) {
+            current.onWsConnectionStateChanged(_state.value.wsState)
+            current.syncWithGateway()
             return
         }
 
@@ -504,6 +592,9 @@ class ShellController(
     fun selectDestination(destination: TopLevelDestination) {
         _state.update { it.copy(destination = destination) }
         when (destination) {
+            TopLevelDestination.ACTIONS -> {
+                _actionsController.value?.refreshAll()
+            }
             TopLevelDestination.OBSERVATORY -> {
                 _observatoryController.value?.refreshAll()
             }
@@ -512,6 +603,20 @@ class ShellController(
             }
             else -> Unit
         }
+    }
+
+    fun openActionRun(runId: String?) {
+        _state.update { it.copy(destination = TopLevelDestination.ACTIONS) }
+        val ctrl = _actionsController.value ?: return
+        ctrl.refreshAll()
+        if (!runId.isNullOrBlank()) {
+            ctrl.openRun(runId)
+        }
+    }
+
+    fun openQuickNoteReminder(noteId: String?) {
+        _state.update { it.copy(destination = TopLevelDestination.SESSIONS) }
+        _sessionBrowserController.value?.openQuickNoteOverlay(highlightNoteId = noteId)
     }
 
     fun openSessionInConsole(sessionId: String) {
@@ -680,6 +785,7 @@ class ShellController(
         activeGatewayApi = null
         activeSupplementaryApi = null
         activeObservatoryApi = null
+        activeActionsApi = null
         activeEcosystemApi = null
         boundHostId = null
         boundBaseUrl = null
@@ -688,6 +794,7 @@ class ShellController(
         _sessionBrowserController.value = null
         _sessionConsoleController.value = null
         _observatoryController.value = null
+        _actionsController.value = null
         _controlDeckController.value = null
         _state.update { it.copy(wsState = WsConnectionState.Disconnected) }
     }

@@ -417,3 +417,185 @@ def test_observatory_remote_control_and_confirm_gated_update(
         assert udata["version_after"] == "1.5.16"
         assert "should_redact_tok_12345" not in udata["output"]
         assert "Bearer [REDACTED]" in udata["output"]
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        # Zombie process ('Z') is already dead and just awaiting reap
+        rparen = stat_text.rfind(")")
+        if rparen != -1 and stat_text[rparen + 2 : rparen + 3] == "Z":
+            return False
+    except OSError:
+        pass
+    return True
+
+
+def _wait_pid_dead(pid: int, timeout: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.05)
+    return not _pid_alive(pid)
+
+
+@pytest.mark.parametrize("use_uvloop", [False, True])
+def test_observatory_usage_does_not_hang_on_orphaned_grandchild_holding_stdio(
+    sandbox: SandboxEnv,
+    tmp_path: Path,
+    use_uvloop: bool,
+) -> None:
+    """Regression test: orphaned MCP grandchild inheriting stdout/stderr must not hang /usage."""
+    import asyncio
+
+    if use_uvloop:
+        uvloop = pytest.importorskip("uvloop")
+
+    orphan_pid_file = tmp_path / "orphan_child.pid"
+    shim_code = f'''#!{sys.executable}
+import json, subprocess, sys
+from pathlib import Path
+
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(30)"],
+    stdin=subprocess.DEVNULL,
+    close_fds=False,
+)
+Path({str(orphan_pid_file)!r}).write_text(str(child.pid), encoding="utf-8")
+
+payload = {{
+    "conversation_id": "",
+    "status": "SUCCESS",
+    "command": {{
+        "name": "usage",
+        "data": {{
+            "description": "Quota limits",
+            "groups": [
+                {{
+                    "name": "Gemini Models",
+                    "description": "Gemini 4 Neon",
+                    "buckets": [
+                        {{
+                            "id": "gemini-5h",
+                            "name": "Five Hour Limit Remaining",
+                            "window": "5h",
+                            "remaining_fraction": 0.947,
+                            "reset_time": "2026-11-26T22:55:15Z",
+                        }}
+                    ],
+                }}
+            ],
+        }},
+    }},
+}}
+sys.stdout.write(json.dumps(payload) + "\\n")
+sys.stdout.flush()
+sys.exit(0)
+'''
+    sandbox.fake_agy_bin.write_text(shim_code, encoding="utf-8")
+    sandbox.fake_agy_bin.chmod(sandbox.fake_agy_bin.stat().st_mode | stat.S_IXUSR)
+
+    from gravity_well_gateway.observatory import ObservatoryManager
+    from gravity_well_gateway.replay import ReplayHub
+    from gravity_well_gateway.storage import StorageManager
+    from gravity_well_gateway.supervisor import SessionSupervisor
+
+    async def _run() -> dict[str, Any]:
+        cfg = GatewayConfig.from_env()
+        replay = ReplayHub()
+        storage = StorageManager(cfg)
+        sup = SessionSupervisor(cfg, replay, storage)
+        obs = ObservatoryManager(cfg, storage, sup)
+        return await obs.get_usage(refresh=True)
+
+    t0 = time.monotonic()
+    try:
+        res = uvloop.run(_run()) if use_uvloop else asyncio.run(_run())
+        elapsed = time.monotonic() - t0
+        assert elapsed < 5.0, f"get_usage took too long ({elapsed:.2f}s)"
+        assert res["status"] == "SUCCESS"
+        assert res["groups"][0]["buckets"][0]["remaining_percent"] == 94.7
+
+        orphan_pid = int(orphan_pid_file.read_text(encoding="utf-8").strip())
+        assert _wait_pid_dead(orphan_pid, timeout=2.0), f"Orphaned child {orphan_pid} was not reaped"
+    finally:
+        if orphan_pid_file.is_file():
+            try:
+                os.kill(int(orphan_pid_file.read_text(encoding="utf-8").strip()), 9)
+            except (OSError, ValueError):
+                pass
+
+
+def test_run_agy_cli_detached_child_and_timeout_cleanup(
+    sandbox: SandboxEnv,
+    tmp_path: Path,
+) -> None:
+    """Verify detached stdio holder (cleanup_process_group=False) returns promptly and timeouts reap pgid."""
+    import asyncio
+
+    from gravity_well_gateway.cli_runner import run_agy_cli
+    from gravity_well_gateway.config import GatewayError
+
+    detached_pid_file = tmp_path / "detached.pid"
+    hang_pid_file = tmp_path / "hang_child.pid"
+    shim_code = f'''#!{sys.executable}
+import subprocess, sys, time
+from pathlib import Path
+
+mode = sys.argv[1] if len(sys.argv) > 1 else ""
+if mode == "detached":
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=False,
+    )
+    Path({str(detached_pid_file)!r}).write_text(str(child.pid), encoding="utf-8")
+    sys.stdout.write("Remote control daemon started.\\n")
+    sys.stdout.flush()
+    sys.exit(0)
+if mode == "hang":
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdin=subprocess.DEVNULL,
+        close_fds=False,
+    )
+    Path({str(hang_pid_file)!r}).write_text(str(child.pid), encoding="utf-8")
+    time.sleep(30)
+sys.exit(0)
+'''
+    sandbox.fake_agy_bin.write_text(shim_code, encoding="utf-8")
+    sandbox.fake_agy_bin.chmod(sandbox.fake_agy_bin.stat().st_mode | stat.S_IXUSR)
+    cfg = GatewayConfig.from_env()
+
+    try:
+        t0 = time.monotonic()
+        rc, out, _err = asyncio.run(
+            run_agy_cli(cfg, ["detached"], timeout=5.0, cleanup_process_group=False, drain_grace=0.15)
+        )
+        assert rc == 0
+        assert "Remote control daemon started." in out
+        assert (time.monotonic() - t0) < 3.0
+        detached_pid = int(detached_pid_file.read_text(encoding="utf-8").strip())
+        assert _pid_alive(detached_pid), "cleanup_process_group=False must not kill detached daemon"
+
+        with pytest.raises(GatewayError) as exc_info:
+            asyncio.run(run_agy_cli(cfg, ["hang"], timeout=0.4))
+        assert exc_info.value.status == 502
+        assert exc_info.value.code == "acp_upstream_error"
+        hang_child_pid = int(hang_pid_file.read_text(encoding="utf-8").strip())
+        assert _wait_pid_dead(hang_child_pid, timeout=2.0), "Timeout must kill child process group"
+    finally:
+        for pf in (detached_pid_file, hang_pid_file):
+            if pf.is_file():
+                try:
+                    os.kill(int(pf.read_text(encoding="utf-8").strip()), 9)
+                except (OSError, ValueError):
+                    pass

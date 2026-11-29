@@ -9,6 +9,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -159,5 +160,13 @@ class NetworkModuleAndInterceptorTest {
         } catch (ex: GatewayNetworkException) {
             assertTrue(ex.message.contains("Connection refused"))
         }
+    }
+
+    @Test
+    fun `createOkHttpClient shares underlying ConnectionPool and Dispatcher across instances`() {
+        val first = NetworkModule.createOkHttpClient(tokenProvider = { "tok_one" })
+        val second = NetworkModule.createOkHttpClient(tokenProvider = { "tok_two" })
+        assertSame(first.connectionPool, second.connectionPool)
+        assertSame(first.dispatcher, second.dispatcher)
     }
 }

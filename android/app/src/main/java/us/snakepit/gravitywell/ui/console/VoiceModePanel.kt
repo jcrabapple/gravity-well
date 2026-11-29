@@ -102,18 +102,19 @@ fun VoiceModeCallPanel(
             .background(colors.stratumBase)
             .border(spacing.hairlineWidth, speakerAccent.copy(alpha = 0.65f), shapes.lg),
     ) {
-        // Call Control Bar
+        // Call Header Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                .padding(horizontal = spacing.sm, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // Speaker Turn Pill + Elapsed Timer
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .defaultMinSize(minHeight = spacing.touchFloor)
                     .clickable {
                         if (voiceState.phase == VoiceModePhase.SPEAKING) onInterruptSpeaking()
                     }
@@ -151,45 +152,15 @@ fun VoiceModeCallPanel(
                 }
             }
 
-            VoiceControlCircle(
-                icon = if (voiceState.micMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                contentDescription = if (voiceState.micMuted) "Unmute microphone" else "Mute microphone",
-                tint = if (voiceState.micMuted) colors.inkInverse else colors.inkPrimary,
-                containerColor = if (voiceState.micMuted) colors.signalCrimson else colors.stratumRaised,
-                onClick = onToggleMicMuted,
-            )
-
-            VoiceControlCircle(
-                icon = if (voiceState.agentMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                contentDescription = if (voiceState.agentMuted) "Unmute Antigravity" else "Mute Antigravity",
-                tint = if (voiceState.agentMuted) colors.signalAmber else colors.inkPrimary,
-                containerColor = if (voiceState.agentMuted) colors.signalAmberDim else colors.stratumRaised,
-                onClick = onToggleAgentMuted,
-            )
-
-            Box(
-                modifier = Modifier
-                    .height(34.dp)
-                    .clip(shapes.pill)
-                    .background(colors.stratumRaised)
-                    .clickable(onClick = onCycleSpeed)
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = String.format(Locale.US, "%.2gx", voiceState.speed),
-                    style = type.monoMicro,
-                    color = colors.signalCyan,
+            if (voiceState.minimized) {
+                VoiceControlCircle(
+                    icon = if (voiceState.micMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    contentDescription = if (voiceState.micMuted) "Unmute microphone" else "Mute microphone",
+                    tint = if (voiceState.micMuted) colors.inkInverse else colors.inkPrimary,
+                    containerColor = if (voiceState.micMuted) colors.signalCrimson else colors.stratumRaised,
+                    onClick = onToggleMicMuted,
                 )
             }
-
-            VoiceControlCircle(
-                icon = Icons.Rounded.RecordVoiceOver,
-                contentDescription = "Choose voice",
-                tint = colors.inkSecondary,
-                containerColor = colors.stratumRaised,
-                onClick = onOpenVoicePicker,
-            )
 
             VoiceControlCircle(
                 icon = if (voiceState.minimized) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -199,22 +170,27 @@ fun VoiceModeCallPanel(
                 onClick = onToggleMinimized,
             )
 
-            Button(
-                onClick = onEndCall,
-                shape = shapes.pill,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.signalCrimson,
-                    contentColor = colors.inkInverse,
-                ),
-                modifier = Modifier.height(34.dp),
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                    .clickable(onClick = onEndCall),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CallEnd,
-                    contentDescription = "End voice mode",
-                    modifier = Modifier.size(16.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(shapes.pill)
+                        .background(colors.signalCrimson)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CallEnd,
+                        contentDescription = "End voice mode",
+                        tint = colors.inkInverse,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
 
@@ -286,6 +262,62 @@ fun VoiceModeCallPanel(
                     )
                 }
             }
+
+            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.sm, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                VoiceControlCircle(
+                    icon = if (voiceState.micMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    contentDescription = if (voiceState.micMuted) "Unmute microphone" else "Mute microphone",
+                    tint = if (voiceState.micMuted) colors.inkInverse else colors.inkPrimary,
+                    containerColor = if (voiceState.micMuted) colors.signalCrimson else colors.stratumRaised,
+                    onClick = onToggleMicMuted,
+                )
+
+                VoiceControlCircle(
+                    icon = if (voiceState.agentMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = if (voiceState.agentMuted) "Unmute Antigravity" else "Mute Antigravity",
+                    tint = if (voiceState.agentMuted) colors.signalAmber else colors.inkPrimary,
+                    containerColor = if (voiceState.agentMuted) colors.signalAmberDim else colors.stratumRaised,
+                    onClick = onToggleAgentMuted,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                        .clickable(onClick = onCycleSpeed),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(shapes.pill)
+                            .background(colors.stratumRaised)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%.2gx", voiceState.speed),
+                            style = type.monoMicro,
+                            color = colors.signalCyan,
+                        )
+                    }
+                }
+
+                VoiceControlCircle(
+                    icon = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = "Choose voice",
+                    tint = colors.inkSecondary,
+                    containerColor = colors.stratumRaised,
+                    onClick = onOpenVoicePicker,
+                )
+            }
         }
     }
 }
@@ -298,20 +330,28 @@ private fun VoiceControlCircle(
     containerColor: Color,
     onClick: () -> Unit,
 ) {
+    val spacing = GravityWellTheme.spacing
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(spacing.touchFloor)
             .clip(CircleShape)
-            .background(containerColor)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(18.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(containerColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 

@@ -73,8 +73,8 @@ fun HostOnboardingScreen(
     onToggleTokenVisibility: () -> Unit,
     onRunPreflight: () -> Unit,
     onSaveVerifiedHost: () -> Unit,
-    onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onCancel: (() -> Unit)? = null,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography

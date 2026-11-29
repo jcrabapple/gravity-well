@@ -22,24 +22,32 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
 
@@ -57,6 +65,10 @@ fun AddMcpServerSheet(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+
+    var showEnvValues by remember { mutableStateOf(false) }
+    var showHeaderValues by remember { mutableStateOf(false) }
+    var showOAuthSecret by remember { mutableStateOf(false) }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.stratumWell,
@@ -104,7 +116,7 @@ fun AddMcpServerSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 40.dp)
+                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                             .clip(shapes.pill)
                             .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
                             .clickable(role = Role.Tab) { onUpdateForm { it.copy(type = kind) } },
@@ -175,8 +187,20 @@ fun AddMcpServerSheet(
                 minLines = 2,
                 maxLines = 4,
                 textStyle = type.monoCode,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (showEnvValues) VisualTransformation.None else PasswordVisualTransformation(),
                 label = { Text("Environment variables (NAME=value per line)", style = type.labelSmallUi, color = colors.inkSecondary) },
+                trailingIcon = {
+                    IconButton(
+                        onClick = { showEnvValues = !showEnvValues },
+                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                    ) {
+                        Icon(
+                            imageVector = if (showEnvValues) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (showEnvValues) "Hide environment variables" else "Show environment variables",
+                            tint = colors.inkSecondary,
+                        )
+                    }
+                },
                 shape = shapes.sm,
                 colors = textFieldColors,
                 modifier = Modifier.fillMaxWidth(),
@@ -189,8 +213,20 @@ fun AddMcpServerSheet(
                     minLines = 2,
                     maxLines = 4,
                     textStyle = type.monoCode,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showHeaderValues) VisualTransformation.None else PasswordVisualTransformation(),
                     label = { Text("HTTP headers (Header: value per line)", style = type.labelSmallUi, color = colors.inkSecondary) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showHeaderValues = !showHeaderValues },
+                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = if (showHeaderValues) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showHeaderValues) "Hide HTTP headers" else "Show HTTP headers",
+                                tint = colors.inkSecondary,
+                            )
+                        }
+                    },
                     shape = shapes.sm,
                     colors = textFieldColors,
                     modifier = Modifier.fillMaxWidth(),
@@ -218,8 +254,20 @@ fun AddMcpServerSheet(
                     onValueChange = { v -> onUpdateForm { it.copy(oauthClientSecret = v) } },
                     singleLine = true,
                     textStyle = type.monoCode,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showOAuthSecret) VisualTransformation.None else PasswordVisualTransformation(),
                     label = { Text("OAuth Client Secret (optional)", style = type.labelSmallUi, color = colors.inkSecondary) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showOAuthSecret = !showOAuthSecret },
+                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = if (showOAuthSecret) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showOAuthSecret) "Hide OAuth client secret" else "Show OAuth client secret",
+                                tint = colors.inkSecondary,
+                            )
+                        }
+                    },
                     shape = shapes.sm,
                     colors = textFieldColors,
                     modifier = Modifier.fillMaxWidth(),

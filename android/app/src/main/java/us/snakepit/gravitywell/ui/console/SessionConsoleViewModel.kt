@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
@@ -38,8 +40,16 @@ import us.snakepit.gravitywell.net.UpdateConfigRequest
 import us.snakepit.gravitywell.net.WsConnectionState
 import us.snakepit.gravitywell.net.WsServerFrame
 import us.snakepit.gravitywell.ui.sessions.ArtifactItemDto
+import us.snakepit.gravitywell.ui.sessions.CodeSearchHitDto
+import us.snakepit.gravitywell.ui.sessions.GitChangesResponseDto
+import us.snakepit.gravitywell.ui.sessions.GitCommitRequestDto
+import us.snakepit.gravitywell.ui.sessions.GitFileChangeDto
+import us.snakepit.gravitywell.ui.sessions.GitPathActionRequestDto
 import us.snakepit.gravitywell.ui.sessions.PermissionRuleDto
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
+import us.snakepit.gravitywell.ui.sessions.SideQuestionRequestDto
+import us.snakepit.gravitywell.ui.sessions.SubagentConversationDto
+import us.snakepit.gravitywell.ui.sessions.SubagentTranscriptResponseDto
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.downloadBrainArtifact
 import us.snakepit.gravitywell.ui.sessions.toCachedSession
@@ -64,6 +74,7 @@ data class SessionConsoleUiState(
     val attachmentThumbnails: Map<String, ByteArray> = emptyMap(),
     val activeAtMention: AtFileMentionQuery? = null,
     val atFileCandidates: List<WorkspaceFileItemDto> = emptyList(),
+    val atMentionCandidates: List<AtMentionCandidate> = emptyList(),
     val isSearchingAtFiles: Boolean = false,
     val forceShowSlashChips: Boolean = false,
     val expandedThoughtIds: Set<String> = emptySet(),
@@ -75,12 +86,37 @@ data class SessionConsoleUiState(
     val showRenameDialog: Boolean = false,
     val renameDraft: String = "",
     val showConfigSheet: Boolean = false,
+    val hostAvailableModels: List<String> = emptyList(),
     val showArtifactsSheet: Boolean = false,
     val artifacts: List<ArtifactItemDto> = emptyList(),
     val isLoadingArtifacts: Boolean = false,
     val selectedArtifact: LoadedBrainArtifact? = null,
     val showWorkspaceRulesSheet: Boolean = false,
     val workspaceRules: List<PermissionRuleDto> = emptyList(),
+    // Group 2: Git VCS Changes, Code Search, and /btw Side Questions
+    val showChangesSheet: Boolean = false,
+    val changesScope: String = "uncommitted",
+    val gitChanges: GitChangesResponseDto? = null,
+    val isLoadingChanges: Boolean = false,
+    val isRunningGitAction: Boolean = false,
+    val gitActionNotice: String? = null,
+    val commitMessageDraft: String = "",
+    val commitAmend: Boolean = false,
+    val showCodeSearchSheet: Boolean = false,
+    val codeSearchQuery: String = "",
+    val codeSearchResults: List<CodeSearchHitDto> = emptyList(),
+    val codeSearchTruncated: Boolean = false,
+    val isSearchingCode: Boolean = false,
+    val sideQuestionHistory: List<SideQuestionRecord> = emptyList(),
+    val activeSideQuestionIndex: Int = -1,
+    val showSideQuestionCard: Boolean = false,
+    val isAskingSideQuestion: Boolean = false,
+    // Group 3: Swarm Board & Subagents
+    val showSwarmSheet: Boolean = false,
+    val subagents: List<SubagentConversationDto> = emptyList(),
+    val isLoadingSubagents: Boolean = false,
+    val selectedSubagentTranscript: SubagentTranscriptResponseDto? = null,
+    val isLoadingSubagentTranscript: Boolean = false,
     val isSubmittingPrompt: Boolean = false,
     val errorBanner: String? = null,
 )
@@ -96,6 +132,7 @@ class SessionConsoleController(
     private val scope: CoroutineScope,
     private val json: Json = NetworkModule.defaultJson,
     private val fileSearchDebounceMs: Long = 180L,
+    private val draftPersistDebounceMs: Long = if (fileSearchDebounceMs == 0L) 0L else 250L,
     private val nowIso: () -> String = { Instant.now().toString() },
 ) {
     private val _state = MutableStateFlow(
@@ -107,6 +144,8 @@ class SessionConsoleController(
     val state: StateFlow<SessionConsoleUiState> = _state.asStateFlow()
 
     private var atFileSearchJob: Job? = null
+    private var codeSearchJob: Job? = null
+    private var draftPersistJob: Job? = null
     private var sawResyncLatch: Boolean = false
 
     init {
@@ -142,34 +181,72 @@ class SessionConsoleController(
             try {
                 val snap = gatewayApi.getSession(sessionId)
                 val existingCached = cacheStore.getSession(host.hostId, sessionId)
-                cacheStore.upsertSession(snap.toCachedSession(host.hostId, json, existingCached))
-                persistQueueAndApprovalsToCache(snap)
 
                 val afterCursor = _state.value.session.lastCursor
+                val currentLastSeq = _state.value.session.lastSeq
                 val eventsResp = runCatching {
                     gatewayApi.getSessionEvents(sessionId = sessionId, after = afterCursor, limit = 2000)
                 }.getOrNull()
 
-                if (eventsResp != null && eventsResp.truncated) {
+                val cursorEpochReset = eventsResp != null && (
+                    (afterCursor > 0L && eventsResp.latestCursor < afterCursor) ||
+                        (eventsResp.events.isNotEmpty() && currentLastSeq > 0L && eventsResp.events.first().seq <= currentLastSeq) ||
+                        (snap.isLive && currentLastSeq > 0L && snap.seq < currentLastSeq && eventsResp.latestCursor <= snap.cursor)
+                    )
+
+                if (cursorEpochReset || (eventsResp != null && eventsResp.truncated)) {
                     sawResyncLatch = true
                     val fullEvents = runCatching {
                         gatewayApi.getSessionEvents(sessionId = sessionId, after = 0L, limit = 2000)
                     }.getOrNull()
+                    val queueResp = runCatching {
+                        if (snap.isLive) gatewayApi.getQueue(sessionId) else null
+                    }.getOrNull()
                     if (fullEvents != null) {
-                        persistHttpEvents(fullEvents.events)
+                        val maxEventCursor = fullEvents.events.maxOfOrNull { it.cursor } ?: 0L
+                        val maxEventSeq = fullEvents.events.maxOfOrNull { it.seq } ?: 0L
+                        val cachedSession = snap.toCachedSession(host.hostId, json, existingCached).let { c ->
+                            if (cursorEpochReset) {
+                                c.copy(
+                                    lastCursor = maxOf(snap.cursor, fullEvents.latestCursor, maxEventCursor),
+                                    lastSeq = maxOf(snap.seq, maxEventSeq),
+                                )
+                            } else {
+                                c
+                            }
+                        }
+                        cacheStore.upsertSession(cachedSession)
+                        persistQueueAndApprovalsToCache(snap)
+                        if (cursorEpochReset) {
+                            replaceHttpEvents(fullEvents.events)
+                        } else {
+                            persistHttpEvents(fullEvents.events)
+                        }
                         _state.update { cur ->
                             val resetBase = ConsoleStreamReducer.mergeSnapshot(
                                 ReducedSessionState(sessionId = sessionId),
                                 snap,
                             )
+                            var rebuilt = ConsoleStreamReducer.applyHttpEvents(resetBase, fullEvents.events, json)
+                            if (queueResp != null) {
+                                rebuilt = rebuilt.copy(
+                                    queuedFollowups = queueResp.items,
+                                    queuePaused = queueResp.paused,
+                                )
+                            }
                             cur.copy(
-                                session = ConsoleStreamReducer.applyHttpEvents(resetBase, fullEvents.events, json),
+                                session = rebuilt,
                                 streamIndicator = ConsoleStreamIndicator.RESYNCED,
                                 errorBanner = null,
                             )
                         }
+                    } else {
+                        cacheStore.upsertSession(snap.toCachedSession(host.hostId, json, existingCached))
+                        persistQueueAndApprovalsToCache(snap)
                     }
                 } else {
+                    cacheStore.upsertSession(snap.toCachedSession(host.hostId, json, existingCached))
+                    persistQueueAndApprovalsToCache(snap)
                     if (eventsResp != null && eventsResp.events.isNotEmpty()) {
                         persistHttpEvents(eventsResp.events)
                     }
@@ -223,7 +300,22 @@ class SessionConsoleController(
             is WsServerFrame.Event -> {
                 if (frame.sessionId != sessionId) return
                 sawResyncLatch = false
-                val nextSession = ConsoleStreamReducer.applyWsEvent(_state.value.session, frame, json)
+                val curSession = _state.value.session
+                val epochResetOnEvent = isEpochResetWsEvent(curSession, frame)
+                val baseSession = if (epochResetOnEvent) {
+                    cacheStore.clearSessionEvents(host.hostId, sessionId)
+                    curSession.copy(
+                        ledger = emptyList(),
+                        swarmWorkers = emptyList(),
+                        pendingPermissions = emptyList(),
+                        pendingQuestions = emptyList(),
+                        lastSeq = 0L,
+                        lastCursor = 0L,
+                    )
+                } else {
+                    curSession
+                }
+                val nextSession = ConsoleStreamReducer.applyWsEvent(baseSession, frame, json)
                 val existing = cacheStore.getSession(host.hostId, sessionId)
                 val modelVal = nextSession.configOptions.firstOrNull { it.id == "model" }?.currentValue ?: existing?.modelId
                 val thoughtVal = nextSession.configOptions.firstOrNull { it.id == "thought_level" }?.currentValue ?: existing?.thoughtLevel
@@ -261,8 +353,16 @@ class SessionConsoleController(
                         },
                         usedTokens = if (nextSession.usage.used > 0L) nextSession.usage.used else (existing?.usedTokens ?: 0L),
                         contextSize = if (nextSession.usage.size > 0L) nextSession.usage.size else (existing?.contextSize ?: 0L),
-                        lastCursor = maxOf(existing?.lastCursor ?: 0L, nextSession.lastCursor, frame.cursor),
-                        lastSeq = maxOf(existing?.lastSeq ?: 0L, nextSession.lastSeq, frame.seq),
+                        lastCursor = if (epochResetOnEvent) {
+                            maxOf(nextSession.lastCursor, frame.cursor)
+                        } else {
+                            maxOf(existing?.lastCursor ?: 0L, nextSession.lastCursor, frame.cursor)
+                        },
+                        lastSeq = if (epochResetOnEvent) {
+                            maxOf(nextSession.lastSeq, frame.seq)
+                        } else {
+                            maxOf(existing?.lastSeq ?: 0L, nextSession.lastSeq, frame.seq)
+                        },
                         updatedAt = frame.ts.ifBlank { existing?.updatedAt ?: nowIso() },
                     ),
                 )
@@ -284,14 +384,19 @@ class SessionConsoleController(
                     frame.type == "permission_resolved" ||
                     frame.type == "question_requested" ||
                     frame.type == "question_resolved" ||
-                    frame.type == "session_closed"
+                    frame.type == "session_closed" ||
+                    epochResetOnEvent
                 ) {
                     persistPendingApprovalsList(
                         permissions = nextSession.pendingPermissions,
                         questions = nextSession.pendingQuestions,
                     )
                 }
-                cacheStore.updateHostLastCursor(host.hostId, frame.cursor)
+                if (epochResetOnEvent) {
+                    cacheStore.setHostLastCursor(host.hostId, frame.cursor)
+                } else {
+                    cacheStore.updateHostLastCursor(host.hostId, frame.cursor)
+                }
                 _state.update { cur ->
                     cur.copy(
                         session = nextSession,
@@ -324,12 +429,25 @@ class SessionConsoleController(
     fun updateDraft(newText: String, cursorIndex: Int = newText.length) {
         val safeCursor = cursorIndex.coerceIn(0, newText.length)
         val mention = ComposerAutocompleteHelper.detectAtMention(newText, safeCursor)
+        val localMentions = if (mention != null) buildInMemoryAtMentionCandidates(mention.query) else emptyList()
         _state.update { cur ->
             cur.copy(
                 draftText = newText,
                 draftCursorIndex = safeCursor,
                 activeAtMention = mention,
                 atFileCandidates = if (mention == null) emptyList() else cur.atFileCandidates,
+                atMentionCandidates = if (mention == null) {
+                    emptyList()
+                } else {
+                    localMentions + cur.atFileCandidates.map { file ->
+                        AtMentionCandidate(
+                            kind = AtMentionKind.FILE,
+                            insertValue = file.path,
+                            title = file.path,
+                            subtitle = formatByteSize(file.sizeBytes),
+                        )
+                    }
+                },
                 forceShowSlashChips = if (newText.isEmpty()) false else cur.forceShowSlashChips,
             )
         }
@@ -351,8 +469,19 @@ class SessionConsoleController(
                 }.getOrNull()
                 _state.update { cur ->
                     if (cur.activeAtMention?.query == mention.query) {
+                        val files = res?.items.orEmpty()
+                        val merged = buildInMemoryAtMentionCandidates(mention.query) +
+                            files.map { file ->
+                                AtMentionCandidate(
+                                    kind = AtMentionKind.FILE,
+                                    insertValue = file.path,
+                                    title = file.path,
+                                    subtitle = formatByteSize(file.sizeBytes),
+                                )
+                            }
                         cur.copy(
-                            atFileCandidates = res?.items.orEmpty(),
+                            atFileCandidates = files,
+                            atMentionCandidates = merged,
                             isSearchingAtFiles = false,
                         )
                     } else {
@@ -363,13 +492,57 @@ class SessionConsoleController(
         }
     }
 
+    private fun buildInMemoryAtMentionCandidates(query: String): List<AtMentionCandidate> {
+        val q = query.trim().lowercase()
+        val out = mutableListOf<AtMentionCandidate>()
+        val seenAgents = mutableSetOf<String>()
+        val curState = _state.value
+        for (worker in curState.session.swarmWorkers) {
+            val label = worker.label.trim()
+            if (label.isNotEmpty() && seenAgents.add(label.lowercase())) {
+                if (q.isEmpty() || label.lowercase().contains(q)) {
+                    out += AtMentionCandidate(
+                        kind = AtMentionKind.AGENT,
+                        insertValue = label,
+                        title = "@$label",
+                        subtitle = if (worker.isActive) "Active agent" else "Agent (${worker.status})",
+                    )
+                }
+            }
+        }
+        for (sub in curState.subagents) {
+            val label = sub.agentName.ifBlank { sub.title }.trim()
+            if (label.isNotEmpty() && seenAgents.add(label.lowercase())) {
+                if (q.isEmpty() || label.lowercase().contains(q)) {
+                    out += AtMentionCandidate(
+                        kind = AtMentionKind.AGENT,
+                        insertValue = label,
+                        title = "@$label",
+                        subtitle = "Subagent · ${sub.status}",
+                    )
+                }
+            }
+        }
+        return out
+    }
+
     fun selectAtFileCandidate(item: WorkspaceFileItemDto) {
+        selectAtMentionCandidate(
+            AtMentionCandidate(
+                kind = AtMentionKind.FILE,
+                insertValue = item.path,
+                title = item.path,
+            ),
+        )
+    }
+
+    fun selectAtMentionCandidate(candidate: AtMentionCandidate) {
         val snap = _state.value
         val mention = snap.activeAtMention ?: return
         val (updatedText, newCursor) = ComposerAutocompleteHelper.applyAtMentionReplacement(
             text = snap.draftText,
             mention = mention,
-            selectedPath = item.path,
+            selectedPath = candidate.insertValue,
         )
         _state.update {
             it.copy(
@@ -377,13 +550,20 @@ class SessionConsoleController(
                 draftCursorIndex = newCursor,
                 activeAtMention = null,
                 atFileCandidates = emptyList(),
+                atMentionCandidates = emptyList(),
             )
         }
         persistComposerDraftToCache()
     }
 
     fun dismissAtFileAutocomplete() {
-        _state.update { it.copy(activeAtMention = null, atFileCandidates = emptyList()) }
+        _state.update {
+            it.copy(
+                activeAtMention = null,
+                atFileCandidates = emptyList(),
+                atMentionCandidates = emptyList(),
+            )
+        }
     }
 
     fun toggleSlashCommandChips() {
@@ -403,6 +583,31 @@ class SessionConsoleController(
         }
         updateDraft(updated, updated.length)
         _state.update { it.copy(forceShowSlashChips = false) }
+    }
+
+    fun quoteTextIntoComposer(rawText: String, sourceLabel: String? = null) {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return
+        val excerpt = if (clean.length > 600) clean.take(600).trimEnd() + "…" else clean
+        val quotedLines = excerpt.lines().take(8).joinToString("\n") { "> $it" }
+        val header = if (!sourceLabel.isNullOrBlank()) "**$sourceLabel**\n" else ""
+        val block = "$header$quotedLines\n\n"
+        val current = _state.value.draftText
+        val updated = if (current.isBlank()) block else "${current.trimEnd()}\n\n$block"
+        updateDraft(updated, updated.length)
+    }
+
+    fun approveArtifact(artifactPath: String) {
+        val filename = artifactPath.substringAfterLast('/').ifBlank { artifactPath }
+        closeArtifactsSheet()
+        submitSpokenPrompt("Approved `$filename` — please proceed.")
+    }
+
+    fun commentOnArtifact(artifactPath: String, excerpt: String) {
+        closeArtifactsSheet()
+        val filename = artifactPath.substringAfterLast('/').ifBlank { artifactPath }
+        val snippet = excerpt.trim().ifBlank { "Regarding `$filename`" }
+        quoteTextIntoComposer(rawText = snippet, sourceLabel = "Feedback on $filename")
     }
 
     // ── Magic-Byte Attachments (<= 10 MiB + Magic Verification) ─────────────
@@ -561,6 +766,52 @@ class SessionConsoleController(
         if (hasUploading || snap.isSubmittingPrompt) return
         if (trimmedText.isEmpty() && readyAttachmentIds.isEmpty()) return
 
+        // Local client-accelerated slash commands (work even while a turn is streaming!)
+        if (readyAttachmentIds.isEmpty()) {
+            val lower = trimmedText.lowercase()
+            if (lower == "/btw" || lower.startsWith("/btw ")) {
+                val question = trimmedText.drop(4).trim()
+                if (question.isEmpty()) {
+                    clearDraftTextOnly()
+                    if (snap.sideQuestionHistory.isNotEmpty()) {
+                        _state.update { it.copy(showSideQuestionCard = true) }
+                    } else {
+                        _state.update { it.copy(errorBanner = "Usage: /btw <question>") }
+                    }
+                } else if (snap.isAskingSideQuestion) {
+                    _state.update {
+                        it.copy(
+                            showSideQuestionCard = true,
+                            errorBanner = "A /btw side question is already running — wait for it to finish.",
+                        )
+                    }
+                } else {
+                    clearDraftTextOnly()
+                    askSideQuestion(question)
+                }
+                return
+            }
+            if (lower == "/diff") {
+                clearDraftTextOnly()
+                openChangesSheet()
+                return
+            }
+            if (lower == "/codesearch" || lower.startsWith("/codesearch ") ||
+                lower == "/cs" || lower.startsWith("/cs ") ||
+                lower == "/search" || lower.startsWith("/search ")
+            ) {
+                val query = trimmedText.substringAfter(' ', "").trim()
+                clearDraftTextOnly()
+                openCodeSearchSheet(query)
+                return
+            }
+            if (lower == "/swarm board") {
+                clearDraftTextOnly()
+                openSwarmSheet()
+                return
+            }
+        }
+
         val promptText = trimmedText.ifEmpty { "Inspect attached file(s)." }
         _state.update { it.copy(isSubmittingPrompt = true, errorBanner = null) }
 
@@ -576,7 +827,10 @@ class SessionConsoleController(
                         cwd = snap.session.cwd.ifBlank { host.defaultCwd },
                     ),
                 )
-                cacheStore.clearComposerDraft(host.hostId, sessionId)
+                draftPersistJob?.cancel()
+                withContext(Dispatchers.IO) {
+                    cacheStore.clearComposerDraft(host.hostId, sessionId)
+                }
                 _state.update { cur ->
                     val nextQueued = if (res.status == "queued" && res.queueItem != null) {
                         (cur.session.queuedFollowups.filterNot { it.itemId == res.queueItem.itemId } + res.queueItem)
@@ -606,9 +860,15 @@ class SessionConsoleController(
         }
     }
 
-    fun submitSpokenPrompt(spokenText: String) {
+    fun submitSpokenPrompt(
+        spokenText: String,
+        onError: (String) -> Unit = {},
+    ) {
         val clean = spokenText.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) {
+            onError("Empty spoken prompt")
+            return
+        }
         val snap = _state.value
         scope.launch {
             try {
@@ -622,9 +882,11 @@ class SessionConsoleController(
                     ),
                 )
             } catch (t: Throwable) {
+                val msg = t.message ?: "Failed to send spoken prompt"
                 _state.update {
-                    it.copy(errorBanner = t.message ?: "Failed to send spoken prompt")
+                    it.copy(errorBanner = msg)
                 }
+                onError(msg)
             }
         }
     }
@@ -951,6 +1213,23 @@ class SessionConsoleController(
 
     fun setShowConfigSheet(show: Boolean) {
         _state.update { it.copy(showConfigSheet = show) }
+        if (show && _state.value.hostAvailableModels.isEmpty()) {
+            scope.launch {
+                runCatching {
+                    val res = supplementaryApi.listAvailableModels()
+                    val models = buildList {
+                        res.items.map { it.family.ifBlank { it.modelId }.trim() }
+                            .filter { it.isNotEmpty() }
+                            .forEach { add(it) }
+                        res.gatewayDefaultModel?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                        res.defaultModelId?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                    }.distinct()
+                    if (models.isNotEmpty()) {
+                        _state.update { it.copy(hostAvailableModels = models) }
+                    }
+                }
+            }
+        }
     }
 
     fun updateLiveConfig(
@@ -1066,21 +1345,487 @@ class SessionConsoleController(
         _state.update { it.copy(errorBanner = null) }
     }
 
+    private fun clearDraftTextOnly() {
+        draftPersistJob?.cancel()
+        scope.launch(Dispatchers.IO) {
+            cacheStore.clearComposerDraft(host.hostId, sessionId)
+        }
+        _state.update {
+            it.copy(
+                draftText = "",
+                draftCursorIndex = 0,
+                activeAtMention = null,
+                atFileCandidates = emptyList(),
+                atMentionCandidates = emptyList(),
+                forceShowSlashChips = false,
+            )
+        }
+    }
+
+    // ── Group 2: Git VCS Changes, Code Search, and /btw Side Questions ──────
+
+    fun openChangesSheet(scopeName: String = _state.value.changesScope) {
+        _state.update {
+            it.copy(
+                showChangesSheet = true,
+                changesScope = scopeName,
+                gitActionNotice = null,
+            )
+        }
+        refreshGitChanges(scopeName)
+    }
+
+    fun closeChangesSheet() {
+        _state.update { it.copy(showChangesSheet = false, gitActionNotice = null) }
+    }
+
+    fun dismissGitActionNotice() {
+        _state.update { it.copy(gitActionNotice = null) }
+    }
+
+    fun setChangesScope(scopeName: String) {
+        _state.update { it.copy(changesScope = scopeName, gitActionNotice = null) }
+        refreshGitChanges(scopeName)
+    }
+
+    fun refreshGitChanges(scopeName: String = _state.value.changesScope) {
+        _state.update { it.copy(isLoadingChanges = true) }
+        scope.launch {
+            try {
+                val res = supplementaryApi.getSessionChanges(sessionId = sessionId, scope = scopeName)
+                _state.update { it.copy(gitChanges = res, isLoadingChanges = false) }
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isLoadingChanges = false,
+                        gitActionNotice = t.message ?: "Failed to load git changes",
+                    )
+                }
+            }
+        }
+    }
+
+    fun stageGitFile(path: String) = runGitPathAction("stage", path) {
+        supplementaryApi.stageSessionChange(sessionId, GitPathActionRequestDto(path))
+    }
+
+    fun unstageGitFile(path: String) = runGitPathAction("unstage", path) {
+        supplementaryApi.unstageSessionChange(sessionId, GitPathActionRequestDto(path))
+    }
+
+    fun discardGitFile(path: String) = runGitPathAction("discard", path) {
+        supplementaryApi.discardSessionChange(sessionId, GitPathActionRequestDto(path))
+    }
+
+    private fun runGitPathAction(
+        label: String,
+        path: String,
+        block: suspend () -> us.snakepit.gravitywell.ui.sessions.GitActionResponseDto,
+    ) {
+        _state.update { it.copy(isRunningGitAction = true, gitActionNotice = null) }
+        scope.launch {
+            try {
+                block()
+                val res = supplementaryApi.getSessionChanges(sessionId, _state.value.changesScope)
+                _state.update {
+                    it.copy(
+                        gitChanges = res,
+                        isRunningGitAction = false,
+                        gitActionNotice = "${label.replaceFirstChar { c -> c.uppercase() }}d $path",
+                    )
+                }
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isRunningGitAction = false,
+                        gitActionNotice = t.message ?: "Git $label failed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateCommitMessage(msg: String) {
+        _state.update { it.copy(commitMessageDraft = msg) }
+    }
+
+    fun toggleCommitAmend() {
+        _state.update { it.copy(commitAmend = !it.commitAmend) }
+    }
+
+    fun commitGitChanges() {
+        val msg = _state.value.commitMessageDraft.trim()
+        val amend = _state.value.commitAmend
+        if (msg.isEmpty()) {
+            _state.update { it.copy(gitActionNotice = "Enter a commit message first.") }
+            return
+        }
+        _state.update { it.copy(isRunningGitAction = true, gitActionNotice = null) }
+        scope.launch {
+            try {
+                val committed = supplementaryApi.commitSessionChanges(
+                    sessionId = sessionId,
+                    body = GitCommitRequestDto(message = msg, amend = amend),
+                )
+                val res = supplementaryApi.getSessionChanges(sessionId, _state.value.changesScope)
+                _state.update {
+                    it.copy(
+                        gitChanges = res,
+                        commitMessageDraft = "",
+                        commitAmend = false,
+                        isRunningGitAction = false,
+                        gitActionNotice = "Committed ${committed.commitSha.ifBlank { "changes" }}",
+                    )
+                }
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isRunningGitAction = false,
+                        gitActionNotice = t.message ?: "Git commit failed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun pushGitChanges() {
+        _state.update { it.copy(isRunningGitAction = true, gitActionNotice = null) }
+        scope.launch {
+            try {
+                val pushed = supplementaryApi.pushSessionChanges(sessionId)
+                val res = supplementaryApi.getSessionChanges(sessionId, _state.value.changesScope)
+                _state.update {
+                    it.copy(
+                        gitChanges = res,
+                        isRunningGitAction = false,
+                        gitActionNotice = pushed.output.ifBlank { "Pushed successfully." },
+                    )
+                }
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isRunningGitAction = false,
+                        gitActionNotice = t.message ?: "Git push failed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun commentOnGitDiff(file: GitFileChangeDto) {
+        closeChangesSheet()
+        val diffExcerpt = file.diff.lines()
+            .filter { it.startsWith("+") || it.startsWith("-") || it.startsWith("@@") }
+            .take(10)
+            .joinToString("\n")
+            .ifBlank { file.path }
+        quoteTextIntoComposer(
+            rawText = diffExcerpt,
+            sourceLabel = "Review comment on @${file.path}",
+        )
+    }
+
+    fun openCodeSearchSheet(initialQuery: String = "") {
+        _state.update {
+            it.copy(
+                showCodeSearchSheet = true,
+                codeSearchQuery = initialQuery,
+                codeSearchResults = if (initialQuery.isBlank()) emptyList() else it.codeSearchResults,
+            )
+        }
+        if (initialQuery.isNotBlank()) {
+            runCodeSearch(initialQuery, debounceMs = 0L)
+        }
+    }
+
+    fun closeCodeSearchSheet() {
+        codeSearchJob?.cancel()
+        _state.update { it.copy(showCodeSearchSheet = false, isSearchingCode = false) }
+    }
+
+    fun updateCodeSearchQuery(query: String) {
+        _state.update { it.copy(codeSearchQuery = query) }
+        runCodeSearch(query, debounceMs = fileSearchDebounceMs)
+    }
+
+    private fun runCodeSearch(query: String, debounceMs: Long) {
+        codeSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            _state.update {
+                it.copy(
+                    codeSearchResults = emptyList(),
+                    codeSearchTruncated = false,
+                    isSearchingCode = false,
+                )
+            }
+            return
+        }
+        codeSearchJob = scope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            _state.update { it.copy(isSearchingCode = true) }
+            try {
+                val res = supplementaryApi.searchWorkspaceCode(
+                    sessionId = sessionId,
+                    query = trimmed,
+                    limit = 50,
+                )
+                _state.update { cur ->
+                    if (cur.codeSearchQuery.trim() == trimmed) {
+                        cur.copy(
+                            codeSearchResults = res.items,
+                            codeSearchTruncated = res.truncated,
+                            isSearchingCode = false,
+                        )
+                    } else {
+                        cur.copy(isSearchingCode = false)
+                    }
+                }
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isSearchingCode = false,
+                        errorBanner = t.message ?: "Code search failed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun insertCodeSearchHitIntoComposer(hit: CodeSearchHitDto) {
+        closeCodeSearchSheet()
+        quoteTextIntoComposer(
+            rawText = hit.text,
+            sourceLabel = "@${hit.path}:${hit.line}",
+        )
+    }
+
+    fun askSideQuestion(rawQuestion: String) {
+        val clean = rawQuestion.trim()
+        if (clean.isEmpty()) return
+        if (_state.value.isAskingSideQuestion) {
+            _state.update {
+                it.copy(
+                    showSideQuestionCard = true,
+                    errorBanner = "A /btw side question is already running — wait for it to finish.",
+                )
+            }
+            return
+        }
+        val recordId = "btw_${UUID.randomUUID().toString().take(8)}"
+        val pending = SideQuestionRecord(
+            id = recordId,
+            question = clean,
+            answer = "Checking workspace and conversation context...",
+            ts = nowIso(),
+            isPending = true,
+        )
+        _state.update { cur ->
+            val nextHistory = cur.sideQuestionHistory + pending
+            cur.copy(
+                sideQuestionHistory = nextHistory,
+                activeSideQuestionIndex = nextHistory.lastIndex,
+                showSideQuestionCard = true,
+                isAskingSideQuestion = true,
+            )
+        }
+        val activeModel = _state.value.session.modelId.ifBlank { null }
+        scope.launch {
+            try {
+                val res = supplementaryApi.askSideQuestion(
+                    sessionId = sessionId,
+                    body = SideQuestionRequestDto(question = clean, model = activeModel),
+                )
+                _state.update { cur ->
+                    cur.copy(
+                        isAskingSideQuestion = false,
+                        sideQuestionHistory = cur.sideQuestionHistory.map { rec ->
+                            if (rec.id == recordId) {
+                                rec.copy(
+                                    answer = res.answer,
+                                    ts = res.ts.ifBlank { nowIso() },
+                                    isPending = false,
+                                    isError = false,
+                                )
+                            } else {
+                                rec
+                            }
+                        },
+                    )
+                }
+            } catch (t: Throwable) {
+                _state.update { cur ->
+                    cur.copy(
+                        isAskingSideQuestion = false,
+                        sideQuestionHistory = cur.sideQuestionHistory.map { rec ->
+                            if (rec.id == recordId) {
+                                rec.copy(
+                                    answer = t.message ?: "Side question failed",
+                                    isPending = false,
+                                    isError = true,
+                                )
+                            } else {
+                                rec
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissSideQuestionCard() {
+        _state.update { it.copy(showSideQuestionCard = false) }
+    }
+
+    fun selectSideQuestionIndex(index: Int) {
+        _state.update { cur ->
+            if (cur.sideQuestionHistory.isEmpty()) cur
+            else cur.copy(activeSideQuestionIndex = index.coerceIn(0, cur.sideQuestionHistory.lastIndex))
+        }
+    }
+
+    fun promoteSideQuestionToComposer(record: SideQuestionRecord) {
+        _state.update { it.copy(showSideQuestionCard = false) }
+        quoteTextIntoComposer(
+            rawText = "Q: ${record.question}\nA: ${record.answer}",
+            sourceLabel = "From /btw side question",
+        )
+    }
+
+    fun runCompactNow() {
+        setShowConfigSheet(false)
+        submitSpokenPrompt("/compact")
+    }
+
+    // ── Group 3: Swarm Board & Subagent Drill-Down ──────────────────────────
+
+    fun openSwarmSheet() {
+        _state.update {
+            it.copy(
+                showSwarmSheet = true,
+                selectedSubagentTranscript = null,
+            )
+        }
+        refreshSubagents()
+    }
+
+    fun closeSwarmSheet() {
+        _state.update {
+            it.copy(
+                showSwarmSheet = false,
+                selectedSubagentTranscript = null,
+            )
+        }
+    }
+
+    fun refreshSubagents() {
+        _state.update { it.copy(isLoadingSubagents = true) }
+        scope.launch {
+            try {
+                val res = supplementaryApi.listSessionSubagents(sessionId)
+                _state.update { it.copy(subagents = res.items, isLoadingSubagents = false) }
+            } catch (_: Throwable) {
+                _state.update { it.copy(isLoadingSubagents = false) }
+            }
+        }
+    }
+
+    fun openSubagentTranscript(childId: String) {
+        _state.update { it.copy(isLoadingSubagentTranscript = true) }
+        scope.launch {
+            try {
+                val res = supplementaryApi.getSubagentTranscript(sessionId = sessionId, childId = childId)
+                _state.update {
+                    it.copy(
+                        selectedSubagentTranscript = res,
+                        isLoadingSubagentTranscript = false,
+                    )
+                }
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isLoadingSubagentTranscript = false,
+                        errorBanner = t.message ?: "Failed to load subagent transcript",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearSubagentTranscript() {
+        _state.update { it.copy(selectedSubagentTranscript = null) }
+    }
+
+    fun mentionWorkerInComposer(workerName: String) {
+        closeSwarmSheet()
+        val clean = workerName.trim().removePrefix("@")
+        if (clean.isEmpty()) return
+        val cur = _state.value.draftText
+        val prefix = "@$clean "
+        val updated = if (cur.isBlank()) prefix else "$prefix${cur.trimStart()}"
+        updateDraft(updated, updated.length)
+    }
+
     // ── Persistence Helpers ─────────────────────────────────────────────────
 
     private fun persistComposerDraftToCache() {
         val snap = _state.value
-        if (cacheStore.getHost(host.hostId) == null) return
+        val draftText = snap.draftText
         val persistedAttachments = snap.draftAttachments.filter { it.state != AttachmentUploadState.UPLOADING }
-        cacheStore.saveComposerDraft(
-            CachedComposerDraft(
+        val attachmentsJson = json.encodeToString(persistedAttachments)
+        val updatedAt = nowIso()
+        draftPersistJob?.cancel()
+        draftPersistJob = scope.launch(Dispatchers.IO) {
+            if (draftPersistDebounceMs > 0L) {
+                delay(draftPersistDebounceMs)
+            }
+            if (cacheStore.getHost(host.hostId) == null) return@launch
+            cacheStore.saveComposerDraft(
+                CachedComposerDraft(
+                    hostId = host.hostId,
+                    sessionId = sessionId,
+                    draftText = draftText,
+                    attachmentsJson = attachmentsJson,
+                    updatedAt = updatedAt,
+                ),
+            )
+        }
+    }
+
+    private fun isEpochResetWsEvent(
+        curSession: ReducedSessionState,
+        frame: WsServerFrame.Event,
+    ): Boolean {
+        if (frame.seq <= 0L || curSession.lastSeq <= 0L || frame.seq > curSession.lastSeq) {
+            return false
+        }
+        if (curSession.lastCursor > 0L && frame.cursor > curSession.lastCursor) {
+            return true
+        }
+        val cached = cacheStore.getSessionEvent(host.hostId, sessionId, frame.seq)
+        if (cached != null) {
+            val isSameCachedEvent = cached.eventType == frame.type &&
+                cached.cursor == frame.cursor &&
+                cached.ts == frame.ts
+            return !isSameCachedEvent
+        }
+        return frame.type == "session_started"
+    }
+
+    private fun replaceHttpEvents(events: List<us.snakepit.gravitywell.net.SessionEventDto>) {
+        val rows = events.filter { it.seq > 0L }.map { ev ->
+            CachedSessionEvent(
                 hostId = host.hostId,
                 sessionId = sessionId,
-                draftText = snap.draftText,
-                attachmentsJson = json.encodeToString(persistedAttachments),
-                updatedAt = nowIso(),
-            ),
-        )
+                seq = ev.seq,
+                cursor = ev.cursor,
+                eventType = ev.type,
+                payloadJson = ev.payload.toString(),
+                ts = ev.ts,
+            )
+        }
+        cacheStore.replaceSessionEvents(host.hostId, sessionId, rows)
     }
 
     private fun persistHttpEvents(events: List<us.snakepit.gravitywell.net.SessionEventDto>) {

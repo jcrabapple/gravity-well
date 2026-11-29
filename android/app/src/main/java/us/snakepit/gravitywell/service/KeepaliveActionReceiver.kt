@@ -34,6 +34,7 @@ class KeepaliveActionReceiver : BroadcastReceiver() {
             val prefs = KeepalivePreferences.get(appCtx)
             prefs.setKeepaliveEnabled(false)
             GravityWellKeepaliveService.stop(appCtx)
+            ActionsSyncJobService.cancelPeriodicSync(appCtx)
             GravityWellNotifications.cancelAll(appCtx)
             return
         }

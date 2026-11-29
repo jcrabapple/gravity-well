@@ -31,6 +31,9 @@ import us.snakepit.gravitywell.R
 object GravityWellNotifications {
     const val CHANNEL_KEEPALIVE = "gw_keepalive_status"
     const val CHANNEL_APPROVALS = "gw_approval_gates"
+    const val CHANNEL_ACTIONS_REPORTS = "gw_actions_reports"
+    const val CHANNEL_ACTIONS_ERRORS = "gw_actions_errors"
+    const val CHANNEL_QUICK_NOTES = "gw_quick_notes"
     const val NOTIFICATION_ID_KEEPALIVE = 9340
 
     private const val MAX_SUMMARY_CHARS = 120
@@ -59,8 +62,35 @@ object GravityWellNotifications {
             description = "Background alerts when a session awaits tool approval or answer"
             setShowBadge(true)
         }
+        val actionReportsChannel = NotificationChannel(
+            CHANNEL_ACTIONS_REPORTS,
+            "Action Reports",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Proactive assistant reports and digests"
+            setShowBadge(true)
+        }
+        val actionErrorsChannel = NotificationChannel(
+            CHANNEL_ACTIONS_ERRORS,
+            "Action Alerts & Errors",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Failed proactive actions and high-attention alerts"
+            setShowBadge(true)
+        }
+        val quickNotesChannel = NotificationChannel(
+            CHANNEL_QUICK_NOTES,
+            "Quick Note Reminders",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Scheduled reminders for your Gravity Well quick notes"
+            setShowBadge(true)
+        }
         manager.createNotificationChannel(keepaliveChannel)
         manager.createNotificationChannel(approvalsChannel)
+        manager.createNotificationChannel(actionReportsChannel)
+        manager.createNotificationChannel(actionErrorsChannel)
+        manager.createNotificationChannel(quickNotesChannel)
     }
 
     fun sanitizeSummaryText(raw: String): String {
@@ -304,6 +334,179 @@ object GravityWellNotifications {
             }
         }
         return false
+    }
+
+    fun postActionNotification(
+        context: Context,
+        runId: String,
+        title: String,
+        body: String,
+        isErrorOrAttention: Boolean,
+    ): Boolean {
+        ensureChannels(context)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        val safeTitle = sanitizeSummaryText(title).ifBlank { "Gravity Well Action" }
+        val safeBody = sanitizeSummaryText(body).ifBlank { "Action update available" }
+        val channelId = if (isErrorOrAttention) CHANNEL_ACTIONS_ERRORS else CHANNEL_ACTIONS_REPORTS
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_DESTINATION, MainActivity.DESTINATION_ACTIONS)
+            putExtra(MainActivity.EXTRA_ACTION_RUN_ID, runId)
+        }
+        val notifId = 30_000 + ((runId.hashCode() and 0x7fffffff) % 1_000_000)
+        val pi = PendingIntent.getActivity(
+            context,
+            notifId,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(safeTitle)
+            .setContentText(safeBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setPriority(if (isErrorOrAttention) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        if (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return try {
+                manager.notify(notifId, notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+        return false
+    }
+
+    fun notificationIdForQuickNote(noteId: String): Int {
+        val rawHash = "quick_note|$noteId".hashCode()
+        val positive = (rawHash and 0x7fffffff)
+        return 40_000 + (positive % 1_000_000)
+    }
+
+    fun sanitizeNoteBody(raw: String, maxChars: Int = 500): String {
+        val cleaned = raw
+            .replace('\r', ' ')
+            .replace('\u0000', ' ')
+            .trim()
+        val scrubbed = cleaned
+            .replace(BEARER_PATTERN, "Bearer [REDACTED]")
+            .replace(KNOWN_PREFIX_PATTERN, "[REDACTED]")
+            .replace(ENV_ASSIGN_PATTERN, "[REDACTED]")
+        return if (scrubbed.length <= maxChars) {
+            scrubbed
+        } else {
+            scrubbed.take(maxChars - 1).trimEnd() + "…"
+        }
+    }
+
+    fun buildQuickNoteNotification(
+        context: Context,
+        noteId: String,
+        content: String,
+        delayHours: Int,
+    ): Notification {
+        ensureChannels(context)
+        val safePreview = sanitizeSummaryText(content).ifBlank { "Saved quick note reminder" }
+        val safeExpanded = sanitizeNoteBody(content).ifBlank { safePreview }
+        val header = if (delayHours > 0) {
+            "Quick Note · ${delayHours}h reminder"
+        } else {
+            "Quick Note Reminder"
+        }
+
+        val notifId = notificationIdForQuickNote(noteId)
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_QUICK_NOTE_ID, noteId)
+        }
+        val contentPi = PendingIntent.getActivity(
+            context,
+            notifId,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val snoozeIntent = Intent(context, QuickNoteReminderReceiver::class.java).apply {
+            action = QuickNoteReminderReceiver.ACTION_SNOOZE_1H
+            putExtra(QuickNoteReminderReceiver.EXTRA_NOTE_ID, noteId)
+        }
+        val snoozePi = PendingIntent.getBroadcast(
+            context,
+            notifId + 1,
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val doneIntent = Intent(context, QuickNoteReminderReceiver::class.java).apply {
+            action = QuickNoteReminderReceiver.ACTION_DISMISS_NOTE
+            putExtra(QuickNoteReminderReceiver.EXTRA_NOTE_ID, noteId)
+        }
+        val donePi = PendingIntent.getBroadcast(
+            context,
+            notifId + 2,
+            doneIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        return NotificationCompat.Builder(context, CHANNEL_QUICK_NOTES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(header)
+            .setContentText(safePreview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(safeExpanded))
+            .setContentIntent(contentPi)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(0, "Snooze 1h", snoozePi)
+            .addAction(0, "Done", donePi)
+            .build()
+    }
+
+    fun postQuickNoteNotification(
+        context: Context,
+        noteId: String,
+        content: String,
+        delayHours: Int,
+    ): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        val notifId = notificationIdForQuickNote(noteId)
+        val notification = buildQuickNoteNotification(
+            context = context,
+            noteId = noteId,
+            content = content,
+            delayHours = delayHours,
+        )
+        if (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return try {
+                manager.notify(notifId, notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+        return false
+    }
+
+    fun cancelQuickNoteNotification(context: Context, noteId: String) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(notificationIdForQuickNote(noteId))
     }
 
     fun cancelGateNotification(

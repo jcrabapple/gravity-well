@@ -106,6 +106,14 @@ class OfflineCacheStore(
         )
     }
 
+    fun setHostLastCursor(hostId: String, lastCursor: Long) {
+        val db = dbHelper.writableDatabase
+        db.execSQL(
+            "UPDATE hosts SET last_cursor = ? WHERE host_id = ?",
+            arrayOf<Any>(lastCursor.coerceAtLeast(0L), hostId),
+        )
+    }
+
     fun deleteHost(hostId: String): Int {
         val db = dbHelper.writableDatabase
         return db.delete("hosts", "host_id = ?", arrayOf(hostId))
@@ -173,7 +181,7 @@ class OfflineCacheStore(
                 arrayOf(hostId)
             true -> "SELECT * FROM sessions WHERE host_id = ? AND is_live = 1 AND is_archived = 0 ORDER BY is_pinned DESC, COALESCE(pinned_at, '') DESC, updated_at DESC" to
                 arrayOf(hostId)
-            false -> "SELECT * FROM sessions WHERE host_id = ? AND (is_live = 0 OR is_archived = 1) ORDER BY is_pinned DESC, COALESCE(pinned_at, '') DESC, updated_at DESC" to
+            false -> "SELECT * FROM sessions WHERE host_id = ? AND is_archived = 1 ORDER BY is_pinned DESC, COALESCE(pinned_at, '') DESC, updated_at DESC" to
                 arrayOf(hostId)
         }
         val out = mutableListOf<CachedSession>()
@@ -254,6 +262,63 @@ class OfflineCacheStore(
             while (c.moveToNext()) out += c.toCachedSessionEvent()
         }
         return out
+    }
+
+    fun getSessionEvent(
+        hostId: String,
+        sessionId: String,
+        seq: Long,
+    ): CachedSessionEvent? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT * FROM session_events
+            WHERE host_id = ? AND session_id = ? AND seq = ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(hostId, sessionId, seq.toString()),
+        ).use { c ->
+            return if (c.moveToFirst()) c.toCachedSessionEvent() else null
+        }
+    }
+
+    fun clearSessionEvents(hostId: String, sessionId: String): Int {
+        val db = dbHelper.writableDatabase
+        return db.delete(
+            "session_events",
+            "host_id = ? AND session_id = ?",
+            arrayOf(hostId, sessionId),
+        )
+    }
+
+    fun replaceSessionEvents(
+        hostId: String,
+        sessionId: String,
+        events: List<CachedSessionEvent>,
+    ) {
+        val db = dbHelper.writableDatabase
+        inTransaction(db) {
+            db.delete(
+                "session_events",
+                "host_id = ? AND session_id = ?",
+                arrayOf(hostId, sessionId),
+            )
+            for (ev in events) {
+                val values = ContentValues().apply {
+                    put("host_id", ev.hostId)
+                    put("session_id", ev.sessionId)
+                    put("seq", ev.seq)
+                    put("cursor", ev.cursor)
+                    put("event_type", ev.eventType)
+                    put("payload_json", ev.payloadJson)
+                    put("ts", ev.ts)
+                }
+                db.insertWithOnConflict("session_events", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            if (events.isNotEmpty()) {
+                pruneSessionEventsLocked(db, hostId, sessionId)
+            }
+        }
     }
 
     fun countSessionEvents(hostId: String, sessionId: String): Long {
@@ -428,6 +493,147 @@ class OfflineCacheStore(
         }
     }
 
+    // ── Proactive Actions Cache (v3) ────────────────────────────────────────
+
+    fun replaceActionJobs(hostId: String, jobs: List<CachedActionJob>) {
+        val db = dbHelper.writableDatabase
+        inTransaction(db) {
+            db.delete("action_jobs", "host_id = ?", arrayOf(hostId))
+            for (job in jobs) {
+                val values = ContentValues().apply {
+                    put("host_id", job.hostId)
+                    put("job_id", job.jobId)
+                    put("name", job.name)
+                    put("enabled", if (job.enabled) 1 else 0)
+                    put("trigger_type", job.triggerType)
+                    put("payload_json", job.payloadJson)
+                    put("updated_at", job.updatedAt)
+                }
+                db.insertWithOnConflict("action_jobs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+        }
+    }
+
+    fun listActionJobs(hostId: String): List<CachedActionJob> {
+        val db = dbHelper.readableDatabase
+        val out = mutableListOf<CachedActionJob>()
+        db.rawQuery(
+            "SELECT * FROM action_jobs WHERE host_id = ? ORDER BY enabled DESC, name COLLATE NOCASE ASC",
+            arrayOf(hostId),
+        ).use { c ->
+            while (c.moveToNext()) out += c.toCachedActionJob()
+        }
+        return out
+    }
+
+    fun upsertActionRuns(hostId: String, runs: List<CachedActionRun>) {
+        if (runs.isEmpty()) return
+        val db = dbHelper.writableDatabase
+        inTransaction(db) {
+            for (run in runs) {
+                val values = ContentValues().apply {
+                    put("host_id", run.hostId)
+                    put("run_id", run.runId)
+                    put("job_id", run.jobId)
+                    put("job_name", run.jobName)
+                    put("status", run.status)
+                    put("attention_level", run.attentionLevel)
+                    put("is_read", if (run.isRead) 1 else 0)
+                    put("is_starred", if (run.isStarred) 1 else 0)
+                    put("is_archived", if (run.isArchived) 1 else 0)
+                    put("payload_json", run.payloadJson)
+                    put("started_at", run.startedAt)
+                }
+                db.insertWithOnConflict("action_runs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.execSQL(
+                """
+                DELETE FROM action_runs
+                WHERE host_id = ?
+                  AND run_id NOT IN (
+                      SELECT run_id FROM action_runs
+                      WHERE host_id = ?
+                      ORDER BY started_at DESC
+                      LIMIT ?
+                  )
+                """.trimIndent(),
+                arrayOf<Any>(hostId, hostId, GravityWellDbHelper.MAX_CACHED_ACTION_RUNS),
+            )
+        }
+    }
+
+    fun listActionRuns(hostId: String, limit: Int = 100): List<CachedActionRun> {
+        val db = dbHelper.readableDatabase
+        val out = mutableListOf<CachedActionRun>()
+        db.rawQuery(
+            "SELECT * FROM action_runs WHERE host_id = ? ORDER BY started_at DESC LIMIT ?",
+            arrayOf(hostId, limit.toString()),
+        ).use { c ->
+            while (c.moveToNext()) out += c.toCachedActionRun()
+        }
+        return out
+    }
+
+    fun getActionRun(hostId: String, runId: String): CachedActionRun? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT * FROM action_runs WHERE host_id = ? AND run_id = ? LIMIT 1",
+            arrayOf(hostId, runId),
+        ).use { c ->
+            return if (c.moveToFirst()) c.toCachedActionRun() else null
+        }
+    }
+
+    // ── Quick Notes & Scheduled Reminders (v4) ──────────────────────────────
+
+    fun upsertQuickNote(note: CachedQuickNote) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("note_id", note.noteId)
+            put("content", note.content)
+            put("delay_hours", note.delayHours)
+            put("created_at", note.createdAtMs)
+            put("remind_at", note.remindAtMs)
+            put("fired", if (note.fired) 1 else 0)
+        }
+        db.insertWithOnConflict("quick_notes", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getQuickNote(noteId: String): CachedQuickNote? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT * FROM quick_notes WHERE note_id = ? LIMIT 1",
+            arrayOf(noteId),
+        ).use { c ->
+            return if (c.moveToFirst()) c.toCachedQuickNote() else null
+        }
+    }
+
+    fun listQuickNotes(includeFired: Boolean = true): List<CachedQuickNote> {
+        val db = dbHelper.readableDatabase
+        val out = mutableListOf<CachedQuickNote>()
+        val sql = if (includeFired) {
+            "SELECT * FROM quick_notes ORDER BY fired ASC, remind_at ASC, created_at DESC LIMIT 50"
+        } else {
+            "SELECT * FROM quick_notes WHERE fired = 0 ORDER BY remind_at ASC, created_at DESC LIMIT 50"
+        }
+        db.rawQuery(sql, null).use { c ->
+            while (c.moveToNext()) out += c.toCachedQuickNote()
+        }
+        return out
+    }
+
+    fun markQuickNoteFired(noteId: String): Int {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply { put("fired", 1) }
+        return db.update("quick_notes", values, "note_id = ?", arrayOf(noteId))
+    }
+
+    fun deleteQuickNote(noteId: String): Int {
+        val db = dbHelper.writableDatabase
+        return db.delete("quick_notes", "note_id = ?", arrayOf(noteId))
+    }
+
     private inline fun inTransaction(db: SQLiteDatabase, block: () -> Unit) {
         db.beginTransactionNonExclusive()
         try {
@@ -533,4 +739,37 @@ private fun Cursor.toCachedObservatorySnapshot(): CachedObservatorySnapshot = Ca
     usageJson = str("usage_json"),
     statusJson = str("status_json"),
     fetchedAt = str("fetched_at"),
+)
+
+private fun Cursor.toCachedActionJob(): CachedActionJob = CachedActionJob(
+    hostId = str("host_id"),
+    jobId = str("job_id"),
+    name = str("name"),
+    enabled = integer("enabled") != 0,
+    triggerType = str("trigger_type"),
+    payloadJson = str("payload_json"),
+    updatedAt = str("updated_at"),
+)
+
+private fun Cursor.toCachedActionRun(): CachedActionRun = CachedActionRun(
+    hostId = str("host_id"),
+    runId = str("run_id"),
+    jobId = str("job_id"),
+    jobName = str("job_name"),
+    status = str("status"),
+    attentionLevel = str("attention_level"),
+    isRead = integer("is_read") != 0,
+    isStarred = integer("is_starred") != 0,
+    isArchived = integer("is_archived") != 0,
+    payloadJson = str("payload_json"),
+    startedAt = str("started_at"),
+)
+
+private fun Cursor.toCachedQuickNote(): CachedQuickNote = CachedQuickNote(
+    noteId = str("note_id"),
+    content = str("content"),
+    delayHours = integer("delay_hours"),
+    createdAtMs = lng("created_at"),
+    remindAtMs = lng("remind_at"),
+    fired = integer("fired") != 0,
 )

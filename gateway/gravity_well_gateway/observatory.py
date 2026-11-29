@@ -17,11 +17,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from .auth import require_auth
+from .cli_runner import run_agy_cli
 from .config import (
     SESSION_ID_RE,
     GatewayConfig,
     GatewayError,
-    build_child_env,
     is_subpath,
     read_json_file,
     utc_now_iso,
@@ -207,6 +207,9 @@ class ObservatoryManager:
         self._usage_lock = asyncio.Lock()
         self._usage_cache: dict[str, Any] | None = None
         self._usage_cached_mono: float | None = None
+        self._credits_lock = asyncio.Lock()
+        self._credits_cache: dict[str, Any] | None = None
+        self._credits_cached_mono: float | None = None
         self._prev_cpu_sample: tuple[int, int] | None = None
 
     async def _run_agy(
@@ -214,48 +217,13 @@ class ObservatoryManager:
         args: list[str],
         *,
         timeout: float = 15.0,
+        cleanup_process_group: bool = True,
     ) -> tuple[int, str, str]:
-        cwd = str(self._config.default_cwd if self._config.default_cwd.is_dir() else self._config.home_dir)
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                self._config.agy_bin,
-                *args,
-                cwd=cwd,
-                env=build_child_env(home_override=self._config.home_dir),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        except FileNotFoundError as exc:
-            raise GatewayError(
-                503,
-                "service_unavailable",
-                f"Antigravity CLI binary not found: {self._config.agy_bin}",
-            ) from exc
-        except OSError as exc:
-            raise GatewayError(
-                502,
-                "acp_upstream_error",
-                f"Failed to launch agy CLI: {exc}",
-            ) from exc
-
-        try:
-            out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError as exc:
-            try:
-                proc.kill()
-                await proc.wait()
-            except ProcessLookupError:
-                pass
-            raise GatewayError(
-                502,
-                "acp_upstream_error",
-                f"agy {' '.join(args[:2])} timed out after {timeout:.0f}s.",
-            ) from exc
-
-        return (
-            int(proc.returncode or 0),
-            out_b.decode("utf-8", errors="replace"),
-            err_b.decode("utf-8", errors="replace"),
+        return await run_agy_cli(
+            self._config,
+            args,
+            timeout=timeout,
+            cleanup_process_group=cleanup_process_group,
         )
 
     async def get_usage(self, *, refresh: bool = False) -> dict[str, Any]:
@@ -301,6 +269,61 @@ class ObservatoryManager:
             except GatewayError:
                 if not refresh and self._usage_cache is not None:
                     return dict(self._usage_cache, stale=True)
+                raise
+
+    async def get_credits(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Execute `agy -p /credits --output-format json` with 60s TTL cache."""
+        async with self._credits_lock:
+            now_mono = time.monotonic()
+            if (
+                not refresh
+                and self._credits_cache is not None
+                and self._credits_cached_mono is not None
+                and (now_mono - self._credits_cached_mono) < self._usage_ttl
+            ):
+                return dict(self._credits_cache, stale=False)
+
+            try:
+                rc, stdout, stderr = await self._run_agy(["-p", "/credits", "--output-format", "json"])
+                if rc != 0:
+                    raise GatewayError(
+                        502,
+                        "acp_upstream_error",
+                        redact_text((stderr or stdout or "agy /credits failed").strip()),
+                    )
+                try:
+                    raw_payload = json.loads(stdout)
+                except json.JSONDecodeError as exc:
+                    raise GatewayError(
+                        502,
+                        "acp_upstream_error",
+                        "Invalid JSON from `agy -p /credits --output-format json`.",
+                    ) from exc
+
+                cmd = raw_payload.get("command") if isinstance(raw_payload, dict) else None
+                cmd_data = cmd.get("data") if isinstance(cmd, dict) else None
+                remaining = 0
+                upgrade_uri = ""
+                if isinstance(cmd_data, dict):
+                    raw_rem = cmd_data.get("remaining_credits")
+                    try:
+                        remaining = int(raw_rem) if raw_rem is not None else 0
+                    except (TypeError, ValueError):
+                        remaining = 0
+                    upgrade_uri = str(cmd_data.get("upgrade_uri") or "")
+                result = {
+                    "status": str(raw_payload.get("status") or "SUCCESS") if isinstance(raw_payload, dict) else "SUCCESS",
+                    "remaining_credits": max(0, remaining),
+                    "upgrade_uri": upgrade_uri,
+                    "cached_at": utc_now_iso(),
+                    "stale": False,
+                }
+                self._credits_cache = result
+                self._credits_cached_mono = time.monotonic()
+                return dict(result)
+            except GatewayError:
+                if not refresh and self._credits_cache is not None:
+                    return dict(self._credits_cache, stale=True)
                 raise
 
     async def _sample_cpu_percent(self) -> float:
@@ -457,7 +480,7 @@ class ObservatoryManager:
         if session_scoped:
             args.append("--session")
 
-        rc, stdout, stderr = await self._run_agy(args)
+        rc, stdout, stderr = await self._run_agy(args, cleanup_process_group=False)
         if rc != 0:
             raise GatewayError(
                 502,
@@ -665,6 +688,14 @@ def create_observatory_router() -> APIRouter:
     ) -> dict[str, Any]:
         obs: ObservatoryManager = request.app.state.observatory
         return await obs.get_usage(refresh=refresh)
+
+    @router.get("/credits")
+    async def get_credits(
+        request: Request,
+        refresh: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        obs: ObservatoryManager = request.app.state.observatory
+        return await obs.get_credits(refresh=refresh)
 
     @router.get("/status")
     async def get_status(request: Request) -> dict[str, Any]:

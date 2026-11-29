@@ -24,18 +24,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +72,7 @@ import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.PermissionRuleDto
 import us.snakepit.gravitywell.ui.shell.AdaptiveShellBreakpoints
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ControlDeckScreen(
     state: ControlDeckUiState,
@@ -80,14 +85,6 @@ fun ControlDeckScreen(
     onDismissAddMcpSheet: () -> Unit,
     onUpdateAddMcpForm: ((AddMcpFormState) -> AddMcpFormState) -> Unit,
     onSubmitAddMcp: () -> Unit,
-    onSubmitAddMcpAndAuth: () -> Unit = {},
-    onStartMcpOAuth: (String) -> Unit = {},
-    onUpdateMcpOAuthFlow: ((McpOAuthFlowUiState) -> McpOAuthFlowUiState) -> Unit = {},
-    onRetryMcpOAuthDiscovery: () -> Unit = {},
-    onSubmitMcpOAuthCode: () -> Unit = {},
-    onDismissMcpOAuthSheet: () -> Unit = {},
-    onRefreshMcpOAuth: (String) -> Unit = {},
-    onSignOutMcpOAuth: (String) -> Unit = {},
     onToggleMcpEnabled: (name: String, enabled: Boolean) -> Unit,
     onRequestRemoveMcp: (String) -> Unit,
     onCancelRemoveMcp: () -> Unit,
@@ -122,6 +119,35 @@ fun ControlDeckScreen(
     onConfirmDeleteHost: () -> Unit,
     onDismissBanners: () -> Unit,
     modifier: Modifier = Modifier,
+    onSubmitAddMcpAndAuth: () -> Unit = {},
+    onStartMcpOAuth: (String) -> Unit = {},
+    onUpdateMcpOAuthFlow: ((McpOAuthFlowUiState) -> McpOAuthFlowUiState) -> Unit = {},
+    onRetryMcpOAuthDiscovery: () -> Unit = {},
+    onSubmitMcpOAuthCode: () -> Unit = {},
+    onDismissMcpOAuthSheet: () -> Unit = {},
+    onRefreshMcpOAuth: (String) -> Unit = {},
+    onSignOutMcpOAuth: (String) -> Unit = {},
+    onInstallDiscoveredPlugin: (String) -> Unit = {},
+    onOpenNewSkillSheet: () -> Unit = {},
+    onOpenEditSkillSheet: (SkillItemDto) -> Unit = {},
+    onDismissSkillEditor: () -> Unit = {},
+    onUpdateSkillForm: ((SkillEditorFormState) -> SkillEditorFormState) -> Unit = {},
+    onSubmitSkillForm: () -> Unit = {},
+    onDeleteSkill: (String) -> Unit = {},
+    onCancelDeleteSkill: () -> Unit = {},
+    onConfirmDeleteSkill: () -> Unit = {},
+    onOpenNewRuleSheet: () -> Unit = {},
+    onOpenEditRuleSheet: (RuleItemDto) -> Unit = {},
+    onDismissRuleEditor: () -> Unit = {},
+    onUpdateRuleForm: ((RuleEditorFormState) -> RuleEditorFormState) -> Unit = {},
+    onSubmitRuleForm: () -> Unit = {},
+    onDeleteRule: (String) -> Unit = {},
+    onCancelDeleteRule: () -> Unit = {},
+    onConfirmDeleteRule: () -> Unit = {},
+    onToggleCliBoolSetting: (key: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onSelectCliEnumSetting: (key: String, value: String) -> Unit = { _, _ -> },
+    onCancelRiskyCliSetting: () -> Unit = {},
+    onConfirmRiskyCliSetting: () -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -158,18 +184,17 @@ fun ControlDeckScreen(
         val isExpanded = maxWidth.value.toInt() >= AdaptiveShellBreakpoints.EXPANDED_WIDTH_DP
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // ── Clean Pill Sub-Tabs + Refresh ────────────────────────────────
+            // ── Full-Width 4-Tab Pill Strip (pull-to-refresh replaces stray refresh button) ──
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.chassisVoid)
                     .padding(horizontal = spacing.lg, vertical = spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 Row(
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .clip(shapes.pill)
                         .background(colors.stratumBase)
                         .padding(3.dp),
@@ -180,7 +205,7 @@ fun ControlDeckScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 40.dp)
+                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                 .clip(shapes.pill)
                                 .background(if (selected) colors.signalCyanDim else colors.stratumBase)
                                 .clickable(role = Role.Tab) { onSelectTab(tab) }
@@ -197,124 +222,485 @@ fun ControlDeckScreen(
                         }
                     }
                 }
-
-                IconButton(
-                    onClick = onRefreshAll,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    if (state.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.signalCyan,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh settings",
-                            tint = colors.inkSecondary,
-                        )
-                    }
-                }
             }
 
-            Column(
+            PullToRefreshBox(
+                isRefreshing = state.isLoading,
+                onRefresh = onRefreshAll,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.lg, vertical = spacing.md),
-                verticalArrangement = Arrangement.spacedBy(spacing.lg),
+                    .fillMaxWidth(),
             ) {
-                if (!state.errorBanner.isNullOrBlank()) {
-                    BannerStrip(
-                        message = state.errorBanner,
-                        isError = true,
-                        onDismiss = onDismissBanners,
-                    )
-                } else if (!state.infoBanner.isNullOrBlank()) {
-                    BannerStrip(
-                        message = state.infoBanner,
-                        isError = false,
-                        onDismiss = onDismissBanners,
-                    )
-                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = spacing.lg,
+                        end = spacing.lg,
+                        top = spacing.sm,
+                        bottom = spacing.xxl,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    if (!state.errorBanner.isNullOrBlank()) {
+                        item(key = "__error_banner__") {
+                            BannerStrip(
+                                message = state.errorBanner,
+                                isError = true,
+                                onDismiss = onDismissBanners,
+                            )
+                        }
+                    } else if (!state.infoBanner.isNullOrBlank()) {
+                        item(key = "__info_banner__") {
+                            BannerStrip(
+                                message = state.infoBanner,
+                                isError = false,
+                                onDismiss = onDismissBanners,
+                            )
+                        }
+                    }
 
-                when (state.activeTab) {
-                    ControlDeckTab.MCP -> McpServersTabContent(
-                        servers = state.mcpServers,
-                        isExpanded = isExpanded,
-                        isMutating = state.isMutating,
-                        onOpenAdd = onOpenAddMcpSheet,
-                        onToggleEnabled = onToggleMcpEnabled,
-                        onAuthenticate = onStartMcpOAuth,
-                        onRefreshOAuth = onRefreshMcpOAuth,
-                        onSignOutOAuth = onSignOutMcpOAuth,
-                        onRequestRemove = onRequestRemoveMcp,
-                    )
-
-                    ControlDeckTab.PLUGINS -> PluginsTabContent(
-                        plugins = state.plugins,
-                        targetDraft = state.pluginTargetDraft,
-                        validateStrict = state.pluginValidateStrict,
-                        validationResult = state.lastPluginValidation,
-                        installMessage = state.lastPluginInstallMessage,
-                        isExpanded = isExpanded,
-                        isMutating = state.isMutating,
-                        onTargetChange = onUpdatePluginTarget,
-                        onStrictChange = onSetPluginStrict,
-                        onValidate = onValidatePlugin,
-                        onInstall = onInstallPlugin,
-                        onToggleEnabled = onTogglePluginEnabled,
-                        onRequestUninstall = onRequestUninstallPlugin,
-                    )
-
-                    ControlDeckTab.AGENTS_AND_RULES -> AgentsAndRulesTabContent(
-                        agents = state.agents,
-                        rules = state.permissionRules,
-                        isExpanded = isExpanded,
-                        isMutating = state.isMutating,
-                        onNewAgent = onOpenNewAgentSheet,
-                        onEditAgent = onOpenEditAgentSheet,
-                        onDeleteAgent = onRequestDeleteAgent,
-                        onRefreshRules = onRefreshRules,
-                        onRevokeRule = onRevokeRule,
-                    )
-
-                    ControlDeckTab.SYSTEM -> SystemSettingsTabContent(
-                        previewFeaturesEnabled = state.previewFeaturesEnabled,
-                        promptCompletionEnabled = state.promptCompletionEnabled,
-                        keepaliveEnabled = keepaliveEnabled,
-                        notificationPermissionGranted = notifPermissionGranted,
-                        availableModels = state.availableModels,
-                        defaultModelId = state.defaultModelId,
-                        gatewayDefaultModel = state.gatewayDefaultModel,
-                        gatewayDefaultThoughtLevel = state.gatewayDefaultThoughtLevel,
-                        hosts = hosts,
-                        activeHost = activeHost,
-                        isExpanded = isExpanded,
-                        isMutating = state.isMutating,
-                        onToggleSetting = onToggleAllowlistedSetting,
-                        onSetKeepalive = { enabled ->
-                            onSetKeepaliveEnabled(enabled)
-                            if (
-                                enabled &&
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                !GravityWellNotifications.hasPostNotificationsPermission(context)
-                            ) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    when (state.activeTab) {
+                        ControlDeckTab.MCP -> {
+                            item(key = "__mcp_header__") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "MCP servers (${state.mcpServers.size})",
+                                        style = type.titleBar,
+                                        color = colors.inkPrimary,
+                                    )
+                                    OutlinedButton(
+                                        onClick = onOpenAddMcpSheet,
+                                        shape = shapes.pill,
+                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = colors.signalCyanDim,
+                                            contentColor = colors.signalCyan,
+                                        ),
+                                        modifier = Modifier.defaultMinSize(
+                                            minWidth = spacing.touchFloor,
+                                            minHeight = spacing.touchFloor,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(spacing.xs))
+                                        Text("Add server", style = type.labelUi)
+                                    }
+                                }
                             }
-                        },
-                        onOpenNotificationSettings = onOpenSystemNotificationSettings,
-                        onSetDefaultModel = onSetDefaultModel,
-                        onSelectHost = onSelectHost,
-                        onReverifyHost = onReverifyHost,
-                        onAddNewHost = onAddNewHost,
-                        onRequestDeleteHost = onRequestDeleteHost,
-                    )
-                }
+                            if (state.mcpServers.isEmpty()) {
+                                item(key = "__mcp_empty__") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(shapes.md)
+                                            .background(colors.stratumBase)
+                                            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+                                            .padding(spacing.lg),
+                                    ) {
+                                        Text(
+                                            text = "No MCP servers configured on this host.",
+                                            style = type.bodyCompact,
+                                            color = colors.inkSecondary,
+                                        )
+                                    }
+                                }
+                            } else if (isExpanded && state.mcpServers.size > 1) {
+                                items(
+                                    items = state.mcpServers.chunked(2),
+                                    key = { pair -> "mcp_row_${pair.first().name}" },
+                                ) { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        McpServerCard(
+                                            server = pair[0],
+                                            isMutating = state.isMutating,
+                                            onToggleEnabled = onToggleMcpEnabled,
+                                            onAuthenticate = onStartMcpOAuth,
+                                            onRefreshOAuth = onRefreshMcpOAuth,
+                                            onSignOutOAuth = onSignOutMcpOAuth,
+                                            onRequestRemove = onRequestRemoveMcp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (pair.size > 1) {
+                                            McpServerCard(
+                                                server = pair[1],
+                                                isMutating = state.isMutating,
+                                                onToggleEnabled = onToggleMcpEnabled,
+                                                onAuthenticate = onStartMcpOAuth,
+                                                onRefreshOAuth = onRefreshMcpOAuth,
+                                                onSignOutOAuth = onSignOutMcpOAuth,
+                                                onRequestRemove = onRequestRemoveMcp,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(state.mcpServers, key = { "mcp_${it.name}" }) { srv ->
+                                    McpServerCard(
+                                        server = srv,
+                                        isMutating = state.isMutating,
+                                        onToggleEnabled = onToggleMcpEnabled,
+                                        onAuthenticate = onStartMcpOAuth,
+                                        onRefreshOAuth = onRefreshMcpOAuth,
+                                        onSignOutOAuth = onSignOutMcpOAuth,
+                                        onRequestRemove = onRequestRemoveMcp,
+                                    )
+                                }
+                            }
+                        }
 
-                Spacer(modifier = Modifier.height(spacing.md))
+                        ControlDeckTab.PLUGINS -> {
+                            item(key = "__plugin_install_card__") {
+                                PluginInstallValidateCard(
+                                    targetDraft = state.pluginTargetDraft,
+                                    validateStrict = state.pluginValidateStrict,
+                                    validationResult = state.lastPluginValidation,
+                                    installMessage = state.lastPluginInstallMessage,
+                                    isMutating = state.isMutating,
+                                    onTargetChange = onUpdatePluginTarget,
+                                    onStrictChange = onSetPluginStrict,
+                                    onValidate = onValidatePlugin,
+                                    onInstall = onInstallPlugin,
+                                )
+                            }
+                            item(key = "__plugins_header__") {
+                                Text(
+                                    text = "Installed plugins (${state.plugins.size})",
+                                    style = type.titleBar,
+                                    color = colors.inkPrimary,
+                                )
+                            }
+                            if (state.plugins.isEmpty()) {
+                                item(key = "__plugins_empty__") {
+                                    Text(
+                                        text = "No plugins installed on this host.",
+                                        style = type.bodyCompact,
+                                        color = colors.inkSecondary,
+                                    )
+                                }
+                            } else if (isExpanded && state.plugins.size > 1) {
+                                items(
+                                    items = state.plugins.chunked(2),
+                                    key = { pair -> "plugin_row_${pair.first().name}" },
+                                ) { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        PluginCard(
+                                            plugin = pair[0],
+                                            isMutating = state.isMutating,
+                                            onToggleEnabled = onTogglePluginEnabled,
+                                            onRequestUninstall = onRequestUninstallPlugin,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (pair.size > 1) {
+                                            PluginCard(
+                                                plugin = pair[1],
+                                                isMutating = state.isMutating,
+                                                onToggleEnabled = onTogglePluginEnabled,
+                                                onRequestUninstall = onRequestUninstallPlugin,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(state.plugins, key = { "plugin_${it.name}" }) { plugin ->
+                                    PluginCard(
+                                        plugin = plugin,
+                                        isMutating = state.isMutating,
+                                        onToggleEnabled = onTogglePluginEnabled,
+                                        onRequestUninstall = onRequestUninstallPlugin,
+                                    )
+                                }
+                            }
+                            if (state.discoverPlugins.isNotEmpty()) {
+                                item(key = "__discover_header__") {
+                                    Text(
+                                        text = "Discover plugins (${state.discoverPlugins.size})",
+                                        style = type.titleBar,
+                                        color = colors.inkPrimary,
+                                        modifier = Modifier.padding(top = spacing.xs),
+                                    )
+                                }
+                                items(
+                                    items = state.discoverPlugins,
+                                    key = { "disc_${it.marketplace}_${it.name}" },
+                                ) { item ->
+                                    DiscoverPluginCard(
+                                        item = item,
+                                        isMutating = state.isMutating,
+                                        onInstallDiscovered = onInstallDiscoveredPlugin,
+                                    )
+                                }
+                            }
+                        }
+
+                        ControlDeckTab.AGENTS_AND_RULES -> {
+                            item(key = "__perm_rules_card__") {
+                                PermissionRulesCard(
+                                    rules = state.permissionRules,
+                                    isMutating = state.isMutating,
+                                    onRefreshRules = onRefreshRules,
+                                    onRevokeRule = onRevokeRule,
+                                )
+                            }
+                            item(key = "__agents_header__") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Custom agents (${state.agents.size})",
+                                        style = type.titleBar,
+                                        color = colors.inkPrimary,
+                                    )
+                                    OutlinedButton(
+                                        onClick = onOpenNewAgentSheet,
+                                        shape = shapes.pill,
+                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = colors.signalCyanDim,
+                                            contentColor = colors.signalCyan,
+                                        ),
+                                        modifier = Modifier.defaultMinSize(
+                                            minWidth = spacing.touchFloor,
+                                            minHeight = spacing.touchFloor,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(spacing.xs))
+                                        Text("New agent", style = type.labelUi)
+                                    }
+                                }
+                            }
+                            if (state.agents.isEmpty()) {
+                                item(key = "__agents_empty__") {
+                                    Text(
+                                        text = "No custom agents registered on this host.",
+                                        style = type.bodyCompact,
+                                        color = colors.inkSecondary,
+                                    )
+                                }
+                            } else if (isExpanded && state.agents.size > 1) {
+                                items(
+                                    items = state.agents.chunked(2),
+                                    key = { pair -> "agent_row_${pair.first().slug.ifBlank { pair.first().name }}" },
+                                ) { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        AgentCard(
+                                            agent = pair[0],
+                                            isMutating = state.isMutating,
+                                            onEdit = onOpenEditAgentSheet,
+                                            onDelete = onRequestDeleteAgent,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (pair.size > 1) {
+                                            AgentCard(
+                                                agent = pair[1],
+                                                isMutating = state.isMutating,
+                                                onEdit = onOpenEditAgentSheet,
+                                                onDelete = onRequestDeleteAgent,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(
+                                    items = state.agents,
+                                    key = { "agent_${it.source}_${it.slug.ifBlank { it.name }}" },
+                                ) { ag ->
+                                    AgentCard(
+                                        agent = ag,
+                                        isMutating = state.isMutating,
+                                        onEdit = onOpenEditAgentSheet,
+                                        onDelete = onRequestDeleteAgent,
+                                    )
+                                }
+                            }
+
+                            item(key = "__skills_header__") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = spacing.xs),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Skills (${state.skills.size})",
+                                        style = type.titleBar,
+                                        color = colors.inkPrimary,
+                                    )
+                                    OutlinedButton(
+                                        onClick = onOpenNewSkillSheet,
+                                        shape = shapes.pill,
+                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = colors.signalCyanDim,
+                                            contentColor = colors.signalCyan,
+                                        ),
+                                        modifier = Modifier.defaultMinSize(
+                                            minWidth = spacing.touchFloor,
+                                            minHeight = spacing.touchFloor,
+                                        ),
+                                    ) {
+                                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("New skill", style = type.labelUi)
+                                    }
+                                }
+                            }
+                            if (state.skills.isEmpty()) {
+                                item(key = "__skills_empty__") {
+                                    Text(
+                                        text = "No skills found in ~/.gemini/skills or ~/.agents/skills.",
+                                        style = type.bodyCompact,
+                                        color = colors.inkSecondary,
+                                    )
+                                }
+                            } else {
+                                items(state.skills, key = { "skill_${it.source}_${it.slug}" }) { skill ->
+                                    SkillItemCard(
+                                        skill = skill,
+                                        isMutating = state.isMutating,
+                                        onEditSkill = onOpenEditSkillSheet,
+                                        onDeleteSkill = onDeleteSkill,
+                                    )
+                                }
+                            }
+
+                            item(key = "__rules_header__") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = spacing.xs),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Rules & GEMINI.md (${state.rules.size})",
+                                        style = type.titleBar,
+                                        color = colors.inkPrimary,
+                                    )
+                                    OutlinedButton(
+                                        onClick = onOpenNewRuleSheet,
+                                        shape = shapes.pill,
+                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = colors.signalCyanDim,
+                                            contentColor = colors.signalCyan,
+                                        ),
+                                        modifier = Modifier.defaultMinSize(
+                                            minWidth = spacing.touchFloor,
+                                            minHeight = spacing.touchFloor,
+                                        ),
+                                    ) {
+                                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("New rule", style = type.labelUi)
+                                    }
+                                }
+                            }
+                            if (state.rules.isEmpty()) {
+                                item(key = "__rules_empty__") {
+                                    Text(
+                                        text = "No global rules configured in ~/.gemini/rules/ or GEMINI.md.",
+                                        style = type.bodyCompact,
+                                        color = colors.inkSecondary,
+                                    )
+                                }
+                            } else {
+                                items(state.rules, key = { "rule_${it.scope}_${it.slug}" }) { rule ->
+                                    RuleItemCard(
+                                        rule = rule,
+                                        isMutating = state.isMutating,
+                                        onEditRule = onOpenEditRuleSheet,
+                                        onDeleteRule = onDeleteRule,
+                                    )
+                                }
+                            }
+
+                            item(key = "__hooks_card__") {
+                                HooksSummaryCard(hooks = state.hooks)
+                            }
+                            if (state.projects.isNotEmpty()) {
+                                item(key = "__projects_card__") {
+                                    ProjectsSummaryCard(projects = state.projects)
+                                }
+                            }
+                        }
+
+                        ControlDeckTab.SYSTEM -> {
+                            item(key = "__system_content__") {
+                                SystemSettingsTabContent(
+                                    previewFeaturesEnabled = state.previewFeaturesEnabled,
+                                    promptCompletionEnabled = state.promptCompletionEnabled,
+                                    cliSettings = state.cliSettings,
+                                    keepaliveEnabled = keepaliveEnabled,
+                                    notificationPermissionGranted = notifPermissionGranted,
+                                    availableModels = state.availableModels,
+                                    defaultModelId = state.defaultModelId,
+                                    gatewayDefaultModel = state.gatewayDefaultModel,
+                                    gatewayDefaultThoughtLevel = state.gatewayDefaultThoughtLevel,
+                                    hosts = hosts,
+                                    activeHost = activeHost,
+                                    isExpanded = isExpanded,
+                                    isMutating = state.isMutating,
+                                    onToggleSetting = onToggleAllowlistedSetting,
+                                    onToggleCliBool = onToggleCliBoolSetting,
+                                    onSelectCliEnum = onSelectCliEnumSetting,
+                                    onSetKeepalive = { enabled ->
+                                        onSetKeepaliveEnabled(enabled)
+                                        if (
+                                            enabled &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            !GravityWellNotifications.hasPostNotificationsPermission(context)
+                                        ) {
+                                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    },
+                                    onOpenNotificationSettings = onOpenSystemNotificationSettings,
+                                    onSetDefaultModel = onSetDefaultModel,
+                                    onSelectHost = onSelectHost,
+                                    onReverifyHost = onReverifyHost,
+                                    onAddNewHost = onAddNewHost,
+                                    onRequestDeleteHost = onRequestDeleteHost,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -352,6 +738,26 @@ fun ControlDeckScreen(
         )
     }
 
+    if (state.showSkillEditorSheet) {
+        SkillEditorSheet(
+            form = state.skillForm,
+            isMutating = state.isMutating,
+            onUpdateForm = onUpdateSkillForm,
+            onSubmit = onSubmitSkillForm,
+            onDismiss = onDismissSkillEditor,
+        )
+    }
+
+    if (state.showRuleEditorSheet) {
+        RuleEditorSheet(
+            form = state.ruleForm,
+            isMutating = state.isMutating,
+            onUpdateForm = onUpdateRuleForm,
+            onSubmit = onSubmitRuleForm,
+            onDismiss = onDismissRuleEditor,
+        )
+    }
+
     if (state.pendingRemoveMcpName != null) {
         DestructiveActionConfirmSheet(
             title = "Remove MCP server",
@@ -382,6 +788,39 @@ fun ControlDeckScreen(
             isBusy = state.isMutating,
             onConfirm = onConfirmDeleteAgent,
             onDismiss = onCancelDeleteAgent,
+        )
+    }
+
+    if (state.pendingDeleteSkillSlug != null) {
+        DestructiveActionConfirmSheet(
+            title = "Delete skill",
+            detail = "Deletes `~/.gemini/skills/${state.pendingDeleteSkillSlug}/SKILL.md` from the host.",
+            confirmLabel = "Delete",
+            isBusy = state.isMutating,
+            onConfirm = onConfirmDeleteSkill,
+            onDismiss = onCancelDeleteSkill,
+        )
+    }
+
+    if (state.pendingDeleteRuleSlug != null) {
+        DestructiveActionConfirmSheet(
+            title = "Delete rule",
+            detail = "Deletes `~/.gemini/rules/${state.pendingDeleteRuleSlug}.md` from the host.",
+            confirmLabel = "Delete",
+            isBusy = state.isMutating,
+            onConfirm = onConfirmDeleteRule,
+            onDismiss = onCancelDeleteRule,
+        )
+    }
+
+    state.pendingRiskyCliSetting?.let { pending ->
+        DestructiveActionConfirmSheet(
+            title = pending.title,
+            detail = pending.detail,
+            confirmLabel = "Apply change",
+            isBusy = state.isMutating,
+            onConfirm = onConfirmRiskyCliSetting,
+            onDismiss = onCancelRiskyCliSetting,
         )
     }
 
@@ -446,118 +885,6 @@ private fun BannerStrip(
 
 // ── Tab 1: MCP Servers ───────────────────────────────────────────────────────
 
-@Composable
-private fun McpServersTabContent(
-    servers: List<McpServerItemDto>,
-    isExpanded: Boolean,
-    isMutating: Boolean,
-    onOpenAdd: () -> Unit,
-    onToggleEnabled: (name: String, enabled: Boolean) -> Unit,
-    onAuthenticate: (String) -> Unit,
-    onRefreshOAuth: (String) -> Unit,
-    onSignOutOAuth: (String) -> Unit,
-    onRequestRemove: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.md),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "MCP servers (${servers.size})",
-                style = type.titleBar,
-                color = colors.inkPrimary,
-            )
-            OutlinedButton(
-                onClick = onOpenAdd,
-                shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.signalCyanDim,
-                    contentColor = colors.signalCyan,
-                ),
-                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-            ) {
-                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(spacing.xs))
-                Text("Add server", style = type.labelUi)
-            }
-        }
-
-        if (servers.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shapes.md)
-                    .background(colors.stratumBase)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-                    .padding(spacing.lg),
-            ) {
-                Text(
-                    text = "No MCP servers configured on this host.",
-                    style = type.bodyCompact,
-                    color = colors.inkMuted,
-                )
-            }
-        } else if (isExpanded && servers.size > 1) {
-            servers.chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    McpServerCard(
-                        server = pair[0],
-                        isMutating = isMutating,
-                        onToggleEnabled = onToggleEnabled,
-                        onAuthenticate = onAuthenticate,
-                        onRefreshOAuth = onRefreshOAuth,
-                        onSignOutOAuth = onSignOutOAuth,
-                        onRequestRemove = onRequestRemove,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (pair.size > 1) {
-                        McpServerCard(
-                            server = pair[1],
-                            isMutating = isMutating,
-                            onToggleEnabled = onToggleEnabled,
-                            onAuthenticate = onAuthenticate,
-                            onRefreshOAuth = onRefreshOAuth,
-                            onSignOutOAuth = onSignOutOAuth,
-                            onRequestRemove = onRequestRemove,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        } else {
-            servers.forEach { srv ->
-                McpServerCard(
-                    server = srv,
-                    isMutating = isMutating,
-                    onToggleEnabled = onToggleEnabled,
-                    onAuthenticate = onAuthenticate,
-                    onRefreshOAuth = onRefreshOAuth,
-                    onSignOutOAuth = onSignOutOAuth,
-                    onRequestRemove = onRequestRemove,
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun McpServerCard(
@@ -574,6 +901,7 @@ private fun McpServerCard(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    var menuExpanded by remember(server.name) { mutableStateOf(false) }
 
     val enabled = !server.disabled
     val targetLine = if (server.type == "http") {
@@ -594,7 +922,7 @@ private fun McpServerCard(
             .clip(shapes.md)
             .background(colors.stratumBase)
             .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-            .padding(spacing.lg),
+            .padding(start = spacing.lg, end = spacing.sm, top = spacing.md, bottom = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         Row(
@@ -613,6 +941,7 @@ private fun McpServerCard(
                     color = colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 Box(
                     modifier = Modifier
@@ -628,21 +957,74 @@ private fun McpServerCard(
                 }
             }
 
-            Box(
-                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Switch(
-                    checked = enabled,
-                    enabled = !isMutating,
-                    onCheckedChange = { next -> onToggleEnabled(server.name, next) },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.inkInverse,
-                        checkedTrackColor = colors.signalEmerald,
-                        uncheckedThumbColor = colors.inkSecondary,
-                        uncheckedTrackColor = colors.stratumRaised,
-                    ),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Switch(
+                        checked = enabled,
+                        enabled = !isMutating,
+                        onCheckedChange = { next -> onToggleEnabled(server.name, next) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = colors.inkInverse,
+                            checkedTrackColor = colors.signalEmerald,
+                            uncheckedThumbColor = colors.inkSecondary,
+                            uncheckedTrackColor = colors.stratumRaised,
+                        ),
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        enabled = !isMutating,
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = spacing.touchFloor,
+                            minHeight = spacing.touchFloor,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "MCP server actions for ${server.name}",
+                            tint = colors.inkSecondary,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = colors.stratumRaised,
+                        tonalElevation = spacing.elevationZero,
+                        shadowElevation = spacing.elevationZero,
+                        shape = shapes.md,
+                        border = BorderStroke(spacing.hairlineWidth, colors.hairline),
+                    ) {
+                        if (server.type == "http" && server.oauthStatus?.authenticated == true) {
+                            if (server.oauthStatus.hasRefreshToken) {
+                                DropdownMenuItem(
+                                    text = { Text("Refresh OAuth token", style = type.bodyCompact, color = colors.inkPrimary) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onRefreshOAuth(server.name)
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Sign out OAuth", style = type.bodyCompact, color = colors.inkSecondary) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSignOutOAuth(server.name)
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Remove server", style = type.bodyCompact, color = colors.signalCrimson) },
+                            onClick = {
+                                menuExpanded = false
+                                onRequestRemove(server.name)
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -653,6 +1035,7 @@ private fun McpServerCard(
                 color = colors.inkSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = spacing.sm),
             )
         }
 
@@ -660,6 +1043,7 @@ private fun McpServerCard(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                modifier = Modifier.padding(end = spacing.sm),
             ) {
                 maskedKeys.forEach { keyTag ->
                     Row(
@@ -686,59 +1070,38 @@ private fun McpServerCard(
         }
 
         val oauth = server.oauthStatus
-        if (server.type == "http" && oauth?.authenticated == true) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(shapes.pill)
-                        .background(colors.signalEmeraldDim)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+        if (server.type == "http") {
+            if (oauth?.authenticated == true) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    modifier = Modifier.padding(end = spacing.sm),
                 ) {
-                    Text("OAuth authenticated", style = type.labelSmallUi, color = colors.signalEmerald)
-                }
-                if (!oauth.scope.isNullOrBlank()) {
-                    Text(
-                        text = oauth.scope,
-                        style = type.monoMicro,
-                        color = colors.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
-        ) {
-            if (server.type == "http") {
-                if (oauth?.authenticated == true) {
-                    if (oauth.hasRefreshToken) {
-                        OutlinedButton(
-                            onClick = { onRefreshOAuth(server.name) },
-                            enabled = !isMutating,
-                            shape = shapes.pill,
-                            border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                        ) {
-                            Text("Refresh", style = type.labelUi, color = colors.signalCyan)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { onSignOutOAuth(server.name) },
-                        enabled = !isMutating,
-                        shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.pill)
+                            .background(colors.signalEmeraldDim)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        Text("Sign out", style = type.labelUi, color = colors.inkSecondary)
+                        Text("OAuth authenticated", style = type.labelSmallUi, color = colors.signalEmerald)
                     }
-                } else {
+                    if (!oauth.scope.isNullOrBlank()) {
+                        Text(
+                            text = oauth.scope,
+                            style = type.monoMicro,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = spacing.sm),
+                    horizontalArrangement = Arrangement.End,
+                ) {
                     OutlinedButton(
                         onClick = { onAuthenticate(server.name) },
                         enabled = !isMutating,
@@ -748,21 +1111,11 @@ private fun McpServerCard(
                             containerColor = colors.signalCyanDim,
                             contentColor = colors.signalCyan,
                         ),
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
                     ) {
                         Text("Authenticate", style = type.labelUi)
                     }
                 }
-            }
-
-            OutlinedButton(
-                onClick = { onRequestRemove(server.name) },
-                enabled = !isMutating,
-                shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-            ) {
-                Text("Remove", style = type.labelUi, color = colors.signalCrimson)
             }
         }
     }
@@ -771,209 +1124,16 @@ private fun McpServerCard(
 // ── Tab 2: Plugins ───────────────────────────────────────────────────────────
 
 @Composable
-private fun PluginsTabContent(
-    plugins: List<PluginUiItem>,
+private fun PluginInstallValidateCard(
     targetDraft: String,
     validateStrict: Boolean,
     validationResult: ValidatePluginResponseDto?,
     installMessage: String?,
-    isExpanded: Boolean,
     isMutating: Boolean,
     onTargetChange: (String) -> Unit,
     onStrictChange: (Boolean) -> Unit,
     onValidate: () -> Unit,
     onInstall: () -> Unit,
-    onToggleEnabled: (name: String, enabled: Boolean) -> Unit,
-    onRequestUninstall: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.md),
-    ) {
-        // Validate & Install Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shapes.md)
-                .background(colors.stratumBase)
-                .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-                .padding(spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            Text("Install or validate a plugin", style = type.titleBar, color = colors.inkPrimary)
-            OutlinedTextField(
-                value = targetDraft,
-                onValueChange = onTargetChange,
-                singleLine = true,
-                textStyle = type.monoCode,
-                placeholder = {
-                    Text(
-                        text = "Plugin directory path or https:// URL",
-                        style = type.bodyCompact,
-                        color = colors.inkMuted,
-                    )
-                },
-                shape = shapes.sm,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.stratumWell,
-                    unfocusedContainerColor = colors.stratumWell,
-                    focusedBorderColor = colors.signalCyan,
-                    unfocusedBorderColor = colors.hairline,
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = spacing.touchFloor)
-                    .clip(shapes.sm)
-                    .clickable(role = Role.Checkbox) { onStrictChange(!validateStrict) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = validateStrict,
-                    onCheckedChange = null,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = colors.signalCyan,
-                        checkmarkColor = colors.inkInverse,
-                        uncheckedColor = colors.inkSecondary,
-                    ),
-                )
-                Spacer(modifier = Modifier.width(spacing.xs))
-                Text("Strict validation (--strict)", style = type.bodyCompact, color = colors.inkPrimary)
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                OutlinedButton(
-                    onClick = onValidate,
-                    enabled = !isMutating,
-                    shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = spacing.touchFloor),
-                ) {
-                    Text("Validate", style = type.labelUi, color = colors.signalCyan)
-                }
-                Button(
-                    onClick = onInstall,
-                    enabled = !isMutating,
-                    shape = shapes.pill,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.signalCyan,
-                        contentColor = colors.inkInverse,
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(
-                        defaultElevation = spacing.elevationZero,
-                        pressedElevation = spacing.elevationZero,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = spacing.touchFloor),
-                ) {
-                    Text("Install", style = type.labelUi)
-                }
-            }
-
-            if (validationResult != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.sm)
-                        .background(colors.stratumWell)
-                        .border(
-                            spacing.hairlineWidth,
-                            if (validationResult.valid) colors.signalEmerald else colors.signalCrimson,
-                            shapes.sm,
-                        )
-                        .padding(spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = if (validationResult.valid) "Validation passed" else "Validation failed",
-                        style = type.labelSmallUi,
-                        color = if (validationResult.valid) colors.signalEmerald else colors.signalCrimson,
-                    )
-                    val details = validationResult.errors.ifBlank { validationResult.report?.toString().orEmpty() }
-                    if (details.isNotBlank()) {
-                        Text(
-                            text = details,
-                            style = type.monoMicro,
-                            color = colors.inkSecondary,
-                            maxLines = 5,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            if (!installMessage.isNullOrBlank()) {
-                Text(installMessage, style = type.bodyCompact, color = colors.signalEmerald)
-            }
-        }
-
-        Text("Installed plugins (${plugins.size})", style = type.titleBar, color = colors.inkPrimary)
-
-        if (plugins.isEmpty()) {
-            Text("No plugins installed on this host.", style = type.bodyCompact, color = colors.inkMuted)
-        } else if (isExpanded && plugins.size > 1) {
-            plugins.chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    PluginCard(
-                        plugin = pair[0],
-                        isMutating = isMutating,
-                        onToggleEnabled = onToggleEnabled,
-                        onRequestUninstall = onRequestUninstall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (pair.size > 1) {
-                        PluginCard(
-                            plugin = pair[1],
-                            isMutating = isMutating,
-                            onToggleEnabled = onToggleEnabled,
-                            onRequestUninstall = onRequestUninstall,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        } else {
-            plugins.forEach { p ->
-                PluginCard(
-                    plugin = p,
-                    isMutating = isMutating,
-                    onToggleEnabled = onToggleEnabled,
-                    onRequestUninstall = onRequestUninstall,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PluginCard(
-    plugin: PluginUiItem,
-    isMutating: Boolean,
-    onToggleEnabled: (name: String, enabled: Boolean) -> Unit,
-    onRequestUninstall: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = GravityWellTheme.colors
@@ -990,6 +1150,148 @@ private fun PluginCard(
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
+        Text("Install or validate a plugin", style = type.titleBar, color = colors.inkPrimary)
+        OutlinedTextField(
+            value = targetDraft,
+            onValueChange = onTargetChange,
+            singleLine = true,
+            textStyle = type.monoCode,
+            placeholder = {
+                Text(
+                    text = "Plugin directory path or https:// URL",
+                    style = type.bodyCompact,
+                    color = colors.inkMuted,
+                )
+            },
+            shape = shapes.sm,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = colors.stratumWell,
+                unfocusedContainerColor = colors.stratumWell,
+                focusedBorderColor = colors.signalCyan,
+                unfocusedBorderColor = colors.hairline,
+                focusedTextColor = colors.inkPrimary,
+                unfocusedTextColor = colors.inkPrimary,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = spacing.touchFloor)
+                .clip(shapes.sm)
+                .clickable(role = Role.Checkbox) { onStrictChange(!validateStrict) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = validateStrict,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = colors.signalCyan,
+                    checkmarkColor = colors.inkInverse,
+                    uncheckedColor = colors.inkSecondary,
+                ),
+            )
+            Spacer(modifier = Modifier.width(spacing.xs))
+            Text("Strict validation (--strict)", style = type.bodyCompact, color = colors.inkPrimary)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            OutlinedButton(
+                onClick = onValidate,
+                enabled = !isMutating,
+                shape = shapes.pill,
+                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = spacing.touchFloor),
+            ) {
+                Text("Validate", style = type.labelUi, color = colors.signalCyan)
+            }
+            Button(
+                onClick = onInstall,
+                enabled = !isMutating,
+                shape = shapes.pill,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.signalCyan,
+                    contentColor = colors.inkInverse,
+                ),
+                elevation = ButtonDefaults.buttonElevation(
+                    defaultElevation = spacing.elevationZero,
+                    pressedElevation = spacing.elevationZero,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = spacing.touchFloor),
+            ) {
+                Text("Install", style = type.labelUi)
+            }
+        }
+
+        if (validationResult != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shapes.sm)
+                    .background(colors.stratumWell)
+                    .border(
+                        spacing.hairlineWidth,
+                        if (validationResult.valid) colors.signalEmerald else colors.signalCrimson,
+                        shapes.sm,
+                    )
+                    .padding(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = if (validationResult.valid) "Validation passed" else "Validation failed",
+                    style = type.labelSmallUi,
+                    color = if (validationResult.valid) colors.signalEmerald else colors.signalCrimson,
+                )
+                val details = validationResult.errors.ifBlank { validationResult.report?.toString().orEmpty() }
+                if (details.isNotBlank()) {
+                    Text(
+                        text = details,
+                        style = type.monoMicro,
+                        color = colors.inkSecondary,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (!installMessage.isNullOrBlank()) {
+            Text(installMessage, style = type.bodyCompact, color = colors.signalEmerald)
+        }
+    }
+}
+
+@Composable
+private fun PluginCard(
+    plugin: PluginUiItem,
+    isMutating: Boolean,
+    onToggleEnabled: (name: String, enabled: Boolean) -> Unit,
+    onRequestUninstall: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    var menuExpanded by remember(plugin.name) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shapes.md)
+            .background(colors.stratumBase)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+            .padding(start = spacing.lg, end = spacing.sm, top = spacing.md, bottom = spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1004,6 +1306,9 @@ private fun PluginCard(
                         text = plugin.displayName,
                         style = type.titleBar,
                         color = colors.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (plugin.builtin) {
                         Box(
@@ -1025,38 +1330,56 @@ private fun PluginCard(
             }
 
             if (!plugin.builtin) {
-                Box(
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Switch(
-                        checked = plugin.enabled,
-                        enabled = !isMutating,
-                        onCheckedChange = { next -> onToggleEnabled(plugin.name, next) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.inkInverse,
-                            checkedTrackColor = colors.signalEmerald,
-                            uncheckedThumbColor = colors.inkSecondary,
-                            uncheckedTrackColor = colors.stratumRaised,
-                        ),
-                    )
-                }
-            }
-        }
-
-        if (!plugin.builtin) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                OutlinedButton(
-                    onClick = { onRequestUninstall(plugin.name) },
-                    enabled = !isMutating,
-                    shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                ) {
-                    Text("Uninstall", style = type.labelUi, color = colors.signalCrimson)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Switch(
+                            checked = plugin.enabled,
+                            enabled = !isMutating,
+                            onCheckedChange = { next -> onToggleEnabled(plugin.name, next) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.inkInverse,
+                                checkedTrackColor = colors.signalEmerald,
+                                uncheckedThumbColor = colors.inkSecondary,
+                                uncheckedTrackColor = colors.stratumRaised,
+                            ),
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            enabled = !isMutating,
+                            modifier = Modifier.defaultMinSize(
+                                minWidth = spacing.touchFloor,
+                                minHeight = spacing.touchFloor,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Plugin actions for ${plugin.displayName}",
+                                tint = colors.inkSecondary,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = colors.stratumRaised,
+                            tonalElevation = spacing.elevationZero,
+                            shadowElevation = spacing.elevationZero,
+                            shape = shapes.md,
+                            border = BorderStroke(spacing.hairlineWidth, colors.hairline),
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Uninstall plugin", style = type.bodyCompact, color = colors.signalCrimson) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRequestUninstall(plugin.name)
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1066,179 +1389,11 @@ private fun PluginCard(
 // ── Tab 3: Agents & Project Permission Rules ─────────────────────────────────
 
 @Composable
-private fun AgentsAndRulesTabContent(
-    agents: List<AgentItemDto>,
+private fun PermissionRulesCard(
     rules: List<PermissionRuleDto>,
-    isExpanded: Boolean,
     isMutating: Boolean,
-    onNewAgent: () -> Unit,
-    onEditAgent: (AgentItemDto) -> Unit,
-    onDeleteAgent: (String) -> Unit,
     onRefreshRules: () -> Unit,
     onRevokeRule: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.lg),
-    ) {
-        // Project Permission Rules Safety Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shapes.md)
-                .background(colors.stratumBase)
-                .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-                .padding(spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Project permission rules", style = type.titleBar, color = colors.inkPrimary)
-                    Text(
-                        text = "${rules.size} saved auto-approval rule(s)",
-                        style = type.bodyCompact,
-                        color = colors.inkSecondary,
-                    )
-                }
-                IconButton(
-                    onClick = onRefreshRules,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh permission rules",
-                        tint = colors.inkSecondary,
-                    )
-                }
-            }
-
-            if (rules.isEmpty()) {
-                Text(
-                    text = "No persistent project auto-allow rules active.",
-                    style = type.bodyCompact,
-                    color = colors.inkMuted,
-                )
-            } else {
-                rules.forEach { rule ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.sm)
-                            .background(colors.stratumRaised)
-                            .padding(spacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${rule.toolKind} · ${rule.commandPrefix.ifBlank { "*" }}",
-                                style = type.monoCode,
-                                color = colors.inkPrimary,
-                            )
-                            Text(
-                                text = rule.workspaceRoot,
-                                style = type.monoMicro,
-                                color = colors.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(spacing.sm))
-                        OutlinedButton(
-                            onClick = { onRevokeRule(rule.ruleId) },
-                            enabled = !isMutating,
-                            shape = shapes.pill,
-                            border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                        ) {
-                            Text("Revoke", style = type.labelUi, color = colors.signalCrimson)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Custom Agents Section
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Custom agents (${agents.size})", style = type.titleBar, color = colors.inkPrimary)
-            OutlinedButton(
-                onClick = onNewAgent,
-                shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.signalCyanDim,
-                    contentColor = colors.signalCyan,
-                ),
-                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-            ) {
-                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(spacing.xs))
-                Text("New agent", style = type.labelUi)
-            }
-        }
-
-        if (agents.isEmpty()) {
-            Text("No custom agents registered on this host.", style = type.bodyCompact, color = colors.inkMuted)
-        } else if (isExpanded && agents.size > 1) {
-            agents.chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    AgentCard(
-                        agent = pair[0],
-                        isMutating = isMutating,
-                        onEdit = onEditAgent,
-                        onDelete = onDeleteAgent,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (pair.size > 1) {
-                        AgentCard(
-                            agent = pair[1],
-                            isMutating = isMutating,
-                            onEdit = onEditAgent,
-                            onDelete = onDeleteAgent,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        } else {
-            agents.forEach { ag ->
-                AgentCard(
-                    agent = ag,
-                    isMutating = isMutating,
-                    onEdit = onEditAgent,
-                    onDelete = onDeleteAgent,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AgentCard(
-    agent: AgentItemDto,
-    isMutating: Boolean,
-    onEdit: (AgentItemDto) -> Unit,
-    onDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = GravityWellTheme.colors
@@ -1260,22 +1415,180 @@ private fun AgentCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(agent.name, style = type.titleBar, color = colors.inkPrimary)
-            Box(
-                modifier = Modifier
-                    .clip(shapes.pill)
-                    .background(if (agent.editable) colors.signalCyanDim else colors.stratumRaised)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Project permission rules", style = type.titleBar, color = colors.inkPrimary)
                 Text(
-                    text = if (agent.editable) "Editable" else "Read-only",
-                    style = type.labelSmallUi,
-                    color = if (agent.editable) colors.signalCyan else colors.inkMuted,
+                    text = "${rules.size} saved auto-approval rule(s)",
+                    style = type.bodyCompact,
+                    color = colors.inkSecondary,
+                )
+            }
+            IconButton(
+                onClick = onRefreshRules,
+                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Refresh permission rules",
+                    tint = colors.inkSecondary,
                 )
             }
         }
+
+        if (rules.isEmpty()) {
+            Text(
+                text = "No persistent project auto-allow rules active.",
+                style = type.bodyCompact,
+                color = colors.inkMuted,
+            )
+        } else {
+            rules.forEach { rule ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.sm)
+                        .background(colors.stratumRaised)
+                        .padding(spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${rule.toolKind} · ${rule.commandPrefix.ifBlank { "*" }}",
+                            style = type.monoCode,
+                            color = colors.inkPrimary,
+                        )
+                        Text(
+                            text = rule.workspaceRoot,
+                            style = type.monoMicro,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(spacing.sm))
+                    OutlinedButton(
+                        onClick = { onRevokeRule(rule.ruleId) },
+                        enabled = !isMutating,
+                        shape = shapes.pill,
+                        border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = spacing.touchFloor,
+                            minHeight = spacing.touchFloor,
+                        ),
+                    ) {
+                        Text("Revoke", style = type.labelUi, color = colors.signalCrimson)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentCard(
+    agent: AgentItemDto,
+    isMutating: Boolean,
+    onEdit: (AgentItemDto) -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    var menuExpanded by remember(agent.slug, agent.name) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shapes.md)
+            .background(colors.stratumBase)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+            .padding(start = spacing.lg, end = spacing.sm, top = spacing.md, bottom = spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = agent.name,
+                    style = type.titleBar,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(shapes.pill)
+                        .background(if (agent.editable) colors.signalCyanDim else colors.stratumRaised)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = if (agent.editable) "Editable" else "Read-only",
+                        style = type.labelSmallUi,
+                        color = if (agent.editable) colors.signalCyan else colors.inkSecondary,
+                    )
+                }
+            }
+            if (agent.editable) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        enabled = !isMutating,
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = spacing.touchFloor,
+                            minHeight = spacing.touchFloor,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Agent actions for ${agent.name}",
+                            tint = colors.inkSecondary,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = colors.stratumRaised,
+                        tonalElevation = spacing.elevationZero,
+                        shadowElevation = spacing.elevationZero,
+                        shape = shapes.md,
+                        border = BorderStroke(spacing.hairlineWidth, colors.hairline),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit agent", style = type.bodyCompact, color = colors.inkPrimary) },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit(agent)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete agent", style = type.bodyCompact, color = colors.signalCrimson) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete(agent.slug.ifBlank { agent.name })
+                            },
+                        )
+                    }
+                }
+            }
+        }
         if (agent.description.isNotBlank()) {
-            Text(agent.description, style = type.bodyCompact, color = colors.inkSecondary)
+            Text(
+                text = agent.description,
+                style = type.bodyCompact,
+                color = colors.inkSecondary,
+                modifier = Modifier.padding(end = spacing.sm),
+            )
         }
         if (agent.prompt.isNotBlank()) {
             Text(
@@ -1284,32 +1597,8 @@ private fun AgentCard(
                 color = colors.inkMuted,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = spacing.sm),
             )
-        }
-        if (agent.editable) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.End),
-            ) {
-                OutlinedButton(
-                    onClick = { onEdit(agent) },
-                    enabled = !isMutating,
-                    shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                ) {
-                    Text("Edit", style = type.labelUi, color = colors.signalCyan)
-                }
-                OutlinedButton(
-                    onClick = { onDelete(agent.slug.ifBlank { agent.name }) },
-                    enabled = !isMutating,
-                    shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                ) {
-                    Text("Delete", style = type.labelUi, color = colors.signalCrimson)
-                }
-            }
         }
     }
 }
@@ -1320,6 +1609,7 @@ private fun AgentCard(
 private fun SystemSettingsTabContent(
     previewFeaturesEnabled: Boolean,
     promptCompletionEnabled: Boolean,
+    cliSettings: CliSettingsValuesDto,
     keepaliveEnabled: Boolean,
     notificationPermissionGranted: Boolean,
     availableModels: List<EcosystemModelItemDto>,
@@ -1331,6 +1621,8 @@ private fun SystemSettingsTabContent(
     isExpanded: Boolean,
     isMutating: Boolean,
     onToggleSetting: (key: String, enabled: Boolean) -> Unit,
+    onToggleCliBool: (key: String, enabled: Boolean) -> Unit,
+    onSelectCliEnum: (key: String, value: String) -> Unit,
     onSetKeepalive: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onSetDefaultModel: (model: String, thoughtLevel: String?) -> Unit,
@@ -1374,11 +1666,14 @@ private fun SystemSettingsTabContent(
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
                 verticalAlignment = Alignment.Top,
             ) {
-                AllowlistedSettingsPanel(
+                AntigravityCliSettingsPanel(
+                    cliSettings = cliSettings,
+                    isMutating = isMutating,
+                    onToggleBool = onToggleCliBool,
+                    onSelectEnum = onSelectCliEnum,
                     previewFeaturesEnabled = previewFeaturesEnabled,
                     promptCompletionEnabled = promptCompletionEnabled,
-                    isMutating = isMutating,
-                    onToggleSetting = onToggleSetting,
+                    onToggleAllowlistedSetting = onToggleSetting,
                     modifier = Modifier.weight(1f),
                 )
                 HostManagerPanel(
@@ -1411,11 +1706,14 @@ private fun SystemSettingsTabContent(
                 onSetKeepalive = onSetKeepalive,
                 onOpenNotificationSettings = onOpenNotificationSettings,
             )
-            AllowlistedSettingsPanel(
+            AntigravityCliSettingsPanel(
+                cliSettings = cliSettings,
+                isMutating = isMutating,
+                onToggleBool = onToggleCliBool,
+                onSelectEnum = onSelectCliEnum,
                 previewFeaturesEnabled = previewFeaturesEnabled,
                 promptCompletionEnabled = promptCompletionEnabled,
-                isMutating = isMutating,
-                onToggleSetting = onToggleSetting,
+                onToggleAllowlistedSetting = onToggleSetting,
             )
             HostManagerPanel(
                 hosts = hosts,
@@ -1426,60 +1724,6 @@ private fun SystemSettingsTabContent(
                 onRequestDeleteHost = onRequestDeleteHost,
             )
         }
-    }
-}
-
-@Composable
-private fun AllowlistedSettingsPanel(
-    previewFeaturesEnabled: Boolean,
-    promptCompletionEnabled: Boolean,
-    isMutating: Boolean,
-    onToggleSetting: (key: String, enabled: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shapes.md)
-            .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-            .padding(spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(spacing.sm),
-    ) {
-        Text("Antigravity preferences", style = type.titleBar, color = colors.inkPrimary)
-
-        SettingSwitchRow(
-            title = "Preview features",
-            subtitle = "Enable experimental features (${ControlDeckValidation.KEY_PREVIEW_FEATURES})",
-            checked = previewFeaturesEnabled,
-            enabled = !isMutating,
-            onCheckedChange = { next ->
-                onToggleSetting(ControlDeckValidation.KEY_PREVIEW_FEATURES, next)
-            },
-        )
-
-        HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-
-        SettingSwitchRow(
-            title = "Prompt completion",
-            subtitle = "Show inline CLI prompt suggestions (${ControlDeckValidation.KEY_ENABLE_PROMPT_COMPLETION})",
-            checked = promptCompletionEnabled,
-            enabled = !isMutating,
-            onCheckedChange = { next ->
-                onToggleSetting(ControlDeckValidation.KEY_ENABLE_PROMPT_COMPLETION, next)
-            },
-        )
-
-        Text(
-            text = "Security and authentication keys stay locked on the host.",
-            style = type.labelSmallUi,
-            color = colors.inkMuted,
-        )
     }
 }
 
@@ -1631,9 +1875,9 @@ private fun DefaultModelPanel(
 
     val thoughtOptions = listOf(
         "low" to "Low",
-        "medium" to "Medium",
+        "medium" to "Med",
         "high" to "High",
-        "xhigh" to "Max",
+        "xhigh" to "XHigh",
     )
 
     Column(
@@ -1694,7 +1938,7 @@ private fun DefaultModelPanel(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                         .clip(shapes.pill)
                         .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
                         .clickable(enabled = !isMutating && activeFamily.isNotBlank()) {
@@ -1747,7 +1991,7 @@ private fun HostManagerPanel(
                 onClick = onAddNewHost,
                 shape = shapes.pill,
                 border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
+                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
             ) {
                 Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(spacing.xs))
@@ -1757,6 +2001,7 @@ private fun HostManagerPanel(
 
         hosts.forEach { host ->
             val isActive = host.hostId == activeHost?.hostId
+            var hostMenuExpanded by remember(host.hostId) { mutableStateOf(false) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1767,8 +2012,8 @@ private fun HostManagerPanel(
                         if (isActive) colors.signalCyan else colors.hairline,
                         shapes.sm,
                     )
-                    .padding(spacing.md),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1789,50 +2034,69 @@ private fun HostManagerPanel(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (isActive) {
-                        Box(
-                            modifier = Modifier
-                                .clip(shapes.pill)
-                                .background(colors.signalEmeraldDim)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text("Active", style = type.labelSmallUi, color = colors.signalEmerald)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.pill)
+                                    .background(colors.signalEmeraldDim)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text("Active", style = type.labelSmallUi, color = colors.signalEmerald)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onSelectHost(host.hostId) },
+                                shape = shapes.pill,
+                                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = spacing.touchFloor,
+                                    minHeight = spacing.touchFloor,
+                                ),
+                            ) {
+                                Text("Switch", style = type.labelSmallUi, color = colors.signalCyan)
+                            }
                         }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.End),
-                ) {
-                    if (!isActive) {
-                        OutlinedButton(
-                            onClick = { onSelectHost(host.hostId) },
-                            shape = shapes.pill,
-                            border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                        ) {
-                            Text("Switch", style = type.labelSmallUi, color = colors.signalCyan)
+                        Box {
+                            IconButton(
+                                onClick = { hostMenuExpanded = true },
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = spacing.touchFloor,
+                                    minHeight = spacing.touchFloor,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Host actions for ${host.label}",
+                                    tint = colors.inkSecondary,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = hostMenuExpanded,
+                                onDismissRequest = { hostMenuExpanded = false },
+                                containerColor = colors.stratumRaised,
+                                tonalElevation = spacing.elevationZero,
+                                shadowElevation = spacing.elevationZero,
+                                shape = shapes.md,
+                                border = BorderStroke(spacing.hairlineWidth, colors.hairline),
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Re-verify host", style = type.bodyCompact, color = colors.inkPrimary) },
+                                    onClick = {
+                                        hostMenuExpanded = false
+                                        onReverifyHost(host)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Remove host", style = type.bodyCompact, color = colors.signalCrimson) },
+                                    onClick = {
+                                        hostMenuExpanded = false
+                                        onRequestDeleteHost(host.hostId)
+                                    },
+                                )
+                            }
                         }
-                    }
-                    OutlinedButton(
-                        onClick = { onReverifyHost(host) },
-                        shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                    ) {
-                        Text("Re-verify", style = type.labelSmallUi, color = colors.inkPrimary)
-                    }
-                    OutlinedButton(
-                        onClick = { onRequestDeleteHost(host.hostId) },
-                        shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
-                    ) {
-                        Text("Remove", style = type.labelSmallUi, color = colors.signalCrimson)
                     }
                 }
             }

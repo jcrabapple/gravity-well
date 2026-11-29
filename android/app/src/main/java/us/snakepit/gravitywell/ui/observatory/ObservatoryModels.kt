@@ -43,6 +43,16 @@ data class ObservatoryUsageResponseDto(
 
 @Keep
 @Serializable
+data class ObservatoryCreditsResponseDto(
+    val status: String = "SUCCESS",
+    @SerialName("remaining_credits") val remainingCredits: Int = 0,
+    @SerialName("upgrade_uri") val upgradeUri: String = "",
+    @SerialName("cached_at") val cachedAt: String = "",
+    val stale: Boolean = false,
+)
+
+@Keep
+@Serializable
 data class RemoteControlStatusDto(
     val active: Boolean = false,
     @SerialName("status_text") val statusText: String = "",
@@ -253,6 +263,7 @@ data class ObservatoryUiState(
     val isUpdatingCli: Boolean = false,
     val isLogsLoading: Boolean = false,
     val usage: ObservatoryUsageResponseDto? = null,
+    val credits: ObservatoryCreditsResponseDto? = null,
     val status: ObservatoryFullStatusDto? = null,
     val cachedFetchedAt: String? = null,
     val daemonNameDraft: String = "",

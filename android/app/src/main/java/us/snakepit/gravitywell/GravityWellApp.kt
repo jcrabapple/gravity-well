@@ -81,6 +81,10 @@ fun GravityWellApp(
     onDeepLinkConsumed: () -> Unit = {},
     requestedDestination: TopLevelDestination? = null,
     onDestinationConsumed: () -> Unit = {},
+    requestedActionRunId: String? = null,
+    onActionRunConsumed: () -> Unit = {},
+    requestedQuickNoteId: String? = null,
+    onQuickNoteConsumed: () -> Unit = {},
     explicitController: ShellController? = null,
 ) {
     val context = LocalContext.current
@@ -102,6 +106,20 @@ fun GravityWellApp(
         if (requestedDestination != null) {
             controller.selectDestination(requestedDestination)
             onDestinationConsumed()
+        }
+    }
+
+    LaunchedEffect(requestedActionRunId) {
+        if (!requestedActionRunId.isNullOrBlank()) {
+            controller.openActionRun(requestedActionRunId)
+            onActionRunConsumed()
+        }
+    }
+
+    LaunchedEffect(requestedQuickNoteId) {
+        if (!requestedQuickNoteId.isNullOrBlank()) {
+            controller.openQuickNoteReminder(requestedQuickNoteId)
+            onQuickNoteConsumed()
         }
     }
 

@@ -10,9 +10,10 @@ import re
 import secrets
 import shlex
 import subprocess
-from typing import Any, Sequence
+from typing import Any, Awaitable, Callable, Sequence
 
 from .acp_client import AcpClient, AcpRpcError, AcpUpstreamError
+from .cli_runner import run_scrubbed_subprocess
 from .config import (
     ACP_PROTOCOL_VERSION,
     GATEWAY_VERSION,
@@ -288,6 +289,18 @@ class LiveSession:
     pinned: bool = False
     pinned_at: str | None = None
     archived: bool = False
+    origin: str = "chat"
+    hidden_from_chats: bool = False
+    action_job_id: str | None = None
+    action_run_id: str | None = None
+    permission_policy: str | None = None
+    policy_allowed_commands: tuple[str, ...] = ()
+    approval_timeout_seconds: int | None = None
+    max_tool_calls: int | None = None
+    tool_call_count: int = 0
+    action_stop_override: str | None = None
+    on_permission_requested: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+    message_collector: list[str] | None = None
     updated_at: str = field(default_factory=utc_now_iso)
 
     def renumber_queue(self) -> None:
@@ -397,6 +410,7 @@ class SessionSupervisor:
             "spawn_add_dir": True,
             "elicitation": True,
             "remote_control": True,
+            "actions": bool(self._config.actions_enabled),
         }
 
     def get_default_config_options(self) -> list[dict[str, Any]]:
@@ -436,8 +450,13 @@ class SessionSupervisor:
     def list_permission_rules(self, workspace: str | None = None) -> list[dict[str, Any]]:
         rules = self._load_permission_rules()
         if workspace:
-            ws_real = validate_workspace_dir(workspace, self._config)
-            rules = [r for r in rules if r.get("workspace_root") == ws_real]
+            ws_validated = validate_workspace_dir(workspace, self._config)
+            ws_real = os.path.realpath(ws_validated)
+            rules = [
+                r
+                for r in rules
+                if os.path.realpath(str(r.get("workspace_root") or "")) == ws_real
+            ]
         return rules
 
     def revoke_permission_rule(self, rule_id: str) -> dict[str, Any]:
@@ -455,8 +474,9 @@ class SessionSupervisor:
     ) -> dict[str, Any] | None:
         tool_kind = str(tool_call.get("kind") or "other")
         is_cmd = _is_command_tool(tool_call, tool_kind)
+        target_real = os.path.realpath(workspace_root)
         for rule in self._load_permission_rules():
-            if rule.get("workspace_root") != workspace_root:
+            if os.path.realpath(str(rule.get("workspace_root") or "")) != target_real:
                 continue
             if rule.get("tool_kind") != tool_kind:
                 continue
@@ -509,9 +529,12 @@ class SessionSupervisor:
                 text = str(update["text"])
             if text and kind in ("user_message_chunk", "agent_message_chunk"):
                 session.preview = (session.preview + text)[-200:].strip() if kind == "agent_message_chunk" else text[:200]
+            if text and kind == "agent_message_chunk" and session.message_collector is not None:
+                session.message_collector.append(text)
             self._emit_session_event(session, kind, {"text": text})
 
         elif kind == "tool_call":
+            session.tool_call_count += 1
             payload = {
                 "tool_call_id": str(update.get("toolCallId") or ""),
                 "title": str(update.get("title") or ""),
@@ -520,6 +543,14 @@ class SessionSupervisor:
                 "raw_input": update.get("rawInput") if isinstance(update.get("rawInput"), dict) else {},
             }
             self._emit_session_event(session, "tool_call", payload)
+            if (
+                session.max_tool_calls is not None
+                and session.max_tool_calls > 0
+                and session.tool_call_count > session.max_tool_calls
+                and session.action_stop_override is None
+            ):
+                session.action_stop_override = "max_tool_calls_exceeded"
+                asyncio.create_task(self._safe_cancel_for_policy(session))
 
         elif kind == "tool_call_update":
             payload = {
@@ -600,6 +631,25 @@ class SessionSupervisor:
             return await self._broker_question(session, params)
         raise AcpRpcError(-32601, f"Unsupported client method: {method}")
 
+    async def _safe_cancel_for_policy(self, session: LiveSession) -> None:
+        try:
+            await self.cancel_turn(session.session_id)
+        except Exception:
+            pass
+
+    def _matches_policy_allowed_commands(
+        self,
+        allowed_commands: Sequence[str],
+        tool_call: dict[str, Any],
+    ) -> bool:
+        if not allowed_commands:
+            return False
+        tool_kind = str(tool_call.get("kind") or "other")
+        for prefix in allowed_commands:
+            if _command_matches_prefix(tool_call, prefix, tool_kind=tool_kind):
+                return True
+        return False
+
     async def _broker_permission(
         self,
         session: LiveSession,
@@ -612,6 +662,71 @@ class SessionSupervisor:
             [o for o in raw_opts if isinstance(o, dict)] if isinstance(raw_opts, list) else []
         )
         request_id = f"perm_{secrets.token_hex(8)}"
+
+        policy = session.permission_policy
+        if policy in ("auto_sandbox", "unrestricted"):
+            chosen_id = _select_option_id(options, ("allow_always", "allow_once")) or "allow-once"
+            self._emit_session_event(
+                session,
+                "permission_auto_approved",
+                {
+                    "request_id": request_id,
+                    "rule_id": f"policy:{policy}",
+                    "tool_call": tool_call,
+                    "option_id": chosen_id,
+                },
+            )
+            self._emit_session_event(
+                session,
+                "permission_resolved",
+                {
+                    "request_id": request_id,
+                    "decision": "allow_once",
+                    "option_id": chosen_id,
+                    "auto_approved": True,
+                    "rule_id": f"policy:{policy}",
+                },
+            )
+            return {"outcome": {"outcome": "selected", "optionId": chosen_id}}
+
+        if policy in ("read_only", "allowlist_only"):
+            allowed_by_job = self._matches_policy_allowed_commands(
+                session.policy_allowed_commands, tool_call
+            )
+            allowed_by_ws = (
+                policy == "allowlist_only"
+                and self._match_workspace_rule(session.cwd, tool_call) is not None
+            )
+            if allowed_by_job or allowed_by_ws:
+                chosen_id = _select_option_id(options, ("allow_once", "allow_always")) or "allow-once"
+                self._emit_session_event(
+                    session,
+                    "permission_resolved",
+                    {
+                        "request_id": request_id,
+                        "decision": "allow_once",
+                        "option_id": chosen_id,
+                        "auto_approved": True,
+                        "rule_id": f"policy:{policy}",
+                    },
+                )
+                return {"outcome": {"outcome": "selected", "optionId": chosen_id}}
+            deny_id = _select_option_id(options, ("reject_once", "reject_always"))
+            self._emit_session_event(
+                session,
+                "permission_resolved",
+                {
+                    "request_id": request_id,
+                    "decision": "deny",
+                    "option_id": deny_id,
+                    "auto_approved": False,
+                    "auto_denied": True,
+                    "rule_id": f"policy:{policy}",
+                },
+            )
+            if deny_id is not None:
+                return {"outcome": {"outcome": "selected", "optionId": deny_id}}
+            return {"outcome": {"outcome": "cancelled"}}
 
         matched_rule = self._match_workspace_rule(session.cwd, tool_call)
         if matched_rule is not None:
@@ -660,7 +775,39 @@ class SessionSupervisor:
                 "options": options,
             },
         )
+        if session.on_permission_requested is not None:
+            try:
+                await session.on_permission_requested(
+                    {
+                        "request_id": request_id,
+                        "session_id": session.session_id,
+                        "tool_call": tool_call,
+                        "options": options,
+                    }
+                )
+            except Exception:
+                pass
         try:
+            if policy == "ask_with_timeout" and session.approval_timeout_seconds:
+                try:
+                    return await asyncio.wait_for(
+                        fut, timeout=float(session.approval_timeout_seconds)
+                    )
+                except asyncio.TimeoutError:
+                    session.action_stop_override = "approval_timed_out"
+                    self._emit_session_event(
+                        session,
+                        "permission_resolved",
+                        {
+                            "request_id": request_id,
+                            "decision": "approval_timed_out",
+                            "option_id": None,
+                            "auto_approved": False,
+                            "rule_id": None,
+                        },
+                    )
+                    asyncio.create_task(self._safe_cancel_for_policy(session))
+                    return {"outcome": {"outcome": "cancelled"}}
             return await fut
         finally:
             session.pending_permissions.pop(request_id, None)
@@ -835,6 +982,78 @@ class SessionSupervisor:
             return GatewayError(502, "acp_upstream_error", safe_err)
         return GatewayError(502, "acp_upstream_error", redact_text(str(exc)))
 
+    async def _create_git_worktree(
+        self,
+        repo_cwd: str,
+        branch_hint: str | None = None,
+    ) -> str:
+        """Create an isolated Git worktree inside `<repo>/.gravity-well-worktrees/`."""
+        rc_top, out_top, _ = await run_scrubbed_subprocess(
+            self._config,
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=repo_cwd,
+            timeout=10.0,
+            extra_env={"GIT_TERMINAL_PROMPT": "0"},
+            budget_bucket="git",
+            max_concurrent=6,
+            not_found_message="git binary not found on gateway host.",
+        )
+        if rc_top != 0 or not out_top.strip():
+            raise GatewayError(
+                400,
+                "bad_request",
+                "Cannot create a Git worktree because the selected folder is not a Git repository.",
+            )
+        repo_root = validate_workspace_dir(out_top.strip(), self._config)
+        # Ensure `.gravity-well-worktrees/` is excluded via `.git/info/exclude` so worktrees never pollute git status or `git add -A`
+        try:
+            rc_excl, out_excl, _ = await run_scrubbed_subprocess(
+                self._config,
+                ["git", "rev-parse", "--git-path", "info/exclude"],
+                cwd=repo_root,
+                timeout=5.0,
+                extra_env={"GIT_TERMINAL_PROMPT": "0"},
+                budget_bucket="git",
+                max_concurrent=6,
+            )
+            if rc_excl == 0:
+                excl_raw = out_excl.strip()
+                if excl_raw:
+                    excl_path = Path(excl_raw) if os.path.isabs(excl_raw) else Path(repo_root) / excl_raw
+                    excl_path.parent.mkdir(parents=True, exist_ok=True)
+                    existing = excl_path.read_text(encoding="utf-8", errors="replace") if excl_path.is_file() else ""
+                    lines = [ln.strip() for ln in existing.splitlines()]
+                    if ".gravity-well-worktrees/" not in lines and ".gravity-well-worktrees" not in lines:
+                        prefix = "" if (not existing or existing.endswith("\n")) else "\n"
+                        with excl_path.open("a", encoding="utf-8") as fh:
+                            fh.write(f"{prefix}.gravity-well-worktrees/\n")
+        except (OSError, GatewayError):
+            pass
+        suffix = secrets.token_hex(4)
+        raw_branch = (branch_hint or "").strip()
+        if raw_branch:
+            safe_branch = re.sub(r"[^A-Za-z0-9._/-]", "-", raw_branch).strip("-/.")
+            if not safe_branch or safe_branch.startswith("-") or ".." in safe_branch:
+                raise GatewayError(422, "validation_error", "Invalid worktree branch name.")
+        else:
+            safe_branch = f"gw/wt-{suffix}"
+        wt_base = Path(repo_root) / ".gravity-well-worktrees"
+        wt_base.mkdir(parents=True, exist_ok=True)
+        wt_path = wt_base / f"wt-{suffix}"
+        rc_wt, out_wt, err_wt = await run_scrubbed_subprocess(
+            self._config,
+            ["git", "worktree", "add", "-b", safe_branch, str(wt_path)],
+            cwd=repo_root,
+            timeout=20.0,
+            extra_env={"GIT_TERMINAL_PROMPT": "0"},
+            budget_bucket="git",
+            max_concurrent=6,
+        )
+        if rc_wt != 0:
+            detail = redact_text((err_wt or out_wt).strip())
+            raise GatewayError(400, "git_error", detail or "git worktree add failed.")
+        return validate_workspace_dir(str(wt_path), self._config)
+
     async def create_session(
         self,
         cwd: str | None = None,
@@ -845,9 +1064,13 @@ class SessionSupervisor:
         mode: str | None = None,
         agent: str | None = None,
         sandbox: bool = False,
+        create_worktree: bool = False,
+        worktree_branch: str | None = None,
     ) -> dict[str, Any]:
         """Spawn `agy acp --stdio`, run `initialize` + `session/new`, and apply initial config."""
         real_cwd = validate_workspace_dir(cwd or str(self._config.default_cwd), self._config)
+        if create_worktree:
+            real_cwd = await self._create_git_worktree(real_cwd, branch_hint=worktree_branch)
         real_add_dirs = [validate_workspace_dir(d, self._config) for d in add_dirs]
         safe_agent = _validate_agent_slug(agent) if agent is not None else None
 
@@ -1059,8 +1282,13 @@ class SessionSupervisor:
                 raise self._map_acp_error(exc, acp_method) from exc
             raise
 
-    async def fork_session(self, session_id: str, cwd: str | None = None) -> dict[str, Any]:
-        """Attempt ACP `session/fork`; maps `-32601` to HTTP 501 `acp_method_unsupported` (D4)."""
+    async def fork_session(
+        self,
+        session_id: str,
+        cwd: str | None = None,
+        fallback: bool = False,
+    ) -> dict[str, Any]:
+        """Attempt ACP `session/fork`; maps `-32601` to HTTP 501 unless `fallback=True` creates a branched chat."""
         validate_session_id(session_id)
         live = self._sessions.get(session_id)
         if live is not None and live.acp.is_running:
@@ -1076,6 +1304,15 @@ class SessionSupervisor:
                 raise AcpUpstreamError("session/fork returned invalid response.")
             except AcpRpcError as exc:
                 if exc.code == -32601:
+                    if fallback:
+                        snap = await self.create_session(
+                            cwd=cwd or live.cwd,
+                            add_dirs=live.add_dirs,
+                            title=f"{live.title} (new session)"[:120],
+                            sandbox=live.sandbox,
+                        )
+                        snap["fork_fallback"] = True
+                        return snap
                     raise GatewayError(
                         501,
                         "acp_method_unsupported",
@@ -1112,6 +1349,15 @@ class SessionSupervisor:
             raise AcpUpstreamError("session/fork returned invalid response.")
         except AcpRpcError as exc:
             if exc.code == -32601:
+                if fallback:
+                    await temp_acp.close()
+                    base_title = (archived["title"] if archived else "Chat")
+                    snap = await self.create_session(
+                        cwd=target_cwd,
+                        title=f"{base_title} (new session)"[:120],
+                    )
+                    snap["fork_fallback"] = True
+                    return snap
                 raise GatewayError(
                     501,
                     "acp_method_unsupported",
@@ -1284,6 +1530,7 @@ class SessionSupervisor:
             "session_deleted",
             {"session_id": session_id, "deleted": True},
         )
+        self._replay.forget_session(session_id)
         return {"session_id": session_id, "status": "deleted", "deleted": True}
 
     async def update_session_config(
@@ -1374,10 +1621,11 @@ class SessionSupervisor:
             or (str(archived["title"]) if archived else "Archived Conversation")
         )
         title_source = "gateway" if (meta and meta.get("title")) else "acp"
-        cwd = (
+        raw_cwd = (
             (str(meta["cwd"]) if meta and meta.get("cwd") else None)
             or (str(archived["cwd"]) if archived else str(self._config.default_cwd))
         )
+        cwd = self._config.to_logical_path(os.path.realpath(raw_cwd))
         updated_at = (
             (str(archived["last_modified_time"]) if archived and archived.get("last_modified_time") else None)
             or (str(meta["updated_at"]) if meta and meta.get("updated_at") else utc_now_iso())
@@ -1417,6 +1665,7 @@ class SessionSupervisor:
         cwd: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        include_actions: bool = False,
     ) -> dict[str, Any]:
         """Merge live supervised sessions with `?mode=ro` archived conversations."""
         if status not in ("all", "live", "archived"):
@@ -1424,7 +1673,8 @@ class SessionSupervisor:
 
         clamped_limit = max(1, min(limit, 200))
         clamped_offset = max(0, offset)
-        cwd_real = validate_workspace_dir(cwd, self._config) if cwd else None
+        cwd_validated = validate_workspace_dir(cwd, self._config) if cwd else None
+        cwd_real = os.path.realpath(cwd_validated) if cwd_validated else None
         q_lower = q.strip().lower() if q and q.strip() else ""
 
         merged: list[dict[str, Any]] = []
@@ -1437,9 +1687,13 @@ class SessionSupervisor:
                 meta = all_meta.get(sid) if isinstance(all_meta.get(sid), dict) else None
                 if meta and meta.get("deleted"):
                     continue
+                is_hidden_action = sess.hidden_from_chats or bool(meta and meta.get("hidden_from_chats"))
+                if not include_actions and is_hidden_action:
+                    live_ids.add(sid)
+                    continue
                 live_ids.add(sid)
                 seen_ids.add(sid)
-                if cwd_real and sess.cwd != cwd_real:
+                if cwd_real and os.path.realpath(sess.cwd) != cwd_real:
                     continue
                 if q_lower:
                     haystack = f"{sess.title}\n{sess.preview}\n{sess.cwd}".lower()
@@ -1453,15 +1707,19 @@ class SessionSupervisor:
             arch_res = self._storage.search_conversations(
                 q=q,
                 cwd=cwd_real,
-                limit=200,
+                limit=None,
                 offset=0,
             )
             for row in arch_res["items"]:
                 cid = str(row["conversation_id"])
                 if cid in live_ids:
                     continue
+                if not include_actions and bool(row.get("hidden_from_chats", False)):
+                    continue
                 explicit_archived = bool(row.get("explicit_archived", False))
                 if status == "all" and explicit_archived:
+                    continue
+                if status == "archived" and not explicit_archived:
                     continue
                 seen_ids.add(cid)
                 ws_paths = row.get("workspace_paths") or []
@@ -1491,29 +1749,42 @@ class SessionSupervisor:
                         continue
                     if meta.get("deleted") or not meta.get("archived"):
                         continue
-                    meta_cwd = str(meta.get("cwd") or self._config.default_cwd)
-                    if cwd_real and os.path.realpath(meta_cwd) != cwd_real:
+                    raw_meta_cwd = str(meta.get("cwd") or self._config.default_cwd)
+                    arch_extra = self._storage.get_archived_conversation(cid)
+                    if not meta.get("cwd") and arch_extra and arch_extra.get("cwd"):
+                        raw_meta_cwd = str(arch_extra["cwd"])
+                    if cwd_real and os.path.realpath(raw_meta_cwd) != cwd_real:
                         continue
-                    meta_title = str(meta.get("title") or "Archived Conversation")
-                    if q_lower and q_lower not in f"{meta_title}\n{meta_cwd}".lower():
+                    meta_cwd = self._config.to_logical_path(os.path.realpath(raw_meta_cwd))
+                    meta_title = str(
+                        meta.get("title")
+                        or (arch_extra.get("title") if arch_extra else None)
+                        or "Archived Conversation"
+                    )
+                    meta_preview = str(arch_extra.get("preview") or "") if arch_extra else ""
+                    if q_lower and q_lower not in f"{meta_title}\n{meta_preview}\n{meta_cwd}".lower():
                         continue
                     seen_ids.add(cid)
                     merged.append(
                         {
                             "session_id": cid,
                             "title": meta_title,
-                            "preview": "",
+                            "preview": meta_preview,
                             "cwd": meta_cwd,
                             "is_live": False,
                             "status": "archived",
                             "pinned": bool(meta.get("pinned", False)),
                             "pinned_at": meta.get("pinned_at"),
                             "archived": True,
-                            "step_count": 0,
+                            "step_count": int(arch_extra.get("step_count") or 0) if arch_extra else 0,
                             "model_id": None,
                             "thought_level": None,
                             "mode_id": None,
-                            "updated_at": str(meta.get("updated_at") or ""),
+                            "updated_at": str(
+                                meta.get("updated_at")
+                                or (arch_extra.get("last_modified_time") if arch_extra else "")
+                                or ""
+                            ),
                         }
                     )
 
@@ -2196,6 +2467,195 @@ class SessionSupervisor:
             "request_id": request_id,
             "resolved": True,
             "action": action,
+        }
+
+    async def promote_action_session_to_chat(
+        self,
+        session_id: str,
+        *,
+        cwd: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """Promote an action-originated session so it appears in Chats and resume with full history."""
+        validate_session_id(session_id)
+        self._storage.update_session_meta(
+            session_id,
+            title=title,
+            cwd=cwd,
+            hidden_from_chats=False,
+        )
+        live = self._sessions.get(session_id)
+        if live is not None and live.acp.is_running:
+            live.hidden_from_chats = False
+            live.permission_policy = None
+            live.policy_allowed_commands = ()
+            live.approval_timeout_seconds = None
+            live.max_tool_calls = None
+            live.on_permission_requested = None
+            return live.to_snapshot(self._replay)
+        return await self.resume_session(session_id, cwd=cwd, load_history=True)
+
+    async def execute_action_session_turn(
+        self,
+        *,
+        cwd: str,
+        prompt_text: str,
+        title: str,
+        job_id: str,
+        run_id: str,
+        add_dirs: Sequence[str] = (),
+        agent: str | None = None,
+        model: str | None = None,
+        thought_level: str | None = None,
+        sandbox: bool = True,
+        resume_session_id: str | None = None,
+        permission_policy: str = "auto_sandbox",
+        allowed_commands: Sequence[str] = (),
+        approval_timeout_seconds: int = 900,
+        max_duration_seconds: int = 300,
+        max_tool_calls: int = 40,
+        on_permission_requested: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_session_ready: Callable[[str], Awaitable[None]] | None = None,
+    ) -> dict[str, Any]:
+        """Spawn or resume a hidden ACP session, execute one bounded Action turn, and close cleanly."""
+        session_id: str | None = None
+        used_resumed = False
+        if resume_session_id:
+            try:
+                snap = await self.resume_session(
+                    resume_session_id,
+                    cwd=cwd,
+                    load_history=False,
+                    add_dirs=add_dirs,
+                    sandbox=sandbox,
+                )
+                session_id = str(snap["session_id"])
+                used_resumed = True
+            except GatewayError:
+                session_id = None
+
+        if session_id is None:
+            snap = await self.create_session(
+                cwd=cwd,
+                add_dirs=add_dirs,
+                title=title[:120],
+                model=model,
+                thought_level=thought_level,
+                mode="default",
+                agent=agent,
+                sandbox=sandbox,
+            )
+            session_id = str(snap["session_id"])
+        else:
+            if model or thought_level:
+                try:
+                    await self.update_session_config(
+                        session_id,
+                        model=model,
+                        thought_level=thought_level,
+                    )
+                except GatewayError:
+                    pass
+
+        live = self._sessions.get(session_id)
+        if live is None:
+            raise GatewayError(502, "acp_upstream_error", "Action session failed to initialize.")
+
+        live.origin = "action"
+        live.hidden_from_chats = True
+        live.action_job_id = job_id
+        live.action_run_id = run_id
+        live.permission_policy = permission_policy
+        live.policy_allowed_commands = tuple(allowed_commands)
+        live.approval_timeout_seconds = approval_timeout_seconds
+        live.max_tool_calls = max_tool_calls
+        live.tool_call_count = 0
+        live.action_stop_override = None
+        live.on_permission_requested = on_permission_requested
+        collector: list[str] = []
+        live.message_collector = collector
+
+        self._storage.update_session_meta(
+            session_id,
+            title=title[:120],
+            cwd=live.cwd,
+            origin="action",
+            hidden_from_chats=True,
+            action_job_id=job_id,
+            action_run_id=run_id,
+        )
+
+        if on_session_ready is not None:
+            await on_session_ready(session_id)
+
+        stop_reason = "end_turn"
+        turn_usage: dict[str, Any] = {}
+        error_code: str | None = None
+        error_message: str | None = None
+
+        try:
+            blocks, display_text = self._build_prompt_blocks(
+                session_id, text=prompt_text, parts=None, attachment_ids=()
+            )
+            turn_id = f"turn_{secrets.token_hex(8)}"
+            self._start_turn_background(live, turn_id, blocks, display_text)
+            assert live.turn_task is not None
+            try:
+                await asyncio.wait_for(live.turn_task, timeout=float(max_duration_seconds))
+            except asyncio.TimeoutError:
+                live.action_stop_override = "timed_out"
+                await self._safe_cancel_for_policy(live)
+                try:
+                    await asyncio.wait_for(live.turn_task, timeout=3.0)
+                except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                    live.turn_task.cancel()
+                stop_reason = "timed_out"
+                error_code = "timed_out"
+                error_message = f"Action timed out after {max_duration_seconds}s."
+            except asyncio.CancelledError:
+                live.action_stop_override = "cancelled"
+                await self._safe_cancel_for_policy(live)
+                raise
+
+            if live.action_stop_override == "approval_timed_out":
+                stop_reason = "approval_timed_out"
+                error_code = "approval_timed_out"
+                error_message = f"Approval request timed out after {approval_timeout_seconds}s."
+            elif live.action_stop_override == "max_tool_calls_exceeded":
+                stop_reason = "failed"
+                error_code = "max_tool_calls_exceeded"
+                error_message = f"Action exceeded maximum tool call budget ({max_tool_calls})."
+            elif live.action_stop_override == "cancelled":
+                stop_reason = "cancelled"
+            elif live.status == "error":
+                stop_reason = "failed"
+                error_code = "acp_upstream_error"
+                error_message = "Antigravity ACP session terminated with an error."
+
+            # Extract usage from replay/live snapshot
+            turn_usage = dict(live.usage)
+            context_used = int(turn_usage.get("used") or 0)
+            context_size = int(turn_usage.get("size") or 1048576)
+            tool_calls = live.tool_call_count
+            collected_text = "".join(collector).strip()
+        finally:
+            live.message_collector = None
+            live.on_permission_requested = None
+            try:
+                await self.close_session(session_id)
+            except Exception:
+                pass
+
+        return {
+            "session_id": session_id,
+            "used_resumed": used_resumed,
+            "stop_reason": stop_reason,
+            "text": collected_text,
+            "tokens_used": context_used,
+            "context_size": context_size,
+            "tool_call_count": tool_calls,
+            "error_code": error_code,
+            "error_message": error_message,
         }
 
     async def shutdown(self) -> None:

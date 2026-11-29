@@ -102,6 +102,36 @@ sealed interface LedgerItem {
 }
 
 @Immutable
+data class PlanStepItem(
+    val title: String,
+    val status: String, // pending | in_progress | done | skipped | failed
+)
+
+@Immutable
+data class SideQuestionRecord(
+    val id: String,
+    val question: String,
+    val answer: String,
+    val ts: String,
+    val isPending: Boolean = false,
+    val isError: Boolean = false,
+)
+
+enum class AtMentionKind {
+    FILE,
+    AGENT,
+    CHAT,
+}
+
+@Immutable
+data class AtMentionCandidate(
+    val kind: AtMentionKind,
+    val insertValue: String,
+    val title: String,
+    val subtitle: String = "",
+)
+
+@Immutable
 data class SwarmWorkerBadge(
     val toolCallId: String,
     val label: String,
@@ -316,6 +346,7 @@ data class ReducedSessionState(
     val queuePaused: Boolean = false,
     val ledger: List<LedgerItem> = emptyList(),
     val swarmWorkers: List<SwarmWorkerBadge> = emptyList(),
+    val planSteps: List<PlanStepItem> = emptyList(),
     val lastSeq: Long = 0L,
     val lastCursor: Long = 0L,
 ) {

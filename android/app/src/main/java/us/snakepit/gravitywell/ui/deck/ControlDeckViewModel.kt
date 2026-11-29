@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.net.GatewayException
 import us.snakepit.gravitywell.net.GatewayHttpException
@@ -37,16 +39,28 @@ class ControlDeckController(
             _state.update { it.copy(isLoading = true, errorBanner = null) }
             val mcpDef = async { runCatching { ecosystemApi.listMcpServers() } }
             val pluginsDef = async { runCatching { ecosystemApi.listPlugins() } }
+            val discoverDef = async { runCatching { ecosystemApi.discoverPlugins() } }
             val agentsDef = async { runCatching { ecosystemApi.listAgents() } }
+            val skillsDef = async { runCatching { ecosystemApi.listSkills() } }
+            val mdRulesDef = async { runCatching { ecosystemApi.listRules() } }
+            val hooksDef = async { runCatching { ecosystemApi.listHooks() } }
+            val projectsDef = async { runCatching { ecosystemApi.listProjects() } }
             val rulesDef = async { runCatching { supplementaryApi.listPermissionRules(workspace = null) } }
             val settingsDef = async { runCatching { ecosystemApi.getSettings() } }
+            val cliSettingsDef = async { runCatching { ecosystemApi.getCliSettings() } }
             val modelsDef = async { runCatching { ecosystemApi.listModels() } }
 
             val mcpRes = mcpDef.await()
             val pluginsRes = pluginsDef.await()
+            val discoverRes = discoverDef.await()
             val agentsRes = agentsDef.await()
+            val skillsRes = skillsDef.await()
+            val mdRulesRes = mdRulesDef.await()
+            val hooksRes = hooksDef.await()
+            val projectsRes = projectsDef.await()
             val rulesRes = rulesDef.await()
             val settingsRes = settingsDef.await()
+            val cliSettingsRes = cliSettingsDef.await()
             val modelsRes = modelsDef.await()
 
             val firstErr = mcpRes.exceptionOrNull()
@@ -63,12 +77,18 @@ class ControlDeckController(
                     isLoading = false,
                     mcpServers = mcpRes.getOrNull()?.items ?: st.mcpServers,
                     plugins = pluginsRes.getOrNull()?.let(ControlDeckValidation::mergePluginCatalog) ?: st.plugins,
+                    discoverPlugins = discoverRes.getOrNull()?.items ?: st.discoverPlugins,
                     agents = agentsRes.getOrNull()?.items ?: st.agents,
+                    skills = skillsRes.getOrNull()?.items ?: st.skills,
+                    rules = mdRulesRes.getOrNull()?.items ?: st.rules,
+                    hooks = hooksRes.getOrNull()?.items ?: st.hooks,
+                    projects = projectsRes.getOrNull()?.items ?: st.projects,
                     permissionRules = rulesRes.getOrNull()?.items ?: st.permissionRules,
                     previewFeaturesEnabled = settingsDto?.settings?.general?.previewFeatures
                         ?: st.previewFeaturesEnabled,
                     promptCompletionEnabled = settingsDto?.settings?.general?.enablePromptCompletion
                         ?: st.promptCompletionEnabled,
+                    cliSettings = cliSettingsRes.getOrNull()?.settings ?: st.cliSettings,
                     availableModels = modelsDto?.items ?: st.availableModels,
                     defaultModelId = modelsDto?.defaultModelId ?: st.defaultModelId,
                     gatewayDefaultModel = settingsDto?.gatewayPrefs?.model
@@ -719,6 +739,298 @@ class ControlDeckController(
 
     fun dismissBanners() {
         _state.update { it.copy(errorBanner = null, infoBanner = null) }
+    }
+
+    // ── Group 4 & 5: Skills, Rules, CLI Settings, & Discover Plugins ────────
+
+    fun installDiscoveredPlugin(target: String) {
+        _state.update { it.copy(pluginTargetDraft = target) }
+        installPluginTarget()
+    }
+
+    fun openNewSkillSheet() {
+        _state.update {
+            it.copy(showSkillEditorSheet = true, skillForm = SkillEditorFormState(), errorBanner = null)
+        }
+    }
+
+    fun openEditSkillSheet(skill: SkillItemDto) {
+        if (!skill.editable) return
+        _state.update {
+            it.copy(
+                showSkillEditorSheet = true,
+                skillForm = SkillEditorFormState(
+                    isEditingExisting = true,
+                    slug = skill.slug,
+                    description = skill.description,
+                    content = skill.content,
+                ),
+                errorBanner = null,
+            )
+        }
+    }
+
+    fun dismissSkillEditorSheet() {
+        _state.update { it.copy(showSkillEditorSheet = false) }
+    }
+
+    fun updateSkillForm(transform: (SkillEditorFormState) -> SkillEditorFormState) {
+        _state.update { it.copy(skillForm = transform(it.skillForm)) }
+    }
+
+    fun submitSkillForm() {
+        val form = _state.value.skillForm
+        val slug = form.slug.trim()
+        if (!ControlDeckValidation.isValidAgentSlug(slug)) {
+            _state.update { it.copy(errorBanner = "Skill slug must match [a-z0-9][a-z0-9_-]{0,63}.") }
+            return
+        }
+        if (form.content.isBlank()) {
+            _state.update { it.copy(errorBanner = "Skill SKILL.md instructions cannot be empty.") }
+            return
+        }
+        scope.launch {
+            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            runCatching {
+                ecosystemApi.upsertSkill(
+                    UpsertSkillRequestDto(
+                        slug = slug,
+                        description = form.description.trim(),
+                        content = form.content,
+                    ),
+                )
+                ecosystemApi.listSkills()
+            }.onSuccess { refreshed ->
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        showSkillEditorSheet = false,
+                        skills = refreshed.items,
+                        infoBanner = "Saved skill '$slug'.",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+            }
+        }
+    }
+
+    fun requestDeleteSkill(slug: String) {
+        _state.update { it.copy(pendingDeleteSkillSlug = slug) }
+    }
+
+    fun cancelDeleteSkill() {
+        _state.update { it.copy(pendingDeleteSkillSlug = null) }
+    }
+
+    fun confirmDeleteSkill() {
+        val slug = _state.value.pendingDeleteSkillSlug ?: return
+        _state.update { it.copy(pendingDeleteSkillSlug = null) }
+        deleteSkill(slug)
+    }
+
+    fun deleteSkill(slug: String) {
+        scope.launch {
+            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            runCatching { ecosystemApi.deleteSkill(slug) }
+                .onSuccess {
+                    _state.update { st ->
+                        st.copy(
+                            isMutating = false,
+                            skills = st.skills.filterNot { it.slug == slug && it.editable },
+                            infoBanner = "Deleted skill '$slug'.",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                }
+        }
+    }
+
+    fun openNewRuleSheet() {
+        _state.update {
+            it.copy(showRuleEditorSheet = true, ruleForm = RuleEditorFormState(), errorBanner = null)
+        }
+    }
+
+    fun openEditRuleSheet(rule: RuleItemDto) {
+        _state.update {
+            it.copy(
+                showRuleEditorSheet = true,
+                ruleForm = RuleEditorFormState(
+                    isEditingExisting = true,
+                    slug = rule.slug,
+                    content = rule.content,
+                ),
+                errorBanner = null,
+            )
+        }
+    }
+
+    fun dismissRuleEditorSheet() {
+        _state.update { it.copy(showRuleEditorSheet = false) }
+    }
+
+    fun updateRuleForm(transform: (RuleEditorFormState) -> RuleEditorFormState) {
+        _state.update { it.copy(ruleForm = transform(it.ruleForm)) }
+    }
+
+    fun submitRuleForm() {
+        val form = _state.value.ruleForm
+        val slug = form.slug.trim()
+        if (slug != "gemini-global" && !ControlDeckValidation.isValidAgentSlug(slug)) {
+            _state.update { it.copy(errorBanner = "Rule slug must match [a-z0-9][a-z0-9_-]{0,63}.") }
+            return
+        }
+        if (form.content.isBlank()) {
+            _state.update { it.copy(errorBanner = "Rule markdown content cannot be empty.") }
+            return
+        }
+        scope.launch {
+            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            runCatching {
+                ecosystemApi.upsertRule(UpsertRuleRequestDto(slug = slug, content = form.content))
+                ecosystemApi.listRules()
+            }.onSuccess { refreshed ->
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        showRuleEditorSheet = false,
+                        rules = refreshed.items,
+                        infoBanner = "Saved rule '$slug'.",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+            }
+        }
+    }
+
+    fun requestDeleteRule(slug: String) {
+        _state.update { it.copy(pendingDeleteRuleSlug = slug) }
+    }
+
+    fun cancelDeleteRule() {
+        _state.update { it.copy(pendingDeleteRuleSlug = null) }
+    }
+
+    fun confirmDeleteRule() {
+        val slug = _state.value.pendingDeleteRuleSlug ?: return
+        _state.update { it.copy(pendingDeleteRuleSlug = null) }
+        deleteRule(slug)
+    }
+
+    fun deleteRule(slug: String) {
+        scope.launch {
+            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            runCatching { ecosystemApi.deleteRule(slug) }
+                .onSuccess {
+                    _state.update { st ->
+                        st.copy(
+                            isMutating = false,
+                            rules = st.rules.filterNot { it.slug == slug },
+                            infoBanner = "Deleted rule '$slug'.",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                }
+        }
+    }
+
+    fun requestOrUpdateCliBoolSetting(key: String, enabled: Boolean) {
+        val pending = when {
+            key == "enableTerminalSandbox" && !enabled -> PendingRiskyCliSetting(
+                key = key,
+                boolValue = false,
+                title = "Disable terminal sandbox?",
+                detail = "This updates ~/.gemini/antigravity-cli/settings.json on your host and disables OS sandboxing for Antigravity CLI commands.",
+            )
+            key == "allowNonWorkspaceAccess" && enabled -> PendingRiskyCliSetting(
+                key = key,
+                boolValue = true,
+                title = "Allow non-workspace access?",
+                detail = "This updates ~/.gemini/antigravity-cli/settings.json on your host and lets Antigravity CLI read and edit files outside project workspaces.",
+            )
+            key == "useG1Credits" && enabled -> PendingRiskyCliSetting(
+                key = key,
+                boolValue = true,
+                title = "Enable AI Credits overflow?",
+                detail = "This updates ~/.gemini/antigravity-cli/settings.json on your host and allows spending paid AI Credits when plan quota runs out.",
+            )
+            else -> null
+        }
+        if (pending != null) {
+            _state.update { it.copy(pendingRiskyCliSetting = pending) }
+        } else {
+            updateCliBoolSetting(key, enabled)
+        }
+    }
+
+    fun requestOrUpdateCliEnumSetting(key: String, value: String) {
+        val pending = when {
+            key == "toolPermission" && value == "always-proceed" -> PendingRiskyCliSetting(
+                key = key,
+                stringValue = value,
+                title = "Set host tools to Auto-proceed?",
+                detail = "This updates ~/.gemini/antigravity-cli/settings.json on your host so Antigravity CLI runs commands, web requests, and MCP tools without prompting.",
+            )
+            key == "agentMode" && value == "auto" -> PendingRiskyCliSetting(
+                key = key,
+                stringValue = value,
+                title = "Set default host mode to Auto?",
+                detail = "This updates ~/.gemini/antigravity-cli/settings.json on your host so new Antigravity CLI sessions default to auto-executing tools.",
+            )
+            else -> null
+        }
+        if (pending != null) {
+            _state.update { it.copy(pendingRiskyCliSetting = pending) }
+        } else {
+            updateCliEnumSetting(key, value)
+        }
+    }
+
+    fun cancelRiskyCliSetting() {
+        _state.update { it.copy(pendingRiskyCliSetting = null) }
+    }
+
+    fun confirmRiskyCliSetting() {
+        val pending = _state.value.pendingRiskyCliSetting ?: return
+        _state.update { it.copy(pendingRiskyCliSetting = null) }
+        when {
+            pending.boolValue != null -> updateCliBoolSetting(pending.key, pending.boolValue)
+            pending.stringValue != null -> updateCliEnumSetting(pending.key, pending.stringValue)
+        }
+    }
+
+    fun updateCliBoolSetting(key: String, enabled: Boolean) {
+        scope.launch {
+            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            val body = buildJsonObject { put(key, JsonPrimitive(enabled)) }
+            runCatching { ecosystemApi.patchCliSettings(body) }
+                .onSuccess { res ->
+                    _state.update { it.copy(isMutating = false, cliSettings = res.settings) }
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                }
+        }
+    }
+
+    fun updateCliEnumSetting(key: String, value: String) {
+        scope.launch {
+            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            val body = buildJsonObject { put(key, JsonPrimitive(value)) }
+            runCatching { ecosystemApi.patchCliSettings(body) }
+                .onSuccess { res ->
+                    _state.update { it.copy(isMutating = false, cliSettings = res.settings) }
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                }
+        }
     }
 
     private fun formatError(err: Throwable): String = when (err) {

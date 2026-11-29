@@ -101,6 +101,9 @@ object VoiceCommandParser {
         "rm ", "rm -", "sudo ", "mkfs", "dd ", "git push --force", "git push -f",
         "drop table", "truncate ", "chmod 777",
     )
+    private val negatedAllowRegex = Regex(
+        "\\b(don't|dont|do not|never|not|cannot|can't|cant)\\b.*\\b(allow|approve|proceed|go ahead|yes)\\b",
+    )
 
     fun isDestructiveCommand(commandSummary: String): Boolean {
         val low = commandSummary.lowercase(Locale.US)
@@ -122,7 +125,17 @@ object VoiceCommandParser {
         }
 
         if (hasPendingPermission) {
-            if (norm.contains("deny") || norm == "no" || norm.startsWith("no ") || norm.contains("reject") || norm.contains("cancel") || norm == "stop") {
+            if (norm.contains("deny") ||
+                norm == "no" ||
+                norm.startsWith("no ") ||
+                norm in setOf("nope", "nah", "don't", "dont", "do not", "never") ||
+                norm.contains("reject") ||
+                norm.contains("decline") ||
+                norm.contains("refuse") ||
+                norm.contains("cancel") ||
+                norm == "stop" ||
+                negatedAllowRegex.containsMatchIn(norm)
+            ) {
                 return VoiceIntent.PermissionDecision("deny")
             }
             if (norm.contains("always allow") || norm.contains("allow for this project") || norm.contains("allow for this workspace") || norm.contains("allow always")) {
@@ -208,6 +221,22 @@ class AndroidVoiceEngine(
                 pendingSpeechAfterInit?.let { queued ->
                     pendingSpeechAfterInit = null
                     speak(queued)
+                }
+            } else {
+                mainHandler.post {
+                    runCatching { tts?.shutdown() }
+                    tts = null
+                    ttsReady = false
+                    pendingSpeechAfterInit = null
+                    if (_state.value.isActive && _state.value.phase == VoiceModePhase.PROCESSING) {
+                        _state.update {
+                            it.copy(
+                                phase = VoiceModePhase.LISTENING,
+                                statusHint = if (it.micMuted) "Microphone muted" else "Listening. Ask anything.",
+                            )
+                        }
+                        if (!_state.value.micMuted) startListeningInternal()
+                    }
                 }
             }
         }
@@ -412,6 +441,48 @@ class AndroidVoiceEngine(
                 phase = VoiceModePhase.PROCESSING,
                 statusHint = hint,
             )
+        }
+    }
+
+    fun onPromptSubmissionFailed(errorMsg: String) {
+        mainHandler.post {
+            val cur = _state.value
+            if (!cur.isActive) return@post
+            val cleanErr = errorMsg.trim().ifEmpty { "Failed to send spoken prompt." }
+            if (!cur.agentMuted && ttsReady) {
+                _state.update {
+                    it.copy(
+                        errorMessage = cleanErr,
+                        statusHint = cleanErr,
+                    )
+                }
+                stopListeningInternal()
+                tts?.setSpeechRate(_state.value.speed)
+                val rc = tts?.speak(
+                    "Couldn't send that request.",
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "agt_err_${UUID.randomUUID()}",
+                )
+                if (rc != TextToSpeech.SUCCESS) {
+                    resumeListeningAfterFailure(cleanErr)
+                }
+            } else {
+                resumeListeningAfterFailure(cleanErr)
+            }
+        }
+    }
+
+    private fun resumeListeningAfterFailure(cleanErr: String) {
+        _state.update {
+            it.copy(
+                phase = VoiceModePhase.LISTENING,
+                errorMessage = cleanErr,
+                statusHint = if (it.micMuted) "Microphone muted" else "Send failed. Listening...",
+            )
+        }
+        if (!_state.value.micMuted) {
+            startListeningInternal()
         }
     }
 

@@ -81,9 +81,6 @@ fun SessionConsoleScreen(
     showBackButton: Boolean,
     onBack: () -> Unit,
     onRenameTitleClick: () -> Unit,
-    onTogglePin: () -> Unit = {},
-    onToggleArchive: () -> Unit = {},
-    onDeleteSession: () -> Unit = {},
     onUpdateRenameDraft: (String) -> Unit,
     onDismissRename: () -> Unit,
     onSubmitRename: () -> Unit,
@@ -114,8 +111,6 @@ fun SessionConsoleScreen(
     onDeleteQueueItem: (String) -> Unit,
     onSendQueueItemNow: (String) -> Unit,
     onDraftChange: (text: String, cursor: Int) -> Unit,
-    onSubmitSpokenPrompt: (String) -> Unit = {},
-    onAppendVoiceNotice: (label: String, message: String) -> Unit = { _, _ -> },
     onAttachBytes: (filename: String, declaredMime: String?, bytes: ByteArray) -> Unit,
     onRejectOversizedAttachment: (filename: String, sizeBytes: Long) -> Unit,
     onRemoveAttachment: (String) -> Unit,
@@ -125,6 +120,43 @@ fun SessionConsoleScreen(
     onSubmitPrompt: () -> Unit,
     onDismissErrorBanner: () -> Unit,
     modifier: Modifier = Modifier,
+    onTogglePin: () -> Unit = {},
+    onToggleArchive: () -> Unit = {},
+    onDeleteSession: () -> Unit = {},
+    onCompactNow: () -> Unit = {},
+    onQuickSwitchMode: (String) -> Unit = { mode -> onUpdateLiveConfig(null, null, mode) },
+    onQuoteText: (String) -> Unit = {},
+    onOpenChanges: () -> Unit = {},
+    onDismissChanges: () -> Unit = {},
+    onSelectChangesScope: (String) -> Unit = {},
+    onRefreshChanges: () -> Unit = {},
+    onStageGitPath: (String) -> Unit = {},
+    onUnstageGitPath: (String) -> Unit = {},
+    onDiscardGitPath: (String) -> Unit = {},
+    onCommentGitFile: (us.snakepit.gravitywell.ui.sessions.GitFileChangeDto) -> Unit = {},
+    onUpdateCommitMessage: (String) -> Unit = {},
+    onToggleCommitAmend: () -> Unit = {},
+    onCommitGitChanges: () -> Unit = {},
+    onPushGitChanges: () -> Unit = {},
+    onDismissGitNotice: () -> Unit = {},
+    onOpenCodeSearch: () -> Unit = {},
+    onDismissCodeSearch: () -> Unit = {},
+    onUpdateCodeSearchQuery: (String) -> Unit = {},
+    onSelectCodeSearchHit: (us.snakepit.gravitywell.ui.sessions.CodeSearchHitDto) -> Unit = {},
+    onSelectSideQuestionIndex: (Int) -> Unit = {},
+    onPromoteSideQuestion: (SideQuestionRecord) -> Unit = {},
+    onDismissSideQuestion: () -> Unit = {},
+    onOpenSwarmBoard: () -> Unit = {},
+    onDismissSwarmBoard: () -> Unit = {},
+    onRefreshSubagents: () -> Unit = {},
+    onOpenSubagentTranscript: (String) -> Unit = {},
+    onBackToSubagents: () -> Unit = {},
+    onMessageWorker: (String) -> Unit = {},
+    onApproveArtifact: (String) -> Unit = {},
+    onCommentArtifact: (String, String) -> Unit = { _, _ -> },
+    onSubmitSpokenPrompt: (spokenText: String, onError: (String) -> Unit) -> Unit = { _, _ -> },
+    onAppendVoiceNotice: (label: String, message: String) -> Unit = { _, _ -> },
+    onSelectAtMention: (AtMentionCandidate) -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -135,6 +167,7 @@ fun SessionConsoleScreen(
 
     val listState = rememberLazyListState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var stepsChecklistExpanded by remember { mutableStateOf(false) }
     var pendingMicAction by remember { mutableStateOf<String?>(null) }
     var dictationBaseDraft by remember { mutableStateOf("") }
     var lastSpokenProseId by remember { mutableStateOf<String?>(null) }
@@ -190,7 +223,9 @@ fun SessionConsoleScreen(
                     }
                     is VoiceIntent.PromptText -> {
                         engineRef?.setWorkingHint("Working on your request...")
-                        latestOnSubmitSpoken(intent.text)
+                        latestOnSubmitSpoken(intent.text) { errMsg ->
+                            engineRef?.onPromptSubmissionFailed(errMsg)
+                        }
                     }
                 }
             },
@@ -343,7 +378,7 @@ fun SessionConsoleScreen(
             .fillMaxSize()
             .background(colors.chassisVoid),
     ) {
-        // 1. Clean Single-Row Chat Header with Tappable Model Pill
+        // 1. Clean Single-Row Chat Header with Tappable Model Pill & Persistent Context Bar
         ConsoleTopBar(
             title = state.session.title,
             modelId = state.session.modelId,
@@ -352,6 +387,7 @@ fun SessionConsoleScreen(
             usage = state.session.usage,
             streamIndicator = state.streamIndicator,
             isTurnActive = state.session.isTurnActive,
+            isVoiceModeActive = voiceState.isActive,
             isPinned = state.session.isPinned,
             isArchived = state.session.isArchived,
             showBackButton = showBackButton,
@@ -361,7 +397,12 @@ fun SessionConsoleScreen(
             onToggleArchive = onToggleArchive,
             onRequestDelete = { showDeleteConfirm = true },
             onOpenConfigSheet = onOpenConfigSheet,
+            onQuickSwitchMode = onQuickSwitchMode,
+            onToggleVoiceMode = { requestOrRunMicAction("voice") },
             onCancelTurn = onCancelTurn,
+            onOpenChanges = onOpenChanges,
+            onOpenCodeSearch = onOpenCodeSearch,
+            onOpenSwarmBoard = onOpenSwarmBoard,
             onOpenArtifacts = onOpenArtifacts,
             onOpenWorkspaceRules = onOpenWorkspaceRules,
             onCloseSession = onCloseSession,
@@ -379,6 +420,7 @@ fun SessionConsoleScreen(
                         uiScope.launch { listState.animateScrollToItem(idx) }
                     }
                 },
+                onOpenSwarmBoard = onOpenSwarmBoard,
             )
             HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
         }
@@ -488,8 +530,8 @@ fun SessionConsoleScreen(
                         key = { it.id },
                     ) { entry ->
                         when (entry) {
-                            is LedgerItem.UserTurn -> UserTurnStratum(entry)
-                            is LedgerItem.AgentProse -> AgentProseStratum(entry)
+                            is LedgerItem.UserTurn -> UserTurnStratum(entry, onQuote = onQuoteText)
+                            is LedgerItem.AgentProse -> AgentProseStratum(entry, onQuote = onQuoteText)
                             is LedgerItem.ThoughtBlock -> {
                                 val isExpanded = entry.id in state.expandedThoughtIds
                                 ThoughtStratum(
@@ -523,7 +565,7 @@ fun SessionConsoleScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(spacing.touchFloor)
                         .clip(CircleShape)
                         .background(colors.stratumRaised)
                         .border(spacing.hairlineWidth, colors.hairlineStrong, CircleShape)
@@ -550,6 +592,7 @@ fun SessionConsoleScreen(
         state.session.pendingPermissions.firstOrNull()?.let { perm ->
             DockedPermissionGateBar(
                 permission = perm,
+                workspaceName = state.session.cwd.takeIf { it.isNotBlank() }?.let(::basenameOfPath),
                 onResolve = { decision, optionId ->
                     onResolvePermission(perm.requestId, decision, optionId)
                 },
@@ -566,6 +609,18 @@ fun SessionConsoleScreen(
                 onResolve = { action ->
                     onResolveQuestion(qst.requestId, action)
                 },
+            )
+        }
+
+        // 4b. Live Agent Step Checklist (from update_steps tool calls)
+        if (
+            state.session.planSteps.isNotEmpty() &&
+            (state.session.isTurnActive || state.session.planSteps.any { it.status == "in_progress" || it.status == "pending" })
+        ) {
+            LiveStepChecklistBar(
+                steps = state.session.planSteps,
+                expanded = stepsChecklistExpanded,
+                onToggleExpanded = { stepsChecklistExpanded = !stepsChecklistExpanded },
             )
         }
 
@@ -603,6 +658,17 @@ fun SessionConsoleScreen(
             )
         }
 
+        // 5c. Floating /btw Side Question Card (non-blocking alongside active turns)
+        if (state.showSideQuestionCard && state.sideQuestionHistory.isNotEmpty()) {
+            SideQuestionFloatingCard(
+                history = state.sideQuestionHistory,
+                activeIndex = state.activeSideQuestionIndex,
+                onSelectIndex = onSelectSideQuestionIndex,
+                onPromoteToComposer = onPromoteSideQuestion,
+                onDismiss = onDismissSideQuestion,
+            )
+        }
+
         // 6. Two-Tier Rounded Chat Composer Dock
         ThumbZoneComposerDock(
             draftText = state.draftText,
@@ -612,6 +678,7 @@ fun SessionConsoleScreen(
             attachments = state.draftAttachments,
             attachmentThumbnails = state.attachmentThumbnails,
             atFileCandidates = state.atFileCandidates,
+            atMentionCandidates = state.atMentionCandidates,
             slashCommands = slashCommands,
             isVoiceModeActive = voiceState.isActive,
             isDictating = voiceState.isDictating,
@@ -621,6 +688,7 @@ fun SessionConsoleScreen(
             onToggleSlashBar = onToggleSlashBar,
             onSelectSlashCommand = onSelectSlashCommand,
             onSelectAtFile = onSelectAtFile,
+            onSelectAtMention = onSelectAtMention,
             onToggleDictation = { requestOrRunMicAction("dictate") },
             onToggleVoiceMode = { requestOrRunMicAction("voice") },
             onSubmit = onSubmitPrompt,
@@ -726,8 +794,69 @@ fun SessionConsoleScreen(
         SessionConfigSheet(
             session = state.session,
             streamIndicator = state.streamIndicator,
+            hostAvailableModels = state.hostAvailableModels,
             onUpdateConfig = onUpdateLiveConfig,
+            onCompactNow = onCompactNow,
             onDismiss = onDismissConfigSheet,
+        )
+    }
+
+    if (state.showChangesSheet) {
+        GitChangesReviewSheet(
+            scope = state.changesScope,
+            changes = state.gitChanges,
+            isLoading = state.isLoadingChanges,
+            isRunningAction = state.isRunningGitAction,
+            notice = state.gitActionNotice,
+            commitMessage = state.commitMessageDraft,
+            commitAmend = state.commitAmend,
+            onSelectScope = onSelectChangesScope,
+            onRefresh = onRefreshChanges,
+            onStagePath = onStageGitPath,
+            onUnstagePath = onUnstageGitPath,
+            onDiscardPath = onDiscardGitPath,
+            onCommentFile = onCommentGitFile,
+            onUpdateCommitMessage = onUpdateCommitMessage,
+            onToggleAmend = onToggleCommitAmend,
+            onCommit = onCommitGitChanges,
+            onPush = onPushGitChanges,
+            onDismissNotice = onDismissGitNotice,
+            onDismiss = onDismissChanges,
+        )
+    }
+
+    if (state.showCodeSearchSheet) {
+        WorkspaceCodeSearchSheet(
+            query = state.codeSearchQuery,
+            results = state.codeSearchResults,
+            truncated = state.codeSearchTruncated,
+            isSearching = state.isSearchingCode,
+            onQueryChange = onUpdateCodeSearchQuery,
+            onSelectHit = onSelectCodeSearchHit,
+            onDismiss = onDismissCodeSearch,
+        )
+    }
+
+    if (state.showSwarmSheet) {
+        SwarmBoardSheet(
+            liveWorkers = state.session.swarmWorkers,
+            subagents = state.subagents,
+            isLoadingSubagents = state.isLoadingSubagents,
+            selectedTranscript = state.selectedSubagentTranscript,
+            isLoadingTranscript = state.isLoadingSubagentTranscript,
+            onRefresh = onRefreshSubagents,
+            onOpenSubagentTranscript = onOpenSubagentTranscript,
+            onBackToMembers = onBackToSubagents,
+            onMessageWorker = onMessageWorker,
+            onJumpToWorkerTool = { worker ->
+                onDismissSwarmBoard()
+                onExpandSwarmTool(worker.ledgerItemId)
+                val idx = state.session.ledger.indexOfFirst { it.id == worker.ledgerItemId }
+                if (idx >= 0) {
+                    uiScope.launch { listState.animateScrollToItem(idx) }
+                }
+            },
+            onDismiss = onDismissSwarmBoard,
         )
     }
 
@@ -738,6 +867,8 @@ fun SessionConsoleScreen(
             selectedArtifact = state.selectedArtifact,
             onSelectArtifact = onSelectArtifact,
             onBackToList = onBackToArtifactList,
+            onApproveArtifact = onApproveArtifact,
+            onCommentArtifact = onCommentArtifact,
             onDismiss = onDismissArtifacts,
         )
     }

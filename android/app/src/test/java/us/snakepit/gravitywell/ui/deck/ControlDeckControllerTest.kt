@@ -326,6 +326,30 @@ class ControlDeckControllerTest {
             controller.updateGatewayDefaultModel("claude-sonnet-5-5", "medium")
             awaitCondition { controller.state.value.gatewayDefaultModel == "claude-sonnet-5-5" }
             assertEquals("medium", controller.state.value.gatewayDefaultThoughtLevel)
+
+            // Risk-raising CLI settings require explicit confirmation; safe changes apply immediately
+            controller.requestOrUpdateCliBoolSetting("enableTerminalSandbox", false)
+            assertNotNull(controller.state.value.pendingRiskyCliSetting)
+            assertFalse(recordedCalls.any { it.first == "PATCH" && it.second == "/api/ecosystem/cli-settings" })
+            controller.cancelRiskyCliSetting()
+            assertEquals(null, controller.state.value.pendingRiskyCliSetting)
+
+            controller.requestOrUpdateCliEnumSetting("toolPermission", "always-proceed")
+            assertNotNull(controller.state.value.pendingRiskyCliSetting)
+            controller.cancelRiskyCliSetting()
+
+            // Skill & rule delete actions require confirmation before issuing DELETE
+            controller.requestDeleteSkill("my-skill")
+            assertEquals("my-skill", controller.state.value.pendingDeleteSkillSlug)
+            assertFalse(recordedCalls.any { it.first == "DELETE" && it.second == "/api/ecosystem/skills/my-skill" })
+            controller.cancelDeleteSkill()
+            assertEquals(null, controller.state.value.pendingDeleteSkillSlug)
+
+            controller.requestDeleteRule("style")
+            assertEquals("style", controller.state.value.pendingDeleteRuleSlug)
+            assertFalse(recordedCalls.any { it.first == "DELETE" && it.second == "/api/ecosystem/rules/style" })
+            controller.cancelDeleteRule()
+            assertEquals(null, controller.state.value.pendingDeleteRuleSlug)
         } finally {
             scope.cancel()
             server.close()

@@ -846,6 +846,68 @@ class KeepaliveAndNotificationTest {
         }
     }
 
+    @Test
+    fun `extractPermissionSummary reads ACP camelCase rawInput CommandLine cmd and snake_case raw_input`() {
+        val camelCommandLine = buildJsonObject {
+            put(
+                "tool_call",
+                buildJsonObject {
+                    put("kind", "execute")
+                    put("title", "Run command")
+                    put(
+                        "rawInput",
+                        buildJsonObject {
+                            put("CommandLine", "pytest -q gateway/tests/test_actions.py")
+                        },
+                    )
+                },
+            )
+        }
+        assertEquals(
+            "EXECUTE · pytest -q gateway/tests/test_actions.py",
+            KeepaliveCoordinator.extractPermissionSummary(camelCommandLine),
+        )
+
+        val camelCmd = buildJsonObject {
+            put(
+                "tool_call",
+                buildJsonObject {
+                    put("kind", "execute")
+                    put("title", "Run command")
+                    put(
+                        "rawInput",
+                        buildJsonObject {
+                            put("cmd", "curl -H \"Authorization: Bearer gwt_secret123456\" https://example.com")
+                        },
+                    )
+                },
+            )
+        }
+        val redactedSummary = KeepaliveCoordinator.extractPermissionSummary(camelCmd)
+        assertTrue(redactedSummary.startsWith("EXECUTE · curl -H"))
+        assertFalse("Secret token inside rawInput must be scrubbed", redactedSummary.contains("gwt_secret123456"))
+
+        val snakeFallback = buildJsonObject {
+            put(
+                "tool_call",
+                buildJsonObject {
+                    put("kind", "bash")
+                    put("title", "Shell")
+                    put(
+                        "raw_input",
+                        buildJsonObject {
+                            put("command", "git status -s")
+                        },
+                    )
+                },
+            )
+        }
+        assertEquals(
+            "BASH · git status -s",
+            KeepaliveCoordinator.extractPermissionSummary(snakeFallback),
+        )
+    }
+
     private fun findAppDir(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").canonicalFile
         while (dir != null) {

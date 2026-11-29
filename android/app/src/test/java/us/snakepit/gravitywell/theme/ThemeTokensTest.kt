@@ -29,7 +29,7 @@ class ThemeTokensTest {
 
         assertEquals(Color(0xFFEDF2F7), c.inkPrimary)
         assertEquals(Color(0xFF9BA7BA), c.inkSecondary)
-        assertEquals(Color(0xFF6E7B90), c.inkMuted)
+        assertEquals(Color(0xFF8492A6), c.inkMuted)
         assertEquals(Color(0xFF0B0E14), c.inkInverse)
 
         assertEquals(Color(0xFF38BDF8), c.signalCyan)

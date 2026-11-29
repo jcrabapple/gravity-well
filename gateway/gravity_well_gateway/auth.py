@@ -24,6 +24,8 @@ FORBIDDEN_QUERY_KEYS: frozenset[str] = frozenset(
 
 WS_TICKET_TTL_SECONDS = 30
 WS_TICKET_MAX_ACTIVE = 1024
+AUTH_FAIL_WINDOW_SECONDS = 60.0
+AUTH_FAIL_MAX_ATTEMPTS = 25
 
 
 @dataclass(frozen=True)
@@ -90,12 +92,49 @@ class AuthManager:
         env: Mapping[str, str] | None = None,
         ticket_ttl_seconds: int = WS_TICKET_TTL_SECONDS,
         max_tickets: int = WS_TICKET_MAX_ACTIVE,
+        fail_window_seconds: float = AUTH_FAIL_WINDOW_SECONDS,
+        fail_max_attempts: int = AUTH_FAIL_MAX_ATTEMPTS,
     ) -> None:
         self._config = config
         self._ticket_ttl_seconds = ticket_ttl_seconds
         self._max_tickets = max_tickets
+        self._fail_window_seconds = fail_window_seconds
+        self._fail_max_attempts = fail_max_attempts
+        self._failed_attempts: dict[str, list[float]] = {}
         self._tickets: dict[str, _TicketEntry] = {}
         self._token = self._load_or_mint_token(os.environ if env is None else env)
+
+    def _check_auth_rate_limit(self, client_key: str | None) -> None:
+        if not client_key:
+            return
+        now = time.monotonic()
+        cutoff = now - self._fail_window_seconds
+        recent = [ts for ts in self._failed_attempts.get(client_key, ()) if ts > cutoff]
+        if recent:
+            self._failed_attempts[client_key] = recent
+        else:
+            self._failed_attempts.pop(client_key, None)
+        if len(recent) >= self._fail_max_attempts:
+            raise GatewayError(
+                429,
+                "too_many_requests",
+                "Too many failed authentication attempts. Please wait a minute and retry.",
+            )
+
+    def _record_auth_failure(self, client_key: str | None) -> None:
+        if not client_key:
+            return
+        now = time.monotonic()
+        cutoff = now - self._fail_window_seconds
+        recent = [ts for ts in self._failed_attempts.get(client_key, ()) if ts > cutoff]
+        recent.append(now)
+        self._failed_attempts[client_key] = recent
+        if len(self._failed_attempts) > 1024:
+            self._failed_attempts.pop(next(iter(self._failed_attempts)), None)
+
+    def _clear_auth_failures(self, client_key: str | None) -> None:
+        if client_key:
+            self._failed_attempts.pop(client_key, None)
 
     def _load_or_mint_token(self, env: Mapping[str, str]) -> str:
         override = (env.get(TOKEN_VAR_NAME) or "").strip()
@@ -205,17 +244,30 @@ class AuthManager:
                 tickets.append(raw_v)
         return tickets
 
-    def authenticate_authorization_value(self, auth_header: str | None) -> None:
+    def authenticate_authorization_value(
+        self,
+        auth_header: str | None,
+        *,
+        client_key: str | None = None,
+    ) -> None:
+        self._check_auth_rate_limit(client_key)
         if not auth_header:
+            self._record_auth_failure(client_key)
             raise GatewayError(401, "unauthorized", "Missing or invalid bearer token.")
         scheme, sep, credentials = auth_header.partition(" ")
         if not sep or scheme.lower() != "bearer" or not credentials.strip():
+            self._record_auth_failure(client_key)
             raise GatewayError(401, "unauthorized", "Missing or invalid bearer token.")
         if not self.verify_bearer(credentials.strip()):
+            self._record_auth_failure(client_key)
             raise GatewayError(401, "unauthorized", "Missing or invalid bearer token.")
+        self._clear_auth_failures(client_key)
 
     def authenticate_websocket_scope(self, scope: Mapping[str, Any]) -> None:
         """Authenticate an incoming ASGI WebSocket upgrade via Bearer header or single-use ticket."""
+        client = scope.get("client")
+        client_key = str(client[0]) if isinstance(client, (list, tuple)) and client else None
+        self._check_auth_rate_limit(client_key)
         raw_qs = (scope.get("query_string") or b"").decode("latin-1")
         pairs = parse_qsl(raw_qs, keep_blank_values=True)
         tickets = self.check_query_pairs(pairs, allow_ticket=True)
@@ -227,15 +279,17 @@ class AuthManager:
                 break
 
         if auth_header is not None:
-            self.authenticate_authorization_value(auth_header)
+            self.authenticate_authorization_value(auth_header, client_key=client_key)
             return
 
         if len(tickets) != 1 or not self.consume_ws_ticket(tickets[0]):
+            self._record_auth_failure(client_key)
             raise GatewayError(
                 401,
                 "unauthorized",
                 "Missing, expired, or already-used WebSocket ticket.",
             )
+        self._clear_auth_failures(client_key)
 
 
 def require_auth(request: Request) -> None:
@@ -243,7 +297,8 @@ def require_auth(request: Request) -> None:
     auth_mgr: AuthManager = request.app.state.auth
     raw_qs = (request.scope.get("query_string") or b"").decode("latin-1")
     auth_mgr.check_query_pairs(parse_qsl(raw_qs, keep_blank_values=True), allow_ticket=False)
-    auth_mgr.authenticate_authorization_value(request.headers.get("authorization"))
+    client_host = request.client.host if request.client else None
+    auth_mgr.authenticate_authorization_value(request.headers.get("authorization"), client_key=client_host)
 
 
 class AuthGateASGIWrapper:

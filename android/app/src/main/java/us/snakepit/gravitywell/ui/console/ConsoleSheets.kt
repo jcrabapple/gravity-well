@@ -30,7 +30,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
@@ -63,7 +70,9 @@ import us.snakepit.gravitywell.ui.sessions.PermissionRuleDto
 fun SessionConfigSheet(
     session: ReducedSessionState,
     streamIndicator: ConsoleStreamIndicator = ConsoleStreamIndicator.LIVE,
+    hostAvailableModels: List<String> = emptyList(),
     onUpdateConfig: (model: String?, thoughtLevel: String?, mode: String?) -> Unit,
+    onCompactNow: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val colors = GravityWellTheme.colors
@@ -74,21 +83,24 @@ fun SessionConfigSheet(
     val modelOption = session.configOptions.firstOrNull { it.id == "model" }
     val modelChoices = buildList {
         modelOption?.options?.map { it.value }?.forEach { add(it) }
-        addAll(listOf("gemini-4-neon", "gemini-3.8-flash", "claude-sonnet-5-5"))
+        hostAvailableModels.forEach { add(it) }
         if (session.modelId.isNotBlank()) add(session.modelId)
+        if (isEmpty()) {
+            addAll(listOf("gemini-4-neon", "gemini-3.8-flash", "claude-sonnet-5-5"))
+        }
     }.distinct()
 
     val thoughtChoices = listOf(
-        "low" to "Low",
-        "medium" to "Medium",
-        "high" to "High",
-        "xhigh" to "Max",
+        "low" to formatThoughtLevelLabel("low"),
+        "medium" to formatThoughtLevelLabel("medium"),
+        "high" to formatThoughtLevelLabel("high"),
+        "xhigh" to formatThoughtLevelLabel("xhigh"),
     )
     val modeChoices = listOf(
-        Triple("default", "Ask before tools", "Prompt for approval before running mutating tools"),
-        Triple("accept-edits", "Accept file edits", "Auto-accept workspace edits; ask before commands"),
-        Triple("auto", "Auto-run tools", "Automatically executes tools without asking"),
-        Triple("plan", "Plan only", "Read-only planning and architecture pass"),
+        Triple("default", formatModeLabel("default"), "Prompt for approval before running mutating tools"),
+        Triple("accept-edits", formatModeLabel("accept-edits"), "Auto-accept workspace edits; ask before commands"),
+        Triple("auto", formatModeLabel("auto"), "Automatically executes tools without asking"),
+        Triple("plan", formatModeLabel("plan"), "Read-only planning and architecture pass"),
     )
 
     val fillFraction = if (session.usage.size > 0L) {
@@ -209,11 +221,55 @@ fun SessionConfigSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+                val userCount = session.ledger.count { it is LedgerItem.UserTurn }
+                val agentCount = session.ledger.count { it is LedgerItem.AgentProse }
+                val toolCount = session.ledger.count { it is LedgerItem.ToolCallBlock }
+                val thoughtCount = session.ledger.count { it is LedgerItem.ThoughtBlock }
+                val remainingTokens = (session.usage.size - session.usage.used).coerceAtLeast(0L)
+                val pctUsed = if (session.usage.size > 0L) {
+                    ((session.usage.used.toDouble() / session.usage.size.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+                } else {
+                    0
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "$pctUsed% used · ${formatTokenCompact(remainingTokens)} free",
+                            style = type.monoMicro,
+                            color = colors.inkSecondary,
+                        )
+                        Text(
+                            text = "$userCount user · $agentCount replies · $toolCount tools · $thoughtCount thoughts",
+                            style = type.labelSmallUi,
+                            color = colors.inkMuted,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onCompactNow,
+                        shape = shapes.pill,
+                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("/compact", style = type.monoMicro, color = colors.signalCyan)
+                    }
+                }
             }
 
             // 1. Model Family
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 Text("Model", style = type.labelUi, color = colors.inkSecondary)
+                if (session.isTurnActive) {
+                    Text(
+                        text = "Turn in progress — model or mode changes apply to the next turn or follow-up.",
+                        style = type.labelSmallUi,
+                        color = colors.signalCyan,
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     modelChoices.forEach { m ->
                         val selected = session.modelId == m
@@ -353,12 +409,17 @@ fun BrainArtifactViewerSheet(
     selectedArtifact: LoadedBrainArtifact?,
     onSelectArtifact: (ArtifactItemDto) -> Unit,
     onBackToList: () -> Unit,
+    onApproveArtifact: (String) -> Unit = {},
+    onCommentArtifact: (String, String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    var copiedArtifact by remember(selectedArtifact?.item?.path) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -570,6 +631,60 @@ fun BrainArtifactViewerSheet(
                             )
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = { onApproveArtifact(selectedArtifact.item.path) },
+                            shape = shapes.pill,
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.signalEmerald,
+                                contentColor = colors.inkInverse,
+                            ),
+                            modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Send approval", style = type.labelUi)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onCommentArtifact(
+                                    selectedArtifact.item.path,
+                                    selectedArtifact.textContent.orEmpty().take(240),
+                                )
+                            },
+                            shape = shapes.pill,
+                            border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.signalCyanDim,
+                                contentColor = colors.signalCyan,
+                            ),
+                            modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(Icons.Rounded.FormatQuote, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Feedback", style = type.labelUi)
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(selectedArtifact.textContent.orEmpty()))
+                                copiedArtifact = true
+                            },
+                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = if (copiedArtifact) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy artifact",
+                                tint = if (copiedArtifact) colors.signalEmerald else colors.inkSecondary,
+                            )
+                        }
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(spacing.sm))
@@ -672,9 +787,33 @@ fun WorkspaceRulesSheet(
 internal fun formatModelDisplayName(rawModelId: String): String {
     val clean = rawModelId.trim()
     if (clean.isEmpty()) return "Default model"
-    return clean.split('-', '_')
-        .filter { it.isNotBlank() }
-        .joinToString(" ") { part ->
-            part.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() }
+    val tokens = clean.split('-', '_').filter { it.isNotBlank() }
+    val merged = mutableListOf<String>()
+    for (token in tokens) {
+        val isDigitsOnly = token.all { it.isDigit() }
+        val prev = merged.lastOrNull()
+        val prevIsNumeric = prev != null && prev.all { it.isDigit() || it == '.' } && prev.any { it.isDigit() }
+        if (isDigitsOnly && prevIsNumeric) {
+            merged[merged.lastIndex] = "$prev.$token"
+        } else {
+            merged += token.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() }
         }
+    }
+    return merged.joinToString(" ")
+}
+
+internal fun formatThoughtLevelLabel(rawLevel: String): String = when (rawLevel.trim().lowercase()) {
+    "" -> "Default"
+    "low" -> "Low"
+    "medium", "med" -> "Med"
+    "high" -> "High"
+    "xhigh" -> "XHigh"
+    else -> rawLevel.trim()
+}
+
+internal fun formatModeLabel(rawModeId: String): String = when (rawModeId.trim().lowercase()) {
+    "accept-edits" -> "Accept edits"
+    "auto" -> "Auto"
+    "plan" -> "Plan"
+    else -> "Ask"
 }

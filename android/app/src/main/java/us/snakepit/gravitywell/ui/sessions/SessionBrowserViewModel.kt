@@ -3,6 +3,7 @@ package us.snakepit.gravitywell.ui.sessions
 import androidx.compose.runtime.Immutable
 import java.io.File
 import java.time.Instant
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,7 +17,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.decodeFromJsonElement
+import us.snakepit.gravitywell.cache.CachedComposerDraft
 import us.snakepit.gravitywell.cache.CachedHost
+import us.snakepit.gravitywell.cache.CachedQuickNote
 import us.snakepit.gravitywell.cache.CachedSession
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.CapabilitiesDto
@@ -28,6 +31,7 @@ import us.snakepit.gravitywell.net.RenameSessionRequest
 import us.snakepit.gravitywell.net.ResumeSessionRequest
 import us.snakepit.gravitywell.net.SessionListItemDto
 import us.snakepit.gravitywell.net.SessionSnapshotDto
+import us.snakepit.gravitywell.net.SubmitPromptRequest
 import us.snakepit.gravitywell.net.WsServerFrame
 
 enum class SessionScopeFilter(val queryParam: String, val label: String) {
@@ -67,12 +71,37 @@ data class NewSessionFormState(
     val addDirs: List<String> = emptyList(),
     val addDirDraft: String = "",
     val title: String = "",
-    val model: String = "gemini-4-neon",
-    val thoughtLevel: String = "high",
+    val model: String = "",
+    val thoughtLevel: String = "",
     val mode: String = "default",
     val agent: String = "",
     val sandbox: Boolean = false,
+    val createWorktree: Boolean = false,
+    val worktreeBranch: String = "",
+    val sourceQuickNoteId: String? = null,
+    val initialPrompt: String = "",
+    val sendInitialPromptImmediately: Boolean = true,
     val isSubmitting: Boolean = false,
+    val error: String? = null,
+)
+
+enum class FolderPickerTarget {
+    PRIMARY_CWD,
+    EXTRA_DIR,
+}
+
+@Immutable
+data class FolderPickerState(
+    val isOpen: Boolean = false,
+    val targetField: FolderPickerTarget = FolderPickerTarget.PRIMARY_CWD,
+    val currentPath: String = "",
+    val parentPath: String? = null,
+    val isCurrentGitRepo: Boolean = false,
+    val shortcuts: List<DirectoryShortcutDto> = emptyList(),
+    val items: List<DirectoryEntryDto> = emptyList(),
+    val filterQuery: String = "",
+    val showHidden: Boolean = false,
+    val isLoading: Boolean = false,
     val error: String? = null,
 )
 
@@ -86,9 +115,14 @@ data class SessionBrowserUiState(
     val searchQuery: String = "",
     val selectedWorkspaceCwd: String? = null,
     val availableWorkspaces: List<String> = emptyList(),
+    val availableModels: List<String> = emptyList(),
+    val gatewayDefaultModel: String? = null,
     val sessions: List<SessionBrowserItem> = emptyList(),
+    val totalSessions: Int = 0,
+    val isLoadingMore: Boolean = false,
     val externalSessions: List<ExternalSessionPresenceDto> = emptyList(),
     val radarExpanded: Boolean = false,
+    val quickNotesBannerExpanded: Boolean = false,
     val isLoading: Boolean = false,
     val errorBanner: String? = null,
     val infoNotice: String? = null,
@@ -100,9 +134,14 @@ data class SessionBrowserUiState(
     val isDeleting: Boolean = false,
     val showNewSessionSheet: Boolean = false,
     val newSessionForm: NewSessionFormState = NewSessionFormState(),
+    val folderPicker: FolderPickerState = FolderPickerState(),
+    val quickNote: QuickNoteUiState = QuickNoteUiState(),
 ) {
     val unsupervisedExternalCount: Int
         get() = externalSessions.count { !it.supervised }
+
+    val hasMoreSessions: Boolean
+        get() = totalSessions > sessions.size
 }
 
 class SessionBrowserController(
@@ -130,6 +169,7 @@ class SessionBrowserController(
     val state: StateFlow<SessionBrowserUiState> = _state.asStateFlow()
 
     private var searchJob: Job? = null
+    private var refreshJob: Job? = null
 
     init {
         hydrateFromCache()
@@ -154,18 +194,21 @@ class SessionBrowserController(
         }
         val items = filtered.map { it.toBrowserItem() }
         val workspaces = collectWorkspaces(cacheStore.listSessions(host.hostId).map { it.cwd }, host.defaultCwd)
+        val notes = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(emptyList())
         _state.update {
             it.copy(
                 sessions = items,
                 availableWorkspaces = workspaces,
+                quickNote = it.quickNote.copy(savedNotes = notes),
             )
         }
     }
 
     fun refresh() {
         val snap = _state.value
+        refreshJob?.cancel()
         _state.update { it.copy(isLoading = true, errorBanner = null) }
-        scope.launch {
+        refreshJob = scope.launch {
             try {
                 val res = gatewayApi.listSessions(
                     status = snap.scope.queryParam,
@@ -183,13 +226,19 @@ class SessionBrowserController(
                 }
                 val allKnownCwds = (cacheStore.listSessions(host.hostId).map { it.cwd } + mapped.map { it.cwd })
                 val workspaces = collectWorkspaces(allKnownCwds, host.defaultCwd)
-                _state.update {
-                    it.copy(
-                        sessions = mapped,
-                        availableWorkspaces = workspaces,
-                        isLoading = false,
-                        errorBanner = null,
-                    )
+                _state.update { cur ->
+                    if (cur.scope != snap.scope || cur.selectedWorkspaceCwd != snap.selectedWorkspaceCwd) {
+                        cur.copy(availableWorkspaces = workspaces, isLoading = false)
+                    } else {
+                        cur.copy(
+                            sessions = mapped,
+                            totalSessions = maxOf(res.total, mapped.size),
+                            availableWorkspaces = workspaces,
+                            isLoading = false,
+                            isLoadingMore = false,
+                            errorBanner = null,
+                        )
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -207,6 +256,84 @@ class SessionBrowserController(
             runCatching {
                 val obs = supplementaryApi.getObservatoryStatus()
                 _state.update { it.copy(externalSessions = obs.externalSessions) }
+            }
+
+            // Refresh dynamic host model catalog for New Chat sheet
+            refreshAvailableModelsInternal()
+        }
+    }
+
+    private suspend fun refreshAvailableModelsInternal() {
+        runCatching {
+            val res = supplementaryApi.listAvailableModels()
+            val models = buildList {
+                res.items.map { it.family.ifBlank { it.modelId }.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { add(it) }
+                res.gatewayDefaultModel?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+                res.defaultModelId?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            }.distinct()
+            val gwDefault = res.gatewayDefaultModel?.trim()?.ifEmpty { null }
+                ?: res.defaultModelId?.trim()?.ifEmpty { null }
+            if (models.isNotEmpty() || gwDefault != null) {
+                _state.update { cur ->
+                    cur.copy(
+                        availableModels = if (models.isNotEmpty()) models else cur.availableModels,
+                        gatewayDefaultModel = gwDefault ?: cur.gatewayDefaultModel,
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMore() {
+        val snap = _state.value
+        if (snap.isLoading || snap.isLoadingMore || !snap.hasMoreSessions) return
+        val nextOffset = snap.sessions.size
+        _state.update { it.copy(isLoadingMore = true, errorBanner = null) }
+        scope.launch {
+            try {
+                val res = gatewayApi.listSessions(
+                    status = snap.scope.queryParam,
+                    query = snap.searchQuery.trim().ifEmpty { null },
+                    cwd = snap.selectedWorkspaceCwd,
+                    limit = 100,
+                    offset = nextOffset,
+                )
+                val existingById = cacheStore.listSessions(host.hostId).associateBy { it.sessionId }
+                val newPage = res.items.map { dto ->
+                    val existing = existingById[dto.sessionId]
+                    val titleSource = existing?.titleSource ?: "acp"
+                    cacheStore.upsertSession(dto.toCachedSession(host.hostId, existing))
+                    dto.toBrowserItem(titleSource = titleSource)
+                }
+                _state.update { cur ->
+                    if (cur.scope != snap.scope || cur.selectedWorkspaceCwd != snap.selectedWorkspaceCwd) {
+                        cur.copy(isLoadingMore = false)
+                    } else {
+                        val seen = cur.sessions.map { it.sessionId }.toHashSet()
+                        val merged = cur.sessions + newPage.filter { seen.add(it.sessionId) }
+                        val workspaces = collectWorkspaces(
+                            (cur.availableWorkspaces + newPage.map { it.cwd }),
+                            host.defaultCwd,
+                        )
+                        cur.copy(
+                            sessions = merged,
+                            totalSessions = maxOf(res.total, merged.size),
+                            availableWorkspaces = workspaces,
+                            isLoadingMore = false,
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isLoadingMore = false,
+                        errorBanner = t.message ?: "Failed to load more chats",
+                    )
+                }
             }
         }
     }
@@ -238,6 +365,10 @@ class SessionBrowserController(
 
     fun toggleRadarExpanded() {
         _state.update { it.copy(radarExpanded = !it.radarExpanded) }
+    }
+
+    fun toggleQuickNotesBannerExpanded() {
+        _state.update { it.copy(quickNotesBannerExpanded = !it.quickNotesBannerExpanded) }
     }
 
     fun dismissNotices() {
@@ -275,7 +406,22 @@ class SessionBrowserController(
                         loadHistory = loadHistory,
                     ),
                 )
-                cacheStore.upsertSession(snap.toCachedSession(host.hostId))
+                val existing = cacheStore.getSession(host.hostId, snap.sessionId)
+                val resetCounters = existing != null && (
+                    (snap.cursor > 0L && snap.cursor < existing.lastCursor) ||
+                        (snap.seq > 0L && snap.seq < existing.lastSeq)
+                    )
+                if (resetCounters) {
+                    cacheStore.clearSessionEvents(host.hostId, snap.sessionId)
+                }
+                val updatedCached = snap.toCachedSession(host.hostId, json, existing).let { cached ->
+                    if (resetCounters) {
+                        cached.copy(lastCursor = snap.cursor, lastSeq = snap.seq)
+                    } else {
+                        cached
+                    }
+                }
+                cacheStore.upsertSession(updatedCached)
                 _state.update { it.copy(resumePromptTarget = null, isResuming = false) }
                 refresh()
                 onResumed(snap.sessionId)
@@ -474,6 +620,164 @@ class SessionBrowserController(
         }
     }
 
+    // ── Quick Note Reminders ────────────────────────────────────────────────
+
+    fun openQuickNoteOverlay(highlightNoteId: String? = null) {
+        val notes = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(emptyList())
+        _state.update { cur ->
+            cur.copy(
+                quickNote = cur.quickNote.copy(
+                    isOpen = true,
+                    highlightedNoteId = highlightNoteId?.trim()?.ifEmpty { null },
+                    savedNotes = notes,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun dismissQuickNoteOverlay() {
+        _state.update { cur ->
+            cur.copy(
+                quickNote = cur.quickNote.copy(
+                    isOpen = false,
+                    highlightedNoteId = null,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun updateQuickNoteDraft(text: String) {
+        _state.update { cur ->
+            cur.copy(quickNote = cur.quickNote.copy(noteDraft = text, error = null))
+        }
+    }
+
+    fun selectQuickNoteDelayHours(hours: Int) {
+        if (hours !in QUICK_NOTE_DELAY_OPTIONS) return
+        _state.update { cur ->
+            cur.copy(quickNote = cur.quickNote.copy(selectedDelayHours = hours, error = null))
+        }
+    }
+
+    fun saveQuickNoteReminder(
+        nowMs: Long = System.currentTimeMillis(),
+        scheduleAlarm: (CachedQuickNote) -> Boolean = { true },
+    ): CachedQuickNote? {
+        val qn = _state.value.quickNote
+        val cleanText = qn.noteDraft.trim()
+        if (cleanText.isEmpty()) {
+            _state.update { it.copy(quickNote = it.quickNote.copy(error = "Enter a note first.")) }
+            return null
+        }
+        val hours = if (qn.selectedDelayHours in QUICK_NOTE_DELAY_OPTIONS) qn.selectedDelayHours else 4
+        val note = CachedQuickNote(
+            noteId = "qn_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+            content = cleanText,
+            delayHours = hours,
+            createdAtMs = nowMs,
+            remindAtMs = nowMs + hours.toLong() * 3_600_000L,
+            fired = false,
+        )
+        cacheStore.upsertQuickNote(note)
+        val scheduled = scheduleAlarm(note)
+        val refreshed = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(listOf(note))
+        _state.update { cur ->
+            cur.copy(
+                quickNote = QuickNoteUiState(
+                    isOpen = false,
+                    noteDraft = "",
+                    selectedDelayHours = hours,
+                    highlightedNoteId = null,
+                    savedNotes = refreshed,
+                    error = null,
+                ),
+                infoNotice = if (scheduled) {
+                    "Quick note reminder set for ${hours}h (${formatReminderTargetLabel(note.remindAtMs, nowMs)})."
+                } else {
+                    "Quick note saved, but reminder alarm could not be scheduled."
+                },
+            )
+        }
+        return note
+    }
+
+    fun snoozeQuickNote1h(
+        noteId: String,
+        nowMs: Long = System.currentTimeMillis(),
+        scheduleAlarm: (CachedQuickNote) -> Boolean = { true },
+        cancelNotification: (String) -> Unit = {},
+    ) {
+        val existing = cacheStore.getQuickNote(noteId) ?: return
+        val snoozed = existing.copy(
+            delayHours = 1,
+            remindAtMs = nowMs + 3_600_000L,
+            fired = false,
+        )
+        cacheStore.upsertQuickNote(snoozed)
+        cancelNotification(noteId)
+        scheduleAlarm(snoozed)
+        val refreshed = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(emptyList())
+        _state.update { cur ->
+            cur.copy(
+                quickNote = cur.quickNote.copy(
+                    highlightedNoteId = if (cur.quickNote.highlightedNoteId == noteId) null else cur.quickNote.highlightedNoteId,
+                    savedNotes = refreshed,
+                ),
+                infoNotice = "Snoozed quick note for 1h.",
+            )
+        }
+    }
+
+    fun deleteQuickNote(
+        noteId: String,
+        cancelAlarm: (String) -> Unit = {},
+        cancelNotification: (String) -> Unit = {},
+    ) {
+        cancelAlarm(noteId)
+        cancelNotification(noteId)
+        cacheStore.deleteQuickNote(noteId)
+        val refreshed = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(emptyList())
+        _state.update { cur ->
+            cur.copy(
+                quickNote = cur.quickNote.copy(
+                    highlightedNoteId = if (cur.quickNote.highlightedNoteId == noteId) null else cur.quickNote.highlightedNoteId,
+                    savedNotes = refreshed,
+                ),
+            )
+        }
+    }
+
+    fun startNewChatFromQuickNote(noteId: String) {
+        val note = cacheStore.getQuickNote(noteId)
+            ?: _state.value.quickNote.savedNotes.firstOrNull { it.noteId == noteId }
+            ?: return
+        val defaultCwd = _state.value.selectedWorkspaceCwd
+            ?: host.defaultCwd
+            ?: _state.value.availableWorkspaces.firstOrNull()
+            ?: ""
+        _state.update { cur ->
+            cur.copy(
+                quickNote = cur.quickNote.copy(
+                    isOpen = false,
+                    highlightedNoteId = null,
+                    error = null,
+                ),
+                showNewSessionSheet = true,
+                newSessionForm = NewSessionFormState(
+                    cwd = defaultCwd,
+                    sourceQuickNoteId = note.noteId,
+                    initialPrompt = note.content,
+                    sendInitialPromptImmediately = true,
+                ),
+            )
+        }
+        if (_state.value.availableModels.isEmpty()) {
+            scope.launch { refreshAvailableModelsInternal() }
+        }
+    }
+
     // ── New Session Sheet ───────────────────────────────────────────────────
 
     fun openNewSessionSheet() {
@@ -487,10 +791,167 @@ class SessionBrowserController(
                 newSessionForm = NewSessionFormState(cwd = defaultCwd),
             )
         }
+        if (_state.value.availableModels.isEmpty()) {
+            scope.launch { refreshAvailableModelsInternal() }
+        }
     }
 
     fun dismissNewSessionSheet() {
-        _state.update { it.copy(showNewSessionSheet = false) }
+        _state.update {
+            it.copy(
+                showNewSessionSheet = false,
+                folderPicker = FolderPickerState(),
+            )
+        }
+    }
+
+    // ── Host Folder Picker ──────────────────────────────────────────────────
+
+    fun openFolderPicker(
+        target: FolderPickerTarget = FolderPickerTarget.PRIMARY_CWD,
+        initialPath: String? = null,
+    ) {
+        val candidate = (initialPath ?: when (target) {
+            FolderPickerTarget.PRIMARY_CWD -> _state.value.newSessionForm.cwd
+            FolderPickerTarget.EXTRA_DIR -> _state.value.newSessionForm.addDirDraft.ifBlank { _state.value.newSessionForm.cwd }
+        }).trim().ifEmpty { null }
+        _state.update { cur ->
+            cur.copy(
+                folderPicker = FolderPickerState(
+                    isOpen = true,
+                    targetField = target,
+                    currentPath = candidate.orEmpty(),
+                    showHidden = cur.folderPicker.showHidden,
+                    isLoading = true,
+                ),
+            )
+        }
+        loadFolderPickerDirectory(path = candidate, allowDefaultFallback = true)
+    }
+
+    fun dismissFolderPicker() {
+        _state.update { it.copy(folderPicker = it.folderPicker.copy(isOpen = false, error = null)) }
+    }
+
+    fun navigateFolderPicker(path: String) {
+        val clean = path.trim()
+        if (clean.isEmpty()) return
+        _state.update { cur ->
+            cur.copy(
+                folderPicker = cur.folderPicker.copy(
+                    currentPath = clean,
+                    filterQuery = "",
+                    isLoading = true,
+                    error = null,
+                ),
+            )
+        }
+        loadFolderPickerDirectory(path = clean, allowDefaultFallback = false)
+    }
+
+    fun navigateFolderPickerUp() {
+        val parent = _state.value.folderPicker.parentPath ?: return
+        navigateFolderPicker(parent)
+    }
+
+    fun toggleFolderPickerShowHidden() {
+        val nextShowHidden = !_state.value.folderPicker.showHidden
+        val curPath = _state.value.folderPicker.currentPath.ifBlank { null }
+        _state.update { cur ->
+            cur.copy(
+                folderPicker = cur.folderPicker.copy(
+                    showHidden = nextShowHidden,
+                    isLoading = true,
+                    error = null,
+                ),
+            )
+        }
+        loadFolderPickerDirectory(path = curPath, allowDefaultFallback = false)
+    }
+
+    fun updateFolderPickerFilter(query: String) {
+        _state.update { cur ->
+            cur.copy(folderPicker = cur.folderPicker.copy(filterQuery = query))
+        }
+    }
+
+    fun confirmFolderPickerSelection(selectedPath: String) {
+        val clean = selectedPath.trim()
+        if (clean.isEmpty()) return
+        val target = _state.value.folderPicker.targetField
+        _state.update { cur ->
+            val updatedForm = when (target) {
+                FolderPickerTarget.PRIMARY_CWD -> cur.newSessionForm.copy(cwd = clean, error = null)
+                FolderPickerTarget.EXTRA_DIR -> cur.newSessionForm.copy(
+                    addDirs = (cur.newSessionForm.addDirs + clean).distinct(),
+                    addDirDraft = "",
+                    error = null,
+                )
+            }
+            cur.copy(
+                newSessionForm = updatedForm,
+                folderPicker = cur.folderPicker.copy(isOpen = false, error = null),
+            )
+        }
+    }
+
+    private fun loadFolderPickerDirectory(
+        path: String?,
+        allowDefaultFallback: Boolean,
+    ) {
+        val showHidden = _state.value.folderPicker.showHidden
+        scope.launch {
+            try {
+                val res = supplementaryApi.listDirectories(path = path, showHidden = showHidden)
+                _state.update { cur ->
+                    cur.copy(
+                        folderPicker = cur.folderPicker.copy(
+                            currentPath = res.path,
+                            parentPath = res.parentPath,
+                            isCurrentGitRepo = res.isGitRepo,
+                            shortcuts = res.shortcuts,
+                            items = res.items,
+                            isLoading = false,
+                            error = null,
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (allowDefaultFallback && !path.isNullOrBlank()) {
+                    try {
+                        val fallbackRes = supplementaryApi.listDirectories(path = null, showHidden = showHidden)
+                        _state.update { cur ->
+                            cur.copy(
+                                folderPicker = cur.folderPicker.copy(
+                                    currentPath = fallbackRes.path,
+                                    parentPath = fallbackRes.parentPath,
+                                    isCurrentGitRepo = fallbackRes.isGitRepo,
+                                    shortcuts = fallbackRes.shortcuts,
+                                    items = fallbackRes.items,
+                                    isLoading = false,
+                                    error = null,
+                                ),
+                            )
+                        }
+                        return@launch
+                    } catch (ce2: CancellationException) {
+                        throw ce2
+                    } catch (_: Throwable) {
+                        // Fall through to display original error
+                    }
+                }
+                _state.update { cur ->
+                    cur.copy(
+                        folderPicker = cur.folderPicker.copy(
+                            isLoading = false,
+                            error = t.message ?: "Failed to load directories",
+                        ),
+                    )
+                }
+            }
+        }
     }
 
     fun updateNewSessionForm(transform: (NewSessionFormState) -> NewSessionFormState) {
@@ -512,7 +973,11 @@ class SessionBrowserController(
         }
     }
 
-    fun submitCreateSession(onCreated: (String) -> Unit) {
+    fun submitCreateSession(
+        cancelQuickNoteAlarm: (String) -> Unit = {},
+        cancelQuickNoteNotification: (String) -> Unit = {},
+        onCreated: (String) -> Unit,
+    ) {
         val form = _state.value.newSessionForm
         val cleanCwd = form.cwd.trim()
         if (cleanCwd.isEmpty()) {
@@ -532,13 +997,62 @@ class SessionBrowserController(
                         mode = form.mode.trim().ifEmpty { null },
                         agent = form.agent.trim().ifEmpty { null },
                         sandbox = form.sandbox,
+                        createWorktree = form.createWorktree,
+                        worktreeBranch = form.worktreeBranch.trim().ifEmpty { null },
                     ),
                 )
                 cacheStore.upsertSession(created.toCachedSession(host.hostId))
+
+                // Starting a chat for an active quick note cancels its reminder alarm & removes the note.
+                val sourceNoteId = form.sourceQuickNoteId
+                if (!sourceNoteId.isNullOrBlank()) {
+                    cancelQuickNoteAlarm(sourceNoteId)
+                    cancelQuickNoteNotification(sourceNoteId)
+                    cacheStore.deleteQuickNote(sourceNoteId)
+                }
+
+                val cleanInitialPrompt = form.initialPrompt.trim()
+                if (cleanInitialPrompt.isNotEmpty()) {
+                    val sentImmediately = if (form.sendInitialPromptImmediately) {
+                        runCatching {
+                            gatewayApi.submitPrompt(
+                                sessionId = created.sessionId,
+                                body = SubmitPromptRequest(
+                                    text = cleanInitialPrompt,
+                                    enqueueIfBusy = true,
+                                    autoResume = false,
+                                    cwd = created.cwd.ifBlank { cleanCwd },
+                                ),
+                            )
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                    if (!sentImmediately) {
+                        cacheStore.saveComposerDraft(
+                            CachedComposerDraft(
+                                hostId = host.hostId,
+                                sessionId = created.sessionId,
+                                draftText = cleanInitialPrompt,
+                                attachmentsJson = "[]",
+                                updatedAt = Instant.now().toString(),
+                            ),
+                        )
+                    }
+                }
+
+                val refreshedNotes = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(emptyList())
                 _state.update {
                     it.copy(
                         showNewSessionSheet = false,
                         newSessionForm = NewSessionFormState(cwd = host.defaultCwd.orEmpty()),
+                        quickNote = it.quickNote.copy(savedNotes = refreshedNotes),
+                        infoNotice = if (!sourceNoteId.isNullOrBlank()) {
+                            "Started chat from quick note and cancelled its reminder."
+                        } else {
+                            it.infoNotice
+                        },
                     )
                 }
                 refresh()

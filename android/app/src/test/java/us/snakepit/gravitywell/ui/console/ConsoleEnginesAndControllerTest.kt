@@ -256,6 +256,40 @@ class ConsoleEnginesAndControllerTest {
         val inline = ConsoleMarkdownParser.parseInline("Use `code` and **bold**", DefaultGravityWellColors)
         assertTrue(inline.text.contains("code"))
         assertTrue(inline.text.contains("bold"))
+
+        // Multi-line loose ordered lists preserve numbering and clickable http(s) links
+        val reportMd = """
+            # Daily Tech News Roundup
+
+            1. **Story One**
+            Two sentence summary here.
+            **Source:** [Ars Technica](https://arstechnica.com/example)
+
+            2. **Story Two**
+            Another summary with **[nested link](https://example.org/news)**.
+        """.trimIndent()
+        val reportBlocks = ConsoleMarkdownParser.parseBlocks(reportMd)
+        assertEquals(3, reportBlocks.size)
+        val firstList = reportBlocks[1] as MarkdownBlock.ListBlock
+        assertTrue(firstList.ordered)
+        assertEquals(1, firstList.startNumber)
+        assertEquals(1, firstList.items.size)
+        assertTrue(firstList.items[0].contains("Two sentence summary here."))
+        assertTrue(firstList.items[0].contains("[Ars Technica](https://arstechnica.com/example)"))
+        val secondList = reportBlocks[2] as MarkdownBlock.ListBlock
+        assertTrue(secondList.ordered)
+        assertEquals(2, secondList.startNumber)
+
+        val linked = ConsoleMarkdownParser.parseInline(
+            "**Source:** [Ars Technica](https://arstechnica.com/example) and [bad](javascript:alert(1))",
+            DefaultGravityWellColors,
+        )
+        val linkAnnotations = linked.getLinkAnnotations(0, linked.length)
+        assertEquals(1, linkAnnotations.size)
+        assertEquals(
+            "https://arstechnica.com/example",
+            (linkAnnotations[0].item as androidx.compose.ui.text.LinkAnnotation.Url).url,
+        )
     }
 
     @Test
@@ -693,6 +727,549 @@ class ConsoleEnginesAndControllerTest {
         assertEquals("idle", afterNewer.status)
         assertFalse(afterNewer.isLive)
         assertEquals(55L, afterNewer.lastCursor)
+    }
+
+    @Test
+    fun `resumed session recovers from gateway cursor and seq reset and displays new user prompt and reply`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                return when {
+                    path == "/api/sessions/sess_resumed" && request.method == "GET" -> MockResponse.Builder().code(200).body(
+                        """{
+                          "session_id":"sess_resumed",
+                          "title":"Resumed Chat",
+                          "title_source":"acp",
+                          "cwd":"/home/jason/projects/gravity-well",
+                          "status":"idle",
+                          "is_live":true,
+                          "pending_permissions":[],
+                          "pending_questions":[],
+                          "queued_followups":[],
+                          "cursor":2,
+                          "seq":1,
+                          "updated_at":"2026-11-26T18:51:35Z"
+                        }""",
+                    ).build()
+                    path == "/api/sessions/sess_resumed/events" -> {
+                        val after = request.url.queryParameter("after")?.toLongOrNull() ?: 0L
+                        if (after > 2L) {
+                            // Even an unpatched server returning truncated=false with latest_cursor < after MUST trigger reset!
+                            MockResponse.Builder().code(200).body(
+                                """{"session_id":"sess_resumed","after":$after,"min_cursor_retained":2,"latest_cursor":2,"truncated":false,"events":[]}""",
+                            ).build()
+                        } else {
+                            MockResponse.Builder().code(200).body(
+                                """{"session_id":"sess_resumed","after":0,"min_cursor_retained":2,"latest_cursor":2,"truncated":false,"events":[{"cursor":2,"seq":1,"type":"session_started","ts":"2026-11-26T18:51:35Z","payload":{}}]}""",
+                            ).build()
+                        }
+                    }
+                    path == "/api/sessions/sess_resumed/queue" -> MockResponse.Builder().code(200).body(
+                        """{"items":[],"paused":false}""",
+                    ).build()
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h1",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            lastCursor = 6255L,
+            isActive = true,
+            createdAt = "2026-11-25T14:00:00Z",
+            lastVerifiedAt = "2026-11-25T14:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        cacheStore.upsertSession(
+            us.snakepit.gravitywell.cache.CachedSession(
+                hostId = "h1",
+                sessionId = "sess_resumed",
+                title = "Resumed Chat",
+                cwd = "/home/jason/projects/gravity-well",
+                status = "closed",
+                isLive = false,
+                lastCursor = 6255L,
+                lastSeq = 300L,
+                updatedAt = "2026-11-25T18:28:49Z",
+            ),
+        )
+        cacheStore.insertSessionEvents(
+            listOf(
+                us.snakepit.gravitywell.cache.CachedSessionEvent(
+                    hostId = "h1",
+                    sessionId = "sess_resumed",
+                    seq = 299L,
+                    cursor = 6254L,
+                    eventType = "user_message_chunk",
+                    payloadJson = """{"text":"Old pre-restart message"}""",
+                    ts = "2026-11-25T18:28:00Z",
+                ),
+                us.snakepit.gravitywell.cache.CachedSessionEvent(
+                    hostId = "h1",
+                    sessionId = "sess_resumed",
+                    seq = 300L,
+                    cursor = 6255L,
+                    eventType = "session_closed",
+                    payloadJson = """{"exit_code":0,"reason":"closed"}""",
+                    ts = "2026-11-25T18:28:49Z",
+                ),
+            ),
+        )
+
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok_resumed" })
+        val gwApi = NetworkModule.createGatewayApi(server.url("/"), okHttp)
+        val suppApi = SessionSupplementaryApi.create(server.url("/"), okHttp)
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_resumed",
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = gwApi,
+            supplementaryApi = suppApi,
+            cacheStore = cacheStore,
+            scope = scope,
+        )
+
+        // Hydrated from stale cache before sync
+        assertEquals(300L, ctrl.state.value.session.lastSeq)
+        assertEquals(6255L, ctrl.state.value.session.lastCursor)
+
+        // Sync detects cursor/seq reset and re-anchors to server epoch (seq=1, cursor=2, isLive=true)
+        ctrl.syncWithGateway()
+        awaitCondition { ctrl.state.value.session.isLive && ctrl.state.value.session.lastSeq == 1L }
+        assertEquals(2L, ctrl.state.value.session.lastCursor)
+        assertEquals(1L, cacheStore.getSession("h1", "sess_resumed")?.lastSeq)
+        assertEquals(2L, cacheStore.getSession("h1", "sess_resumed")?.lastCursor)
+
+        // New WS events after user sends a message MUST appear in the timeline!
+        ctrl.onWebSocketFrame(
+            WsServerFrame.Event(
+                cursor = 3L,
+                seq = 2L,
+                sessionId = "sess_resumed",
+                type = "user_message_chunk",
+                ts = "2026-11-26T18:52:30Z",
+                payload = Json.parseToJsonElement("""{"text":"Hello after resume"}""").jsonObject,
+            ),
+        )
+        ctrl.onWebSocketFrame(
+            WsServerFrame.Event(
+                cursor = 4L,
+                seq = 3L,
+                sessionId = "sess_resumed",
+                type = "agent_message_chunk",
+                ts = "2026-11-26T18:52:31Z",
+                payload = Json.parseToJsonElement("""{"text":"I am back!"}""").jsonObject,
+            ),
+        )
+
+        val userTurns = ctrl.state.value.session.ledger.filterIsInstance<LedgerItem.UserTurn>()
+        val agentTurns = ctrl.state.value.session.ledger.filterIsInstance<LedgerItem.AgentProse>()
+        assertEquals(listOf("Hello after resume"), userTurns.map { it.text })
+        assertEquals(listOf("I am back!"), agentTurns.map { it.text })
+    }
+
+    @Test
+    fun `live ws event recovers from unannounced server seq reset while console is open`() = runBlocking {
+        server.start()
+        val host = CachedHost(
+            hostId = "h1",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            lastCursor = 500L,
+            isActive = true,
+            createdAt = "2026-11-25T14:00:00Z",
+            lastVerifiedAt = "2026-11-25T14:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        cacheStore.upsertSession(
+            us.snakepit.gravitywell.cache.CachedSession(
+                hostId = "h1",
+                sessionId = "sess_live_reset",
+                title = "Open Chat",
+                cwd = "/home/jason/projects/gravity-well",
+                status = "closed",
+                isLive = false,
+                lastCursor = 500L,
+                lastSeq = 10L,
+                updatedAt = "2026-11-25T18:00:00Z",
+            ),
+        )
+        cacheStore.insertSessionEvents(
+            listOf(
+                us.snakepit.gravitywell.cache.CachedSessionEvent(
+                    hostId = "h1",
+                    sessionId = "sess_live_reset",
+                    seq = 2L,
+                    cursor = 490L,
+                    eventType = "user_message_chunk",
+                    payloadJson = """{"text":"Old turn"}""",
+                    ts = "2026-11-25T17:59:00Z",
+                ),
+                us.snakepit.gravitywell.cache.CachedSessionEvent(
+                    hostId = "h1",
+                    sessionId = "sess_live_reset",
+                    seq = 10L,
+                    cursor = 500L,
+                    eventType = "session_closed",
+                    payloadJson = """{"exit_code":0,"reason":"closed"}""",
+                    ts = "2026-11-25T18:00:00Z",
+                ),
+            ),
+        )
+
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val gwApi = NetworkModule.createGatewayApi(server.url("/"), okHttp)
+        val suppApi = SessionSupplementaryApi.create(server.url("/"), okHttp)
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_live_reset",
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = gwApi,
+            supplementaryApi = suppApi,
+            cacheStore = cacheStore,
+            scope = scope,
+        )
+
+        // Exact duplicate of cached seq=2 MUST still be ignored
+        ctrl.onWebSocketFrame(
+            WsServerFrame.Event(
+                cursor = 490L,
+                seq = 2L,
+                sessionId = "sess_live_reset",
+                type = "user_message_chunk",
+                ts = "2026-11-25T17:59:00Z",
+                payload = Json.parseToJsonElement("""{"text":"Old turn"}""").jsonObject,
+            ),
+        )
+        assertEquals(10L, ctrl.state.value.session.lastSeq)
+
+        // Brand-new post-restart event at seq=2 with a new timestamp MUST reset epoch and render!
+        ctrl.onWebSocketFrame(
+            WsServerFrame.Event(
+                cursor = 3L,
+                seq = 2L,
+                sessionId = "sess_live_reset",
+                type = "user_message_chunk",
+                ts = "2026-11-26T19:00:00Z",
+                payload = Json.parseToJsonElement("""{"text":"Fresh message after restart"}""").jsonObject,
+            ),
+        )
+        assertEquals(2L, ctrl.state.value.session.lastSeq)
+        assertEquals(3L, ctrl.state.value.session.lastCursor)
+        val turns = ctrl.state.value.session.ledger.filterIsInstance<LedgerItem.UserTurn>()
+        assertEquals(listOf("Fresh message after restart"), turns.map { it.text })
+    }
+
+    @Test
+    fun `stream reducer tracks update_steps checklist and controller quotes messages and artifacts`() {
+        var state = ReducedSessionState(sessionId = "s_steps")
+        state = ConsoleStreamReducer.applyEvent(
+            state,
+            seq = 1L,
+            cursor = 1L,
+            type = "tool_call",
+            ts = "2026-11-26T20:00:00Z",
+            payload = Json.parseToJsonElement(
+                """{
+                  "tool_call_id": "tc_steps_1",
+                  "title": "update_steps",
+                  "kind": "other",
+                  "status": "completed",
+                  "raw_input": {
+                    "steps": [
+                      {"title": "Inspect API", "status": "done"},
+                      {"title": "Implement UI", "status": "in_progress"},
+                      {"title": "Run tests", "status": "pending"}
+                    ]
+                  }
+                }""",
+            ).jsonObject,
+        )
+        assertEquals(3, state.planSteps.size)
+        assertEquals("Inspect API", state.planSteps[0].title)
+        assertEquals("done", state.planSteps[0].status)
+        assertEquals("in_progress", state.planSteps[1].status)
+        assertEquals("pending", state.planSteps[2].status)
+
+        // Subsequent update_steps replaces the full checklist
+        state = ConsoleStreamReducer.applyEvent(
+            state,
+            seq = 2L,
+            cursor = 2L,
+            type = "tool_call",
+            ts = "2026-11-26T20:01:00Z",
+            payload = Json.parseToJsonElement(
+                """{
+                  "tool_call_id": "tc_steps_2",
+                  "title": "update_steps",
+                  "kind": "other",
+                  "status": "completed",
+                  "raw_input": {
+                    "steps": [
+                      {"title": "Inspect API", "status": "done"},
+                      {"title": "Implement UI", "status": "done"},
+                      {"title": "Run tests", "status": "done"}
+                    ]
+                  }
+                }""",
+            ).jsonObject,
+        )
+        assertTrue(state.planSteps.all { it.status == "done" })
+
+        server.start()
+        val host = CachedHost(
+            hostId = "h1",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-26T20:00:00Z",
+            lastVerifiedAt = "2026-11-26T20:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "s_steps",
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+        )
+        ctrl.quoteTextIntoComposer("Line A\nLine B")
+        assertTrue(ctrl.state.value.draftText.contains("> Line A\n> Line B"))
+        ctrl.commentOnArtifact("plans/plan.md", "Step 2 looks risky")
+        assertTrue(ctrl.state.value.draftText.contains("**Feedback on plan.md**"))
+        assertTrue(ctrl.state.value.draftText.contains("> Step 2 looks risky"))
+    }
+
+    @Test
+    fun `console controller handles btw side question, git changes, code search, and swarm subagents`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                return when {
+                    path == "/api/sessions/sess_p/btw" -> MockResponse.Builder().code(200).body(
+                        """{"session_id":"sess_p","question":"Where is port set?","answer":"Port 9340 in config.py","ts":"2026-11-26T21:00:00Z"}""",
+                    ).build()
+                    path == "/api/sessions/sess_p/changes" -> MockResponse.Builder().code(200).body(
+                        """{"is_git_repo":true,"branch":"main","scope":"uncommitted","ahead":1,"behind":0,"files":[{"path":"app.py","status":"modified","staged":false,"unstaged":true,"additions":2,"deletions":1,"diff":"--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-a\n+b"}]}""",
+                    ).build()
+                    path == "/api/sessions/sess_p/search" -> MockResponse.Builder().code(200).body(
+                        """{"query":"port","items":[{"path":"config.py","root":"/repo","line":42,"column":5,"text":"port = 9340"}],"truncated":false}""",
+                    ).build()
+                    path == "/api/sessions/sess_p/subagents" -> MockResponse.Builder().code(200).body(
+                        """{"session_id":"sess_p","items":[{"conversation_id":"child_1","parent_id":"sess_p","title":"Researcher","agent_name":"researcher","preview":"Scanning","status":"working","step_count":4}]}""",
+                    ).build()
+                    path == "/api/sessions/sess_p/subagents/child_1/transcript" -> MockResponse.Builder().code(200).body(
+                        """{"parent_id":"sess_p","conversation_id":"child_1","title":"Researcher","agent_name":"researcher","status":"working","entries":[{"index":0,"role":"assistant","text":"Done checking","ts":"2026-11-26T21:00:00Z"}]}""",
+                    ).build()
+                    path == "/api/sessions/sess_p/files" -> MockResponse.Builder().code(200).body(
+                        """{"items":[{"path":"config.py","root":"/repo","size_bytes":512}]}""",
+                    ).build()
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+        val host = CachedHost(
+            hostId = "h1",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-26T20:00:00Z",
+            lastVerifiedAt = "2026-11-26T20:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_p",
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            fileSearchDebounceMs = 0L,
+        )
+
+        // /btw submits to side question endpoint without touching main prompt
+        ctrl.updateDraft("/btw Where is port set?")
+        ctrl.submitComposerPrompt()
+        awaitCondition {
+            ctrl.state.value.showSideQuestionCard &&
+                ctrl.state.value.sideQuestionHistory.lastOrNull()?.isPending == false
+        }
+        assertEquals("Port 9340 in config.py", ctrl.state.value.sideQuestionHistory.last().answer)
+
+        // /diff opens Git changes sheet and loads file list
+        ctrl.updateDraft("/diff")
+        ctrl.submitComposerPrompt()
+        awaitCondition { ctrl.state.value.gitChanges?.files?.size == 1 }
+        assertEquals("app.py", ctrl.state.value.gitChanges!!.files.single().path)
+
+        // /codesearch opens Code Search sheet and quotes match into composer
+        ctrl.updateDraft("/codesearch port")
+        ctrl.submitComposerPrompt()
+        awaitCondition { ctrl.state.value.codeSearchResults.size == 1 }
+        ctrl.insertCodeSearchHitIntoComposer(ctrl.state.value.codeSearchResults.single())
+        assertTrue(ctrl.state.value.draftText.contains("@config.py:42"))
+
+        // Swarm board loads subagents & transcript and supports @mention insertion
+        ctrl.openSwarmSheet()
+        awaitCondition { ctrl.state.value.subagents.size == 1 }
+        ctrl.openSubagentTranscript("child_1")
+        awaitCondition { ctrl.state.value.selectedSubagentTranscript?.entries?.size == 1 }
+        ctrl.mentionWorkerInComposer("researcher")
+        assertTrue(ctrl.state.value.draftText.startsWith("@researcher "))
+    }
+
+    @Test
+    fun `canonical mode and effort labels stay consistent and concurrent btw submissions are guarded`() = runBlocking {
+        // U1 & U2: Canonical mode & effort labels
+        assertEquals("Ask", formatModeLabel("default"))
+        assertEquals("Ask", formatModeLabel(""))
+        assertEquals("Accept edits", formatModeLabel("accept-edits"))
+        assertEquals("Auto", formatModeLabel("auto"))
+        assertEquals("Plan", formatModeLabel("plan"))
+
+        assertEquals("Default", formatThoughtLevelLabel(""))
+        assertEquals("Low", formatThoughtLevelLabel("low"))
+        assertEquals("Med", formatThoughtLevelLabel("medium"))
+        assertEquals("High", formatThoughtLevelLabel("high"))
+        assertEquals("XHigh", formatThoughtLevelLabel("xhigh"))
+
+        val btwCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val releaseFirstBtw = java.util.concurrent.CountDownLatch(1)
+        val firstBtwEntered = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.url.encodedPath) {
+                    "/api/sessions/sess_btw/btw" -> {
+                        btwCalls.incrementAndGet()
+                        firstBtwEntered.countDown()
+                        releaseFirstBtw.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                        MockResponse.Builder().code(200).body(
+                            """{"session_id":"sess_btw","question":"First","answer":"Done","ts":"2026-11-28T19:00:00Z"}""",
+                        ).build()
+                    }
+                    "/api/ecosystem/models" -> MockResponse.Builder().code(200).body(
+                        """{"items":[{"model_id":"gemini-4-ultra","family":"gemini-4-ultra","name":"Gemini 4 Ultra"}]}""",
+                    ).build()
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+        val host = CachedHost(
+            hostId = "h_btw",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-28T19:00:00Z",
+            lastVerifiedAt = "2026-11-28T19:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_btw",
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            fileSearchDebounceMs = 0L,
+        )
+
+        // U3: Opening config sheet fetches host available models
+        ctrl.setShowConfigSheet(true)
+        awaitCondition { ctrl.state.value.hostAvailableModels == listOf("gemini-4-ultra") }
+
+        // S7: Concurrent /btw while first is in-flight is rejected locally without clearing composer draft
+        ctrl.updateDraft("/btw First question")
+        ctrl.submitComposerPrompt()
+        assertTrue(firstBtwEntered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(ctrl.state.value.isAskingSideQuestion)
+
+        ctrl.updateDraft("/btw Second question")
+        ctrl.submitComposerPrompt()
+        assertEquals("/btw Second question", ctrl.state.value.draftText)
+        assertTrue(ctrl.state.value.errorBanner.orEmpty().contains("already running"))
+        assertEquals(1, btwCalls.get())
+
+        releaseFirstBtw.countDown()
+        awaitCondition { !ctrl.state.value.isAskingSideQuestion }
+        assertEquals(1, btwCalls.get())
+    }
+
+    @Test
+    fun `slash catalog omits unverified rewind and context command forwards to agent instead of local hijack`() = runBlocking {
+        // U6: /rewind should not appear in built-in slash suggestions
+        val slashNames = ComposerAutocompleteHelper.filterSlashCommands("/", forceShowSlashBar = true, available = emptyList())
+            .map { it.name }
+        assertFalse("Unverified /rewind should not be advertised", "rewind" in slashNames)
+        assertTrue("Verified /btw should be advertised", "btw" in slashNames)
+
+        val submittedPrompts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.url.encodedPath == "/api/sessions/sess_ctx/prompt" && request.method == "POST") {
+                    submittedPrompts += request.body?.utf8().orEmpty()
+                    return MockResponse.Builder().code(202).body("""{"status":"started","turn_id":"t1"}""").build()
+                }
+                return MockResponse.Builder().code(404).build()
+            }
+        }
+        server.start()
+        val host = CachedHost(
+            hostId = "h_ctx",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-28T19:00:00Z",
+            lastVerifiedAt = "2026-11-28T19:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_ctx",
+            baseUrl = server.url("/"),
+            okHttpClient = okHttp,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            fileSearchDebounceMs = 0L,
+        )
+
+        // U7: /context must be forwarded to the agent prompt endpoint, NOT intercepted to open showConfigSheet
+        ctrl.updateDraft("/context")
+        ctrl.submitComposerPrompt()
+        awaitCondition { submittedPrompts.isNotEmpty() }
+        assertFalse(ctrl.state.value.showConfigSheet)
+        assertTrue(submittedPrompts.single().contains("/context"))
+
+        // U9: dismissGitActionNotice clears notice cleanly
+        ctrl.commitGitChanges() // empty message sets gitActionNotice
+        assertTrue(!ctrl.state.value.gitActionNotice.isNullOrBlank())
+        ctrl.dismissGitActionNotice()
+        assertNull(ctrl.state.value.gitActionNotice)
     }
 
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {

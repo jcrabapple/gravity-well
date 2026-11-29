@@ -57,17 +57,24 @@
 
         <FrameLayout
             android:id="@+id/widget_refresh_btn"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/widget_bg_refresh_btn"
-            android:contentDescription="@string/widget_refresh_cd">
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="-6dp"
+            android:contentDescription="@string/widget_refresh_cd"
+            android:padding="6dp">
 
-            <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:layout_gravity="center"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_widget_refresh" />
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_bg_refresh_btn">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_widget_refresh" />
+            </FrameLayout>
         </FrameLayout>
     </LinearLayout>
 

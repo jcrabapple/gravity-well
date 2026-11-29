@@ -107,17 +107,25 @@ def test_session_pin_archive_unarchive_and_permanent_delete(
 
     arch_items = client.get("/api/sessions?status=archived", headers=auth_headers).json()["items"]
     arch_by_id = {x["session_id"]: x for x in arch_items}
-    assert s2 in arch_by_id
+    assert set(arch_by_id.keys()) == {s2}
     assert arch_by_id[s2]["archived"] is True
+    assert "hist-old-1" not in arch_by_id
+    assert "hist-old-2" not in arch_by_id
 
     # Unarchive historical Beta after archiving it
     assert client.patch("/api/sessions/hist-old-2", headers=auth_headers, json={"archived": True}).status_code == 200
     assert "hist-old-2" not in [
         x["session_id"] for x in client.get("/api/sessions?status=all", headers=auth_headers).json()["items"]
     ]
+    assert set(
+        x["session_id"] for x in client.get("/api/sessions?status=archived", headers=auth_headers).json()["items"]
+    ) == {s2, "hist-old-2"}
     assert client.patch("/api/sessions/hist-old-2", headers=auth_headers, json={"archived": False}).status_code == 200
     assert "hist-old-2" in [
         x["session_id"] for x in client.get("/api/sessions?status=all", headers=auth_headers).json()["items"]
+    ]
+    assert "hist-old-2" not in [
+        x["session_id"] for x in client.get("/api/sessions?status=archived", headers=auth_headers).json()["items"]
     ]
 
     # Permanent delete works on both live (s1) and historical (hist-old-1) sessions
