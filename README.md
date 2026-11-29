@@ -8,9 +8,11 @@ Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) w
 
 - **Chat-first Android UI:** 4-tab navigation (**Chats**, **Actions**, **Status**, **Settings**), right-aligned user bubbles, full-width streaming Markdown with code copy, collapsible Thinking and Tool cards with Unified/Word diff views, smart auto-scroll, and adaptive tablet two-pane layout (`>=600dp`).
 - **Opt-In Proactive Actions (Personal Assistant):** Optional gateway scheduler (`GRAVITY_WELL_ACTIONS_ENABLED=1`) with **Inbox / Jobs / Issues** views, cron & one-shot timers, zero-token pre-flight gates, quota-floor guardrails, `auto_sandbox` default ACP execution, `[SILENT]` noise suppression, unified diff vs previous run, one-tap **Continue in Chat**, native Gravity Well Android notifications (live WebSocket + periodic background sync), and conversational self-scheduling via `gravity-well-actions` MCP + OpenKnowledge memory.
+- **Quick Notes & Reminders:** Capture thoughts from the Chats hub with 1h–24h scheduled local reminders (`AlarmManager`), snooze/copy controls, and one-tap **Start Chat** from any note.
+- **Antigravity CLI Parity Tools:** In-chat Git working-tree diff review & actions, ripgrep workspace full-text code search, non-blocking `/btw` side questions, subagent/Swarm board inspection, host folder picker, and Settings management for Skills, Rules, Hooks, Projects, and Plugin discovery.
+- **Voice Mode & Redesigned Composer:** Hands-free two-way Voice Mode with tap-to-interrupt barge-in, speech-to-text dictation, `@file` autocomplete, `/` slash commands, magic-byte file attachments (`<=10 MiB`), and follow-up queue with reorder/edit/`Send now`.
 - **Non-blocking Approval & Question Cards:** Tool permissions (`Allow once`, `Always allow in project`, `Deny`) and `elicitation/create` questions dock directly above the composer so you can keep scrolling and reading diffs.
-- **Follow-up Queue & Offline Cache:** Enqueue follow-ups while Antigravity is running, reorder/edit/`Send now` without losing your current draft, `@file` autocomplete, `/` slash commands, magic-byte file attachments (`<=10 MiB`), SQLite offline cache, cursor replay/resync, and background approval alerts.
-- **Status & Ecosystem Controls:** Live usage quota gauges with reset countdowns, home-screen **Gemini** and **Claude & GPT** quota widgets (5-hour & weekly remaining with one-tap refresh), host vitals, active host session radar (`FLOCK`-verified), confirm-gated `agy update`, redacted log/crash viewer, MCP servers, plugins, custom agents, and revocable project permission rules.
+- **Status, Widgets & Ecosystem Controls:** Live usage quota gauges with reset countdowns, home-screen **Gemini** and **Claude & GPT** quota widgets (5-hour & weekly remaining with one-tap refresh), host vitals, active host session radar (`FLOCK`-verified), confirm-gated `agy update`, redacted log/crash viewer, MCP servers (with OAuth 2.0 + PKCE), plugins, custom agents, and revocable project permission rules.
 
 ## Screenshots
 
@@ -117,7 +119,7 @@ Your gateway URL will be `https://<machine>.<tailnet>.ts.net`.
    ```
 2. Install on your Android device (Android 8.0 / API 26+):
    - Sideload the APK directly on-device, **or**
-   - Install via ADB: `adb install -r gravity-well-v1.0.0.apk`
+   - Install via ADB: `adb install -r gravity-well-v2.0.0.apk`
 
 ### Pair With Your Gateway
 
