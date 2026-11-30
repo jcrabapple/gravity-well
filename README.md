@@ -7,7 +7,9 @@ Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) w
 ## Highlights
 
 - **Chat-first Android UI:** 4-tab navigation (**Chats**, **Actions**, **Status**, **Settings**), **Comfortable** and **Compact** Chats list density options, right-aligned user bubbles, full-width streaming Markdown with code copy, collapsible Thinking and Tool cards with Unified/Word diff views, smart auto-scroll, and adaptive tablet two-pane layout (`>=600dp`).
-- **Opt-In Proactive Actions (Personal Assistant):** Optional gateway scheduler (`GRAVITY_WELL_ACTIONS_ENABLED=1`) with **Inbox / Jobs / Issues** views, cron & one-shot timers, zero-token pre-flight gates, quota-floor guardrails, `auto_sandbox` default ACP execution, `[SILENT]` noise suppression, unified diff vs previous run, one-tap **Continue in Chat**, native Gravity Well Android notifications (live WebSocket + periodic background sync), and conversational self-scheduling via `gravity-well-actions` MCP + OpenKnowledge memory.
+- **Agent Studio (Visual Agent Builder & AI Drafting):** Guided 4-step studio for creating **For Me** (personal) or **For My Team** (repository `.agents/agents/`) custom agents with 12 icons, 5 accent colors, live card preview, 1-tap starter templates, **Draft instructions with AI** (read-only sandboxed Flash drafting), attached folders/Skills/Rules/MCP tools, launch defaults, tap-to-open `?` tooltips, and a first-class **Agent** picker in New Chat.
+- **Workflow Bundles (`Actions → Bundles`):** One-tap curated role packs (*Personal Assistant*, *Release & DevOps Helper*, *Code Reviewer & Auditor*, *Android & Kotlin Dev*, *Research & Docs Writer*) combining agents, skills, rules, plugins, and optional paused starter Action jobs, plus **Pack My Setup** custom bundles and 1-tap **Export as `agy` plugin** (`plugin.json`).
+- **Opt-In Proactive Actions (Personal Assistant):** Optional gateway scheduler (`GRAVITY_WELL_ACTIONS_ENABLED=1`) with **Inbox / Jobs / Bundles / Issues** views, cron & one-shot timers, zero-token pre-flight gates, quota-floor guardrails, `auto_sandbox` default ACP execution, `[SILENT]` noise suppression, unified diff vs previous run, one-tap **Continue in Chat**, native Gravity Well Android notifications (live WebSocket + periodic background sync), and conversational self-scheduling via `gravity-well-actions` MCP + OpenKnowledge memory.
 - **Quick Notes & Reminders:** Capture thoughts from the Chats hub with 1h–24h scheduled local reminders (`AlarmManager`), snooze/copy controls, and one-tap **Start Chat** from any note.
 - **Antigravity CLI Parity Tools:** In-chat Git working-tree diff review & actions, ripgrep workspace full-text code search, non-blocking `/btw` side questions, subagent/Swarm board inspection, host folder picker, and Settings management for Skills, Rules, Hooks, Projects, and Plugin discovery.
 - **Voice Mode & Redesigned Composer:** Hands-free two-way Voice Mode with tap-to-interrupt barge-in, speech-to-text dictation, `@file` autocomplete, `/` slash commands, magic-byte file attachments (`<=10 MiB`), and follow-up queue with reorder/edit/`Send now`.
@@ -119,7 +121,7 @@ Your gateway URL will be `https://<machine>.<tailnet>.ts.net`.
    ```
 2. Install on your Android device (Android 8.0 / API 26+):
    - Sideload the APK directly on-device, **or**
-   - Install via ADB: `adb install -r gravity-well-v2.1.0.apk`
+   - Install via ADB: `adb install -r gravity-well-v3.0.0.apk`
 
 ### Pair With Your Gateway
 
