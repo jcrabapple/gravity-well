@@ -20,13 +20,17 @@ Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) w
 
 ## Screenshots
 
-| Chats | Live Chat & Approvals | Status & Quotas |
+| Chats | Live Chat & Approvals | Agent Studio |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/chats.png" alt="Gravity Well Chats list" width="240" /> | <img src="docs/screenshots/chat.png" alt="Gravity Well live chat and approval card" width="240" /> | <img src="docs/screenshots/status.png" alt="Gravity Well Status and usage quotas" width="240" /> |
+| <img src="docs/screenshots/chats.png" alt="Gravity Well Chats list with 4-tab navigation, Quick Notes, and host radar" width="240" /> | <img src="docs/screenshots/chat.png" alt="Gravity Well live chat with Kotlin code block, docked approval card, and Voice composer" width="240" /> | <img src="docs/screenshots/agent-studio.png" alt="Gravity Well Agent Studio visual builder with live preview, icons, colors, and For Me / For My Team scope" width="240" /> |
+
+| Workflow Bundles | Proactive Actions | Status & Quotas |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/bundles.png" alt="Gravity Well Workflow Bundles catalog with curated role packs and Pack setup" width="240" /> | <img src="docs/screenshots/actions.png" alt="Gravity Well Proactive Actions Inbox with diff badges and scheduled digests" width="240" /> | <img src="docs/screenshots/status.png" alt="Gravity Well Status with 5-hour and weekly quota gauges and AI Credits" width="240" /> |
 
 | Settings & MCP | Gemini Quota Widget | Claude & GPT Widget |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/settings.png" alt="Gravity Well Settings and MCP servers" width="240" /> | <img src="docs/screenshots/widget-gemini.png" alt="Gemini Models home-screen quota widget" width="240" /> | <img src="docs/screenshots/widget-third-party.png" alt="Claude and GPT home-screen quota widget" width="240" /> |
+| <img src="docs/screenshots/settings.png" alt="Gravity Well Settings and MCP servers with OAuth status and redacted credentials" width="240" /> | <img src="docs/screenshots/widget-gemini.png" alt="Gemini Models home-screen quota widget" width="240" /> | <img src="docs/screenshots/widget-third-party.png" alt="Claude and GPT home-screen quota widget" width="240" /> |
 
 ---
 
