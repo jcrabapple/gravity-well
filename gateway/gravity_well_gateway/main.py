@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import os
+from pathlib import Path
 import socket
 import time
 from typing import Any, MutableMapping
 
 from fastapi import Depends, FastAPI, File, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -27,6 +29,7 @@ from .config import (
     STATUS_TO_ERROR_CODE,
     GatewayConfig,
     GatewayError,
+    is_subpath,
     utc_now_iso,
     validate_session_id,
 )
@@ -358,8 +361,75 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
         )
         return JSONResponse(status_code=422, content=ge.to_dict())
 
+    def _spa_headers(is_immutable_asset: bool = False) -> dict[str, str]:
+        return {
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": (
+                "default-src 'self'; "
+                "script-src 'self'; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob:; "
+                "font-src 'self' data:; "
+                "connect-src 'self' ws: wss:; "
+                "object-src 'none'; "
+                "base-uri 'self'; "
+                "frame-ancestors 'none'"
+            ),
+            "Cache-Control": (
+                "public, max-age=31536000, immutable"
+                if is_immutable_asset
+                else "no-cache"
+            ),
+        }
+
+    def _try_serve_web_spa(request: Request) -> Response | None:
+        if request.method not in ("GET", "HEAD"):
+            return None
+        cleaned = request.url.path.lstrip("/")
+        if cleaned == "api" or cleaned.startswith("api/"):
+            return None
+
+        cfg: GatewayConfig = request.app.state.config
+        dist_dir = cfg.web_dist_dir
+        if dist_dir is None:
+            return None
+        index_path = dist_dir / "index.html"
+        if not index_path.is_file():
+            return None
+
+        dist_real = os.path.realpath(str(dist_dir))
+        if cleaned:
+            if "\x00" in cleaned or "\\" in cleaned:
+                ge = GatewayError(403, "forbidden", "Invalid asset path.")
+                return JSONResponse(status_code=403, content=ge.to_dict())
+            candidate = dist_dir / cleaned
+            candidate_real = os.path.realpath(str(candidate))
+            if not is_subpath(candidate_real, dist_real):
+                ge = GatewayError(403, "forbidden", "Path traversal denied.")
+                return JSONResponse(status_code=403, content=ge.to_dict())
+            if os.path.isfile(candidate_real):
+                is_asset = cleaned.startswith("assets/")
+                return FileResponse(
+                    candidate_real,
+                    headers=_spa_headers(is_immutable_asset=is_asset),
+                )
+            if cleaned.startswith("assets/"):
+                return None
+
+        return FileResponse(
+            os.path.realpath(str(index_path)),
+            media_type="text/html; charset=utf-8",
+            headers=_spa_headers(is_immutable_asset=False),
+        )
+
     @fastapi_app.exception_handler(StarletteHTTPException)
-    async def _handle_http_exc(_req: Request, exc: StarletteHTTPException) -> JSONResponse:
+    async def _handle_http_exc(req: Request, exc: StarletteHTTPException) -> Response:
+        if exc.status_code == 404:
+            spa_resp = _try_serve_web_spa(req)
+            if spa_resp is not None:
+                return spa_resp
         code = STATUS_TO_ERROR_CODE.get(exc.status_code, "bad_request")
         ge = GatewayError(exc.status_code, code, str(exc.detail))
         return JSONResponse(status_code=exc.status_code, content=ge.to_dict())

@@ -1,0 +1,17 @@
+{
+  "name": "Gravity Well",
+  "short_name": "Gravity Well",
+  "description": "Self-hosted web console for Google Antigravity (agy)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0E1117",
+  "theme_color": "#0E1117",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

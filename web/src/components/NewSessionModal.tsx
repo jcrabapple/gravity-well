@@ -1,0 +1,591 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, FolderOpen, Loader2, Plus, X, Zap } from 'lucide-react';
+import type { GatewayClient } from '../api/client';
+import type {
+  AgentSummary,
+  ConfigOption,
+  ConfigOptionChoice,
+  EcosystemModelItem,
+  GatewayCapabilities,
+  SessionSnapshot,
+} from '../api/types';
+import { getAgentColor, getAgentIcon } from '../utils/agentVisuals';
+import { FolderPickerModal } from './FolderPickerModal';
+import type { QuickNote } from './QuickNotesDrawer';
+
+export interface NewSessionCreatedMeta {
+  initialPrompt?: string;
+  sendImmediately?: boolean;
+  consumedNoteId?: string;
+}
+
+interface NewSessionModalProps {
+  client: GatewayClient;
+  defaultCwd: string;
+  defaultConfigOptions: ConfigOption[];
+  recentWorkspaces: string[];
+  capabilities?: GatewayCapabilities;
+  initialAgent?: AgentSummary | null;
+  initialNote?: QuickNote | null;
+  onClose: () => void;
+  onCreated: (snapshot: SessionSnapshot, meta?: NewSessionCreatedMeta) => void;
+}
+
+const FALLBACK_THOUGHT_CHOICES: ConfigOptionChoice[] = [
+  { value: 'low', name: 'low' },
+  { value: 'medium', name: 'medium' },
+  { value: 'high', name: 'high' },
+  { value: 'xhigh', name: 'xhigh' },
+];
+
+const FALLBACK_MODE_CHOICES: ConfigOptionChoice[] = [
+  { value: 'default', name: 'default' },
+  { value: 'accept-edits', name: 'accept-edits' },
+  { value: 'auto', name: 'auto' },
+  { value: 'plan', name: 'plan' },
+];
+
+export function NewSessionModal({
+  client,
+  defaultCwd,
+  defaultConfigOptions,
+  recentWorkspaces,
+  capabilities,
+  initialAgent,
+  initialNote,
+  onClose,
+  onCreated,
+}: NewSessionModalProps) {
+  const [cwd, setCwd] = useState(initialAgent?.workspace || defaultCwd || '/');
+  const [title, setTitle] = useState(initialNote ? initialNote.text.slice(0, 60) : '');
+  const [notePrompt, setNotePrompt] = useState(initialNote?.text || '');
+  const [sendImmediately, setSendImmediately] = useState(true);
+  const [addDirs, setAddDirs] = useState<string[]>(initialAgent?.extra_dirs || []);
+  const [addDirInput, setAddDirInput] = useState('');
+  const [sandbox, setSandbox] = useState(Boolean(initialAgent?.default_sandbox));
+  const [createWorktree, setCreateWorktree] = useState(false);
+  const [worktreeBranch, setWorktreeBranch] = useState('');
+
+  const modelOpt = defaultConfigOptions.find((o) => o.id === 'model' || o.category === 'model');
+  const thoughtOpt = defaultConfigOptions.find(
+    (o) => o.id === 'thought_level' || o.category === 'thought_level'
+  );
+  const modeOpt = defaultConfigOptions.find((o) => o.id === 'mode' || o.category === 'mode');
+
+  const [model, setModel] = useState(initialAgent?.default_model || '');
+  const [modelOverride, setModelOverride] = useState('');
+  const [thoughtLevel, setThoughtLevel] = useState(
+    initialAgent?.default_thought_level || thoughtOpt?.currentValue || ''
+  );
+  const [mode, setMode] = useState(modeOpt?.currentValue || 'default');
+  const [agent, setAgent] = useState(initialAgent ? initialAgent.slug || initialAgent.name : '');
+  const [customAgentSlug, setCustomAgentSlug] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [ecoModels, setEcoModels] = useState<EcosystemModelItem[]>([]);
+  const [hostDefaultModel, setHostDefaultModel] = useState<string | null>(null);
+
+  const [folderPickerTarget, setFolderPickerTarget] = useState<'cwd' | 'add_dir' | null>(null);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    client
+      .listAgents()
+      .then((res) => setAgents(res.items || []))
+      .catch(() => {});
+    client
+      .listModels()
+      .then((res) => {
+        setEcoModels(res.items || []);
+        setHostDefaultModel(res.gateway_default_model || res.default_model_id || null);
+      })
+      .catch(() => {});
+  }, [client]);
+
+  const modelChoices: ConfigOptionChoice[] = useMemo(() => {
+    if (modelOpt && modelOpt.options.length > 0) return modelOpt.options;
+    const seen = new Set<string>();
+    const out: ConfigOptionChoice[] = [];
+    if (model) {
+      seen.add(model);
+      out.push({ value: model, name: model });
+    }
+    for (const m of ecoModels) {
+      const id = m.family || m.model_id;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push({ value: id, name: m.display_name || id });
+      }
+    }
+    return out;
+  }, [modelOpt, ecoModels, model]);
+
+  const thoughtChoices =
+    thoughtOpt && thoughtOpt.options.length > 0 ? thoughtOpt.options : FALLBACK_THOUGHT_CHOICES;
+  const modeChoices =
+    modeOpt && modeOpt.options.length > 0 ? modeOpt.options : FALLBACK_MODE_CHOICES;
+
+  const selectedAgentObj = useMemo(
+    () => agents.find((a) => (a.slug || a.name) === agent) || (initialAgent && (initialAgent.slug || initialAgent.name) === agent ? initialAgent : null),
+    [agents, agent, initialAgent]
+  );
+
+  const allowAddDir = capabilities?.spawn_add_dir !== false;
+
+  function handleAddDir(pathValue?: string) {
+    const cleaned = (pathValue ?? addDirInput).trim();
+    if (!cleaned || addDirs.includes(cleaned)) return;
+    setAddDirs((prev) => [...prev, cleaned]);
+    if (!pathValue) setAddDirInput('');
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    const effectiveModel = modelOverride.trim() || model || undefined;
+    const effectiveAgent = customAgentSlug.trim() || agent || null;
+    try {
+      const snap = await client.createSession({
+        cwd: cwd.trim() || defaultCwd,
+        add_dirs: allowAddDir ? addDirs : [],
+        title: title.trim() || undefined,
+        model: effectiveModel,
+        thought_level: thoughtLevel || undefined,
+        mode: mode || undefined,
+        agent: effectiveAgent,
+        sandbox,
+        create_worktree: createWorktree,
+        worktree_branch: createWorktree && worktreeBranch.trim() ? worktreeBranch.trim() : undefined,
+      });
+      onCreated(
+        snap,
+        initialNote
+          ? {
+              initialPrompt: notePrompt.trim() || initialNote.text,
+              sendImmediately,
+              consumedNoteId: initialNote.id,
+            }
+          : undefined
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create session');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full sm:max-w-lg max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
+          <h2 className="text-[15px] font-semibold text-ink-primary">New Chat Session</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
+          {error && (
+            <div className="rounded-[10px] bg-signal-crimson-dim border border-signal-crimson/40 px-3 py-2 text-xs font-mono text-signal-crimson">
+              {error}
+            </div>
+          )}
+
+          {/* Quick Note Prefill Card */}
+          {initialNote && (
+            <div className="rounded-xl bg-signal-amber-dim/40 border border-signal-amber/40 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-signal-amber">
+                  <Zap className="w-3.5 h-3.5" /> Starting from Quick Note
+                </span>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-ink-primary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sendImmediately}
+                    onChange={(e) => setSendImmediately(e.target.checked)}
+                    className="accent-signal-amber"
+                  />
+                  Send immediately
+                </label>
+              </div>
+              <textarea
+                rows={3}
+                value={notePrompt}
+                onChange={(e) => setNotePrompt(e.target.value)}
+                className="w-full rounded-[8px] bg-stratum-well border border-hairline px-2.5 py-2 text-xs text-ink-primary"
+              />
+            </div>
+          )}
+
+          {/* Workspace CWD */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+                Workspace Directory (cwd)
+              </label>
+              <button
+                type="button"
+                onClick={() => setFolderPickerTarget('cwd')}
+                className="text-xs font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+              >
+                <FolderOpen className="w-3.5 h-3.5" /> Browse host
+              </button>
+            </div>
+            <input
+              type="text"
+              value={cwd}
+              onChange={(e) => setCwd(e.target.value)}
+              className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 font-mono text-xs text-ink-primary"
+            />
+            {recentWorkspaces.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {recentWorkspaces.slice(0, 5).map((ws) => (
+                  <button
+                    key={ws}
+                    type="button"
+                    onClick={() => setCwd(ws)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono border transition-colors ${
+                      cwd === ws
+                        ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
+                        : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    {ws.split('/').filter(Boolean).pop() || ws}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Optional Title */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+              Title (optional)
+            </label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Refactor auth middleware"
+              className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+            />
+          </div>
+
+          {/* Model / Thought / Mode / Agent grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+                Model
+              </label>
+              <select
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+              >
+                <option value="">
+                  {hostDefaultModel ? `Host default (${hostDefaultModel})` : 'Host default'}
+                </option>
+                {modelChoices.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.name || o.label || o.value}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+                Thought Level
+              </label>
+              <select
+                value={thoughtLevel}
+                onChange={(e) => setThoughtLevel(e.target.value)}
+                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+              >
+                <option value="">Default</option>
+                {thoughtChoices.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.name || o.label || o.value}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+                Mode
+              </label>
+              <select
+                value={mode}
+                onChange={(e) => setMode(e.target.value)}
+                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+              >
+                {modeChoices.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.name || o.label || o.value}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {agents.length > 0 && (
+              <div className="sm:col-span-3 space-y-2">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+                  Agent Picker
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAgent('')}
+                    className={`px-3 py-1.5 rounded-full text-xs font-mono border ${
+                      !agent
+                        ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
+                        : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    Default
+                  </button>
+                  {agents.map((a) => {
+                    const slug = a.slug || a.name;
+                    const Ic = getAgentIcon(a.icon);
+                    const col = getAgentColor(a.color);
+                    const active = agent === slug;
+                    return (
+                      <button
+                        key={`${a.scope || 'p'}-${slug}`}
+                        type="button"
+                        onClick={() => {
+                          setAgent(slug);
+                          if (a.workspace) setCwd(a.workspace);
+                          if (a.extra_dirs && a.extra_dirs.length > 0) setAddDirs(a.extra_dirs);
+                          if (a.default_model) setModel(a.default_model);
+                          if (a.default_thought_level) setThoughtLevel(a.default_thought_level);
+                          if (a.default_sandbox) setSandbox(true);
+                        }}
+                        className={`px-3 py-1.5 rounded-full text-xs font-mono border inline-flex items-center gap-1.5 ${
+                          active
+                            ? `${col.bgDim} ${col.border} ${col.text}`
+                            : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                        }`}
+                      >
+                        <Ic className="w-3.5 h-3.5" />
+                        {a.display_name || a.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected Agent Summary Card */}
+                {selectedAgentObj && (() => {
+                  const Ic = getAgentIcon(selectedAgentObj.icon);
+                  const col = getAgentColor(selectedAgentObj.color);
+                  return (
+                    <div
+                      className={`rounded-xl border p-2.5 flex items-start gap-2.5 ${col.bgDim} ${col.border}`}
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-stratum-base/80 border border-hairline flex items-center justify-center shrink-0">
+                        <Ic className={`w-4 h-4 ${col.text}`} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-ink-primary">
+                          {selectedAgentObj.display_name || selectedAgentObj.name}
+                        </div>
+                        {(selectedAgentObj.goal || selectedAgentObj.description) && (
+                          <p className="text-[11px] text-ink-secondary line-clamp-2 mt-0.5">
+                            {selectedAgentObj.goal || selectedAgentObj.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+
+          {/* Additional Directories */}
+          {allowAddDir && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+                  Additional Directories (--add-dir)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setFolderPickerTarget('add_dir')}
+                  className="text-xs font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" /> Browse
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={addDirInput}
+                  onChange={(e) => setAddDirInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddDir();
+                    }
+                  }}
+                  placeholder="/path/to/extra-dir"
+                  className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddDir()}
+                  className="h-10 px-3 rounded-[10px] bg-stratum-raised border border-hairline text-ink-primary hover:border-hairline-strong"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+              {addDirs.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {addDirs.map((d) => (
+                    <span
+                      key={d}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary"
+                    >
+                      {d}
+                      <button
+                        type="button"
+                        onClick={() => setAddDirs((prev) => prev.filter((x) => x !== d))}
+                        className="text-ink-muted hover:text-signal-crimson"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Toggles */}
+          <div className="flex flex-wrap gap-4 pt-1">
+            <label className="flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
+              <input
+                type="checkbox"
+                checked={sandbox}
+                onChange={(e) => setSandbox(e.target.checked)}
+                className="accent-signal-cyan"
+              />
+              Sandbox mode
+            </label>
+            <label className="flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
+              <input
+                type="checkbox"
+                checked={createWorktree}
+                onChange={(e) => setCreateWorktree(e.target.checked)}
+                className="accent-signal-cyan"
+              />
+              Create git worktree
+            </label>
+          </div>
+
+          {createWorktree && (
+            <input
+              type="text"
+              value={worktreeBranch}
+              onChange={(e) => setWorktreeBranch(e.target.value)}
+              placeholder="Optional branch name (e.g. feat/web-port)"
+              className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+            />
+          )}
+
+          {/* Advanced Overrides */}
+          <div className="rounded-xl bg-chassis-void border border-hairline overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-ink-secondary hover:text-ink-primary"
+            >
+              <span>Advanced Overrides</span>
+              {showAdvanced ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {showAdvanced && (
+              <div className="p-3 pt-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-hairline">
+                <div className="space-y-1 pt-2.5">
+                  <label className="text-[10.5px] font-mono text-ink-muted">
+                    Model ID Override
+                  </label>
+                  <input
+                    type="text"
+                    value={modelOverride}
+                    onChange={(e) => setModelOverride(e.target.value)}
+                    placeholder="e.g. gemini-4-neon"
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                  />
+                </div>
+                <div className="space-y-1 pt-2.5">
+                  <label className="text-[10.5px] font-mono text-ink-muted">
+                    Custom Agent Slug
+                  </label>
+                  <input
+                    type="text"
+                    value={customAgentSlug}
+                    onChange={(e) => setCustomAgentSlug(e.target.value)}
+                    placeholder="e.g. code-reviewer"
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-hairline">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 px-4 rounded-full bg-stratum-raised border border-hairline text-xs font-medium text-ink-secondary hover:text-ink-primary"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="h-11 px-5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
+            >
+              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Start Session
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {folderPickerTarget && (
+        <FolderPickerModal
+          client={client}
+          initialPath={cwd || defaultCwd}
+          title={
+            folderPickerTarget === 'cwd'
+              ? 'Select Workspace Directory'
+              : 'Add Extra Directory (--add-dir)'
+          }
+          onSelect={(path) => {
+            if (folderPickerTarget === 'cwd') {
+              setCwd(path);
+            } else {
+              handleAddDir(path);
+            }
+          }}
+          onClose={() => setFolderPickerTarget(null)}
+        />
+      )}
+    </div>
+  );
+}

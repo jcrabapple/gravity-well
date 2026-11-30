@@ -38,6 +38,9 @@ Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) w
 
 ```text
 gravity-well/
+├── install.sh    # Interactive TUI installer (Gateway + Web App + Antigravity CLI setup)
+├── scripts/      # TUI installer implementation (install_tui.py)
+├── web/          # Cross-platform React 19 + Vite Web App / PWA (served by gateway at /)
 ├── android/      # Native Kotlin + Jetpack Compose Android client (us.snakepit.gravitywell)
 ├── gateway/      # Self-hosted Python FastAPI/Uvicorn ACP gateway (port 9340)
 └── docs/         # Wire contract (API.md), engineering spec (SPEC.md), ops runbook (RUNBOOK.md)
@@ -45,15 +48,34 @@ gravity-well/
 
 ---
 
-## Quick Start: Self-Hosted ACP Gateway (`gateway/`)
+## Quick Start: Interactive TUI Installer (Gateway + Web App + `agy` Integration)
 
 ### Prerequisites
 
-- Linux host with **Google Antigravity CLI (`agy`)** installed and authenticated (e.g., `~/.local/bin/agy`).
+- Linux or macOS host with **Google Antigravity CLI (`agy`)** installed and authenticated (e.g., `~/.local/bin/agy`).
 - **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/) (or standard `venv` + `pip`).
-- An HTTPS reverse proxy such as **Tailscale Serve** (recommended) for connecting from the Android release APK, which enforces HTTPS/WSS (`usesCleartextTraffic="false"`).
+- **Node.js 18+ & npm** to build the cross-platform Web App / PWA (`web/dist/`).
+- An HTTPS reverse proxy such as **Tailscale Serve** (recommended) for private HTTPS/WSS access from browsers and the Android release APK (`usesCleartextTraffic="false"`).
 
-### Option A: Automated `systemd --user` Install (Recommended)
+### Option A: Interactive TUI Installer (Recommended)
+
+```bash
+git clone https://github.com/jcrabapple/gravity-well.git
+cd gravity-well
+
+# Launch the guided TUI wizard (checks agy/Python/Node/Tailscale, configures gateway.env,
+# builds web/dist/, registers gravity-well-actions MCP in agy, installs systemd/launchd,
+# configures Tailscale Serve HTTPS, and runs a 3-leg live verification check)
+./install.sh
+
+# Preview everything without changing files or services:
+./install.sh --dry-run
+
+# Non-interactive install using detected defaults:
+./install.sh --yes
+```
+
+### Option B: Headless `systemd --user` Script (Gateway Only)
 
 ```bash
 git clone https://github.com/jcrabapple/gravity-well.git
@@ -77,7 +99,7 @@ systemctl --user restart gravity-well-gateway.service
 loginctl enable-linger "$USER"
 ```
 
-### Option B: Run Manually
+### Option C: Run Manually
 
 ```bash
 cd gravity-well/gateway

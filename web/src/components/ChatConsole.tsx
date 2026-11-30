@@ -1,0 +1,2104 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Archive,
+  ArrowDown,
+  ArrowLeft,
+  AudioLines,
+  Bot,
+  Brain,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Copy,
+  Edit3,
+  GitBranch,
+  GitFork,
+  ListChecks,
+  Loader2,
+  Mic,
+  MicOff,
+  MoreVertical,
+  Paperclip,
+  Pin,
+  Play,
+  Quote,
+  Send,
+  Shield,
+  ShieldAlert,
+  Slash,
+  SlidersHorizontal,
+  Square,
+  Trash2,
+  Wrench,
+  X,
+  Zap,
+} from 'lucide-react';
+import type { GatewayClient } from '../api/client';
+import type {
+  AttachmentUploadResponse,
+  ConfigOptionChoice,
+  EcosystemModelItem,
+  GatewayEvent,
+  PermissionRuleItem,
+  SessionSnapshot,
+  SlashCommandInfo,
+  StreamState,
+  WorkspaceFileItem,
+} from '../api/types';
+import {
+  formatBytes,
+  formatTokenCount,
+  statusColorClass,
+  statusTextClass,
+} from '../utils/format';
+import { getSpeechRecognitionCtor, type BrowserSpeechRecognition } from '../utils/voice';
+import { ConfirmDialog } from './ConfirmDialog';
+import { countDiffLines, DiffView, extractToolDiff } from './DiffView';
+import { DockedApprovals } from './DockedApprovals';
+import { MarkdownMessage } from './MarkdownMessage';
+import {
+  SessionToolsDrawer,
+  type BtwEntry,
+  type LiveDelegationInfo,
+  type ToolTab,
+} from './SessionToolsDrawer';
+import { VoiceModeOverlay } from './VoiceModeOverlay';
+
+export interface TimelineEntry {
+  id: string;
+  kind: 'user' | 'agent' | 'thought' | 'tool' | 'notice';
+  text: string;
+  ts?: string;
+  attachments?: Array<{ attachment_id?: string; filename: string; mime_type?: string }>;
+  toolCallId?: string;
+  toolTitle?: string;
+  toolKind?: string;
+  toolStatus?: string;
+  rawInput?: unknown;
+  rawOutput?: unknown;
+  diff?: string;
+  noticeTone?: 'info' | 'warning' | 'error';
+}
+
+export interface PlanStepItem {
+  title: string;
+  status: 'pending' | 'in_progress' | 'done' | 'skipped' | 'failed' | string;
+}
+
+export function reduceEventsToTimeline(events: GatewayEvent[]): TimelineEntry[] {
+  const entries: TimelineEntry[] = [];
+  const toolIndexById = new Map<string, number>();
+  let breakNext = false;
+
+  for (const ev of events) {
+    const p = ev.payload || {};
+
+    if (ev.type === 'turn_completed') {
+      breakNext = true;
+      continue;
+    }
+    if (ev.type === 'permission_auto_approved') {
+      const title = String(p.title || p.tool_kind || 'tool action');
+      entries.push({
+        id: `n-${ev.cursor}-${ev.seq}`,
+        kind: 'notice',
+        text: `Auto-approved by project rule: ${title}`,
+        ts: ev.ts,
+        noticeTone: 'info',
+      });
+      continue;
+    }
+    if (ev.type === 'session_status') {
+      const st = String(p.status || '');
+      const reason = typeof p.reason === 'string' ? p.reason.trim() : '';
+      if (st === 'error' && reason && reason.toLowerCase() !== 'cancelled') {
+        entries.push({
+          id: `err-${ev.cursor}-${ev.seq}`,
+          kind: 'notice',
+          text: `Session error: ${reason}`,
+          ts: ev.ts,
+          noticeTone: 'error',
+        });
+      }
+      if (st === 'running' || st === 'idle' || st === 'error' || st === 'closed') {
+        breakNext = true;
+      }
+      continue;
+    }
+
+    if (ev.type === 'user_message_chunk') {
+      const text = String(p.text || '');
+      const atts = Array.isArray(p.attachments)
+        ? (p.attachments as Array<{ attachment_id?: string; filename: string; mime_type?: string }>)
+        : undefined;
+      if (!text && (!atts || atts.length === 0)) continue;
+      const last = entries[entries.length - 1];
+      if (!breakNext && !atts && !p.parts && last && last.kind === 'user' && !last.attachments) {
+        last.text += text;
+      } else {
+        entries.push({
+          id: `u-${ev.cursor}-${ev.seq}`,
+          kind: 'user',
+          text,
+          ts: ev.ts,
+          attachments: atts,
+        });
+      }
+      breakNext = false;
+    } else if (ev.type === 'agent_thought_chunk') {
+      const text = String(p.text || '');
+      if (!text) continue;
+      const last = entries[entries.length - 1];
+      if (!breakNext && last && last.kind === 'thought') {
+        last.text += text;
+      } else {
+        entries.push({ id: `th-${ev.cursor}-${ev.seq}`, kind: 'thought', text, ts: ev.ts });
+      }
+      breakNext = false;
+    } else if (ev.type === 'agent_message_chunk') {
+      const text = String(p.text || '');
+      if (!text) continue;
+      const last = entries[entries.length - 1];
+      if (!breakNext && last && last.kind === 'agent') {
+        last.text += text;
+      } else {
+        entries.push({ id: `a-${ev.cursor}-${ev.seq}`, kind: 'agent', text, ts: ev.ts });
+      }
+      breakNext = false;
+    } else if (ev.type === 'tool_call' || ev.type === 'tool_call_update') {
+      breakNext = false;
+      const toolCallId = String(p.tool_call_id || p.toolCallId || `tc-${ev.cursor}`);
+      const existingIdx = toolIndexById.get(toolCallId);
+      const rawInput = p.raw_input !== undefined ? p.raw_input : p.rawInput;
+      const rawOutput = p.raw_output !== undefined ? p.raw_output : p.rawOutput;
+      const diff = extractToolDiff(p, rawInput, rawOutput);
+      if (existingIdx !== undefined) {
+        const prev = entries[existingIdx];
+        const nextInput = rawInput !== undefined ? rawInput : prev.rawInput;
+        const nextOutput = rawOutput !== undefined ? rawOutput : prev.rawOutput;
+        entries[existingIdx] = {
+          ...prev,
+          toolTitle: (p.title as string) || prev.toolTitle,
+          toolKind: (p.kind as string) || prev.toolKind,
+          toolStatus: (p.status as string) || prev.toolStatus,
+          rawInput: nextInput,
+          rawOutput: nextOutput,
+          diff: diff || prev.diff || extractToolDiff(undefined, nextInput, nextOutput),
+        };
+      } else {
+        toolIndexById.set(toolCallId, entries.length);
+        entries.push({
+          id: `t-${toolCallId}`,
+          kind: 'tool',
+          text: '',
+          ts: ev.ts,
+          toolCallId,
+          toolTitle: String(p.title || p.kind || 'Tool call'),
+          toolKind: p.kind ? String(p.kind) : undefined,
+          toolStatus: p.status ? String(p.status) : 'in_progress',
+          rawInput,
+          rawOutput,
+          diff,
+        });
+      }
+    }
+  }
+  return entries;
+}
+
+function extractLatestPlanSteps(timeline: TimelineEntry[]): PlanStepItem[] {
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    const entry = timeline[i];
+    if (entry.kind !== 'tool') continue;
+    const title = (entry.toolTitle || '').toLowerCase();
+    if (!title.includes('update_steps')) continue;
+    const input = entry.rawInput as Record<string, unknown> | undefined;
+    if (input && Array.isArray(input.steps)) {
+      return input.steps
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+        .map((s) => ({
+          title: String(s.title || ''),
+          status: String(s.status || 'pending'),
+        }))
+        .filter((s) => Boolean(s.title));
+    }
+  }
+  return [];
+}
+
+function extractLiveDelegations(timeline: TimelineEntry[]): LiveDelegationInfo[] {
+  const out: LiveDelegationInfo[] = [];
+  for (const entry of timeline) {
+    if (entry.kind !== 'tool') continue;
+    const title = (entry.toolTitle || '').toLowerCase();
+    if (!title.includes('subagent') && !title.includes('swarm')) continue;
+    const input = (entry.rawInput as Record<string, unknown> | undefined) || {};
+    const name = String(input.Role || input.name || input.TypeName || entry.toolTitle || 'worker');
+    out.push({
+      id: entry.id,
+      name,
+      status: entry.toolStatus || 'in_progress',
+      toolCallId: entry.toolCallId,
+    });
+  }
+  return out;
+}
+
+const FALLBACK_THOUGHTS: ConfigOptionChoice[] = [
+  { value: 'low', name: 'low' },
+  { value: 'medium', name: 'medium' },
+  { value: 'high', name: 'high' },
+  { value: 'xhigh', name: 'xhigh' },
+];
+
+const FALLBACK_MODES: ConfigOptionChoice[] = [
+  { value: 'default', name: 'Ask', description: 'Ask before running mutating tools' },
+  { value: 'accept-edits', name: 'Accept edits', description: 'Auto-approve file edits' },
+  { value: 'auto', name: 'Auto', description: 'Auto-approve all tool calls (higher risk)' },
+  { value: 'plan', name: 'Plan', description: 'Read-only planning mode' },
+];
+
+const LOCAL_SLASH_COMMANDS: SlashCommandInfo[] = [
+  { name: 'btw', description: 'Ask a non-blocking side question' },
+  { name: 'diff', description: 'Open Git working-tree & branch diff' },
+  { name: 'codesearch', description: 'Search workspace code with ripgrep' },
+  { name: 'context', description: 'Open Chat Settings & context breakdown' },
+  { name: 'swarm', description: 'Open Subagents & Swarm Board' },
+  { name: 'plan', description: 'Switch to plan mode or draft a plan' },
+  { name: 'compact', description: 'Compact conversation context window' },
+  { name: 'clear', description: 'Clear current conversation context' },
+];
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MiB
+
+interface PendingAttachmentItem {
+  localId: string;
+  filename: string;
+  sizeBytes: number;
+  mimeType: string;
+  previewUrl?: string;
+  status: 'uploading' | 'uploaded' | 'failed';
+  uploaded?: AttachmentUploadResponse;
+  error?: string;
+}
+
+interface ChatConsoleProps {
+  client: GatewayClient;
+  session: SessionSnapshot;
+  events: GatewayEvent[];
+  streamState: StreamState;
+  latestCursor: number;
+  initialDraft?: string;
+  onInitialDraftConsumed?: () => void;
+  onBack?: () => void;
+  onSessionUpdated: (snapshot: SessionSnapshot) => void;
+  onRefreshEvents: (sessionId: string) => void;
+  onRenameSession?: () => void;
+  onTogglePin?: () => void;
+  onToggleArchive?: () => void;
+  onForkSession?: () => void;
+  onCloseSession?: () => void;
+  onDeletePermanent?: () => void;
+}
+
+function draftStorageKey(sessionId: string): string {
+  return `gw_draft_${sessionId}`;
+}
+
+function CollapsibleThought({ text, streaming }: { text: string; streaming?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!streaming) return;
+    const t = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [streaming]);
+
+  const tailPreview = useMemo(() => {
+    const lines = text.trim().split('\n').filter(Boolean);
+    return lines.slice(-2).join(' · ');
+  }, [text]);
+
+  return (
+    <div className="rounded-[10px] bg-signal-violet-dim/45 border border-signal-violet/30 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono text-signal-violet"
+      >
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <Brain className={`w-3.5 h-3.5 shrink-0 ${streaming ? 'animate-pulse' : ''}`} />
+          <span className="shrink-0">
+            THINKING · {text.length} chars{streaming && elapsedSec > 0 ? ` · ${elapsedSec}s` : ''}
+          </span>
+        </span>
+        {open ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
+      </button>
+      {!open && streaming && tailPreview && (
+        <div className="px-3 pb-2 text-[11px] text-ink-muted line-clamp-2 italic">
+          {tailPreview}
+        </div>
+      )}
+      {open && (
+        <div className="px-3 pb-3 text-xs text-ink-secondary whitespace-pre-wrap border-t border-signal-violet/20 pt-2">
+          {text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CollapsibleToolCard({
+  entry,
+  forceOpen,
+}: {
+  entry: TimelineEntry;
+  forceOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(Boolean(entry.diff));
+  const done = entry.toolStatus === 'completed' || entry.toolStatus === 'done';
+  const failed = entry.toolStatus === 'failed' || entry.toolStatus === 'error';
+  const running = !done && !failed;
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
+
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [running]);
+
+  const diffCounts = useMemo(() => countDiffLines(entry.diff), [entry.diff]);
+
+  const inputStr =
+    entry.rawInput !== undefined
+      ? typeof entry.rawInput === 'string'
+        ? entry.rawInput
+        : JSON.stringify(entry.rawInput, null, 2)
+      : '';
+  const outputStr =
+    entry.rawOutput !== undefined
+      ? typeof entry.rawOutput === 'string'
+        ? entry.rawOutput
+        : JSON.stringify(entry.rawOutput, null, 2)
+      : '';
+
+  return (
+    <div
+      id={entry.toolCallId ? `tool-${entry.toolCallId}` : undefined}
+      className="rounded-[10px] bg-stratum-base border border-hairline overflow-hidden"
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs"
+      >
+        <span className="inline-flex items-center gap-2 min-w-0">
+          {done ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-signal-emerald shrink-0" />
+          ) : failed ? (
+            <X className="w-3.5 h-3.5 text-signal-crimson shrink-0" />
+          ) : (
+            <Wrench className="w-3.5 h-3.5 text-signal-cyan animate-pulse shrink-0" />
+          )}
+          <span className="font-mono text-ink-primary truncate">{entry.toolTitle}</span>
+          {entry.toolKind && (
+            <span className="px-1.5 py-0.5 rounded bg-stratum-raised text-[10px] font-mono text-ink-muted shrink-0">
+              {entry.toolKind}
+            </span>
+          )}
+          {(diffCounts.additions > 0 || diffCounts.deletions > 0) && (
+            <span className="px-1.5 py-0.5 rounded bg-stratum-well text-[10px] font-mono tnum shrink-0">
+              <span className="text-signal-emerald">+{diffCounts.additions}</span>{' '}
+              <span className="text-signal-crimson">-{diffCounts.deletions}</span>
+            </span>
+          )}
+        </span>
+        <span className="inline-flex items-center gap-1.5 shrink-0 text-[10.5px] font-mono text-ink-muted tnum">
+          {entry.toolStatus}
+          {running && elapsedSec > 0 ? ` · ${elapsedSec}s` : ''}
+          {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        </span>
+      </button>
+
+      {open && (
+        <div className="px-3 pb-3 pt-2 border-t border-hairline space-y-2">
+          {entry.diff && <DiffView diffText={entry.diff} compact />}
+          {inputStr && inputStr !== '{}' && (
+            <div>
+              <div className="text-[10px] font-mono uppercase text-ink-muted mb-1">Input</div>
+              <pre className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-secondary overflow-x-auto max-h-40 m-0">
+                {inputStr}
+              </pre>
+            </div>
+          )}
+          {outputStr && outputStr !== '{}' && (
+            <div>
+              <div className="text-[10px] font-mono uppercase text-ink-muted mb-1">Output</div>
+              <pre className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-primary overflow-x-auto max-h-48 m-0">
+                {outputStr}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ChatConsole({
+  client,
+  session,
+  events,
+  streamState,
+  latestCursor,
+  initialDraft,
+  onInitialDraftConsumed,
+  onBack,
+  onSessionUpdated,
+  onRefreshEvents,
+  onRenameSession,
+  onTogglePin,
+  onToggleArchive,
+  onForkSession,
+  onCloseSession,
+  onDeletePermanent,
+}: ChatConsoleProps) {
+  const [draft, setDraft] = useState<string>(() => {
+    if (initialDraft) return initialDraft;
+    try {
+      return localStorage.getItem(draftStorageKey(session.session_id)) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [cursorPos, setCursorPos] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachmentItem[]>([]);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [copiedEntryId, setCopiedEntryId] = useState<string | null>(null);
+
+  const [configOpen, setConfigOpen] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [projectRules, setProjectRules] = useState<PermissionRuleItem[]>([]);
+  const [rulesLoading, setRulesLoading] = useState(false);
+  const [ecoModels, setEcoModels] = useState<EcosystemModelItem[]>([]);
+
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [toolsInitialTab, setToolsInitialTab] = useState<ToolTab>('git');
+  const [toolsInitialSearch, setToolsInitialSearch] = useState('');
+  const [toolsInitialBtw, setToolsInitialBtw] = useState('');
+  const [btwHistory, setBtwHistory] = useState<BtwEntry[]>([]);
+  const [forcedOpenToolId, setForcedOpenToolId] = useState<string | null>(null);
+
+  const [voiceModeOpen, setVoiceModeOpen] = useState(false);
+  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+  const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
+  const [editingQueueText, setEditingQueueText] = useState('');
+  const [stepsExpanded, setStepsExpanded] = useState(false);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
+
+  const [dictating, setDictating] = useState(false);
+  const dictationRef = useRef<BrowserSpeechRecognition | null>(null);
+  const dictationBaseRef = useRef('');
+  const [resuming, setResuming] = useState(false);
+
+  // @file / @agent & /command autocomplete
+  const [fileMatches, setFileMatches] = useState<WorkspaceFileItem[]>([]);
+  const [activeMention, setActiveMention] = useState<{
+    kind: '@' | '/';
+    query: string;
+    start: number;
+    end: number;
+  } | null>(null);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const timeline = useMemo(() => reduceEventsToTimeline(events), [events]);
+  const planSteps = useMemo(() => extractLatestPlanSteps(timeline), [timeline]);
+  const liveDelegations = useMemo(() => extractLiveDelegations(timeline), [timeline]);
+
+  // Consume initialDraft if provided
+  useEffect(() => {
+    if (initialDraft) {
+      setDraft(initialDraft);
+      onInitialDraftConsumed?.();
+    }
+  }, [initialDraft, onInitialDraftConsumed]);
+
+  // Persist draft per session in localStorage
+  useEffect(() => {
+    try {
+      if (draft) {
+        localStorage.setItem(draftStorageKey(session.session_id), draft);
+      } else {
+        localStorage.removeItem(draftStorageKey(session.session_id));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [draft, session.session_id]);
+
+  // Cleanup image preview object URLs on unmount
+  useEffect(() => {
+    return () => {
+      for (const att of pendingAttachments) {
+        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+      }
+    };
+  }, []);
+
+  // Load host model catalog when config opens
+  useEffect(() => {
+    if (!configOpen) return;
+    client
+      .listModels()
+      .then((res) => setEcoModels(res.items || []))
+      .catch(() => {});
+  }, [configOpen, client]);
+
+  // Load project permission rules when modal opens
+  useEffect(() => {
+    if (!rulesModalOpen) return;
+    setRulesLoading(true);
+    client
+      .listPermissionRules(session.cwd)
+      .then((res) => setProjectRules(res.items || []))
+      .catch(() => setProjectRules([]))
+      .finally(() => setRulesLoading(false));
+  }, [rulesModalOpen, session.cwd, client]);
+
+  // Abort active speech dictation on unmount or session switch
+  useEffect(() => {
+    return () => {
+      if (dictationRef.current) {
+        dictationRef.current.onend = null;
+        dictationRef.current.onerror = null;
+        dictationRef.current.onresult = null;
+        try {
+          dictationRef.current.abort();
+        } catch {
+          // ignore
+        }
+        dictationRef.current = null;
+      }
+      setDictating(false);
+    };
+  }, [session.session_id]);
+
+  // Smart auto-scroll
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (stickToBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [timeline.length, events.length, session.session_id]);
+
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < 80;
+    stickToBottomRef.current = nearBottom;
+    setShowJumpBottom(!nearBottom && el.scrollHeight > el.clientHeight + 160);
+  }
+
+  function jumpToLatest() {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickToBottomRef.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    setShowJumpBottom(false);
+  }
+
+  // Detect mid-text @mention or leading /slash autocomplete triggers
+  useEffect(() => {
+    const pos = Math.min(cursorPos || draft.length, draft.length);
+    const beforeCursor = draft.slice(0, pos);
+
+    const slashMatch = /^\/([a-zA-Z0-9_-]*)$/.exec(beforeCursor);
+    if (slashMatch) {
+      setActiveMention({ kind: '/', query: slashMatch[1], start: 0, end: pos });
+      return;
+    }
+
+    const atMatch = /(^|\s)@([^\s]*)$/.exec(beforeCursor);
+    if (atMatch && session.is_live) {
+      const q = atMatch[2];
+      const start = pos - q.length - 1;
+      setActiveMention({ kind: '@', query: q, start, end: pos });
+      const timer = window.setTimeout(() => {
+        client
+          .searchFiles(session.session_id, q, 12)
+          .then((res) => setFileMatches(res.items || []))
+          .catch(() => setFileMatches([]));
+      }, 150);
+      return () => window.clearTimeout(timer);
+    }
+    setActiveMention(null);
+  }, [draft, cursorPos, session.session_id, session.is_live, client]);
+
+  const matchingCommands = useMemo(() => {
+    if (activeMention?.kind !== '/') return [];
+    const seen = new Set<string>();
+    const merged: SlashCommandInfo[] = [];
+    for (const c of [...LOCAL_SLASH_COMMANDS, ...(session.available_commands || [])]) {
+      const key = c.name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(c);
+      }
+    }
+    const q = activeMention.query.toLowerCase();
+    return merged.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 12);
+  }, [activeMention, session.available_commands]);
+
+  const matchingAgents = useMemo(() => {
+    if (activeMention?.kind !== '@') return [];
+    const q = activeMention.query.toLowerCase();
+    const names = Array.from(
+      new Set([
+        ...liveDelegations.map((d) => d.name),
+        ...(session.agent ? [session.agent] : []),
+      ])
+    );
+    return names.filter((n) => n.toLowerCase().includes(q)).slice(0, 6);
+  }, [activeMention, liveDelegations, session.agent]);
+
+  function openToolsTab(t: ToolTab, opts: { search?: string; btw?: string } = {}) {
+    setToolsInitialTab(t);
+    setToolsInitialSearch(opts.search || '');
+    setToolsInitialBtw(opts.btw || '');
+    setToolsOpen(true);
+  }
+
+  function insertToComposer(snippet: string) {
+    setDraft((prev) => (prev ? `${prev}\n${snippet}` : snippet));
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
+  }
+
+  async function sendTextPrompt(text: string, attIds: string[] = []) {
+    await client.submitPrompt(session.session_id, {
+      text: text || undefined,
+      attachment_ids: attIds,
+      enqueue_if_busy: true,
+      auto_resume: !session.is_live,
+      cwd: session.cwd,
+    });
+  }
+
+  async function handleSend() {
+    const text = draft.trim();
+    const uploadedIds = pendingAttachments
+      .filter((a) => a.status === 'uploaded' && a.uploaded)
+      .map((a) => a.uploaded!.attachment_id);
+    if ((!text && uploadedIds.length === 0) || sending) return;
+
+    // Client-accelerated local slash commands (work even while streaming!)
+    if (uploadedIds.length === 0 && text.startsWith('/')) {
+      const [cmd, ...restParts] = text.slice(1).split(/\s+/);
+      const arg = restParts.join(' ').trim();
+      const lower = cmd.toLowerCase();
+      if (lower === 'diff') {
+        setDraft('');
+        openToolsTab('git');
+        return;
+      }
+      if (lower === 'codesearch' || lower === 'cs' || lower === 'search') {
+        setDraft('');
+        openToolsTab('search', { search: arg });
+        return;
+      }
+      if (lower === 'btw') {
+        setDraft('');
+        openToolsTab('btw', { btw: arg });
+        return;
+      }
+      if (lower === 'context') {
+        setDraft('');
+        setConfigOpen(true);
+        return;
+      }
+      if (lower === 'swarm') {
+        setDraft('');
+        openToolsTab('subagents');
+        return;
+      }
+    }
+
+    setSending(true);
+    setErrorBanner(null);
+    try {
+      await sendTextPrompt(text, uploadedIds);
+      setDraft('');
+      try {
+        localStorage.removeItem(draftStorageKey(session.session_id));
+      } catch {
+        // ignore
+      }
+      for (const att of pendingAttachments) {
+        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+      }
+      setPendingAttachments([]);
+      stickToBottomRef.current = true;
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Failed to send prompt');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleFileSelect(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setErrorBanner(null);
+    for (const file of Array.from(files)) {
+      const localId = `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setPendingAttachments((prev) => [
+          ...prev,
+          {
+            localId,
+            filename: file.name,
+            sizeBytes: file.size,
+            mimeType: file.type,
+            previewUrl,
+            status: 'failed',
+            error: 'Exceeds 10 MiB limit',
+          },
+        ]);
+        continue;
+      }
+      setPendingAttachments((prev) => [
+        ...prev,
+        {
+          localId,
+          filename: file.name,
+          sizeBytes: file.size,
+          mimeType: file.type,
+          previewUrl,
+          status: 'uploading',
+        },
+      ]);
+      try {
+        const uploaded = await client.uploadAttachment(session.session_id, file);
+        setPendingAttachments((prev) =>
+          prev.map((a) => (a.localId === localId ? { ...a, status: 'uploaded', uploaded } : a))
+        );
+      } catch (err) {
+        setPendingAttachments((prev) =>
+          prev.map((a) =>
+            a.localId === localId
+              ? {
+                  ...a,
+                  status: 'failed',
+                  error: err instanceof Error ? err.message : 'Upload failed',
+                }
+              : a
+          )
+        );
+      }
+    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }
+
+  async function handleResume(loadHistory: boolean) {
+    setResuming(true);
+    setErrorBanner(null);
+    try {
+      const snap = await client.resumeSession(session.session_id, {
+        cwd: session.cwd,
+        load_history: loadHistory,
+      });
+      onSessionUpdated(snap);
+      onRefreshEvents(session.session_id);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Failed to resume session');
+    } finally {
+      setResuming(false);
+    }
+  }
+
+  async function handleConfigUpdate(patch: { model?: string; thought_level?: string; mode?: string }) {
+    try {
+      const updated = await client.updateSessionConfig(session.session_id, patch);
+      onSessionUpdated(updated);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Config update failed');
+    }
+  }
+
+  async function handleSaveQueueEdit(itemId: string) {
+    const cleaned = editingQueueText.trim();
+    if (!cleaned) return;
+    try {
+      await client.editQueueItem(session.session_id, itemId, cleaned);
+      setEditingQueueId(null);
+      setEditingQueueText('');
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Failed to edit queued item');
+    }
+  }
+
+  function toggleDictation() {
+    if (dictating && dictationRef.current) {
+      dictationRef.current.stop();
+      dictationRef.current = null;
+      setDictating(false);
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setErrorBanner('Speech dictation is not supported in this browser.');
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang = navigator.language || 'en-US';
+    rec.interimResults = true;
+    rec.continuous = false;
+    dictationRef.current = rec;
+    dictationBaseRef.current = draft;
+
+    rec.onresult = (ev) => {
+      let spoken = '';
+      for (let i = 0; i < ev.results.length; i++) {
+        spoken += ev.results[i][0].transcript;
+      }
+      const cleaned = spoken.trim();
+      if (cleaned) {
+        const base = dictationBaseRef.current;
+        setDraft(base ? `${base} ${cleaned}` : cleaned);
+      }
+    };
+    rec.onerror = () => setDictating(false);
+    rec.onend = () => {
+      dictationRef.current = null;
+      setDictating(false);
+    };
+    try {
+      rec.start();
+      setDictating(true);
+    } catch {
+      setDictating(false);
+    }
+  }
+
+  async function handleCopyEntry(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedEntryId(id);
+      window.setTimeout(() => setCopiedEntryId(null), 1500);
+    } catch {
+      // ignore
+    }
+  }
+
+  function handleQuoteEntry(text: string) {
+    const quoted = text
+      .trim()
+      .split('\n')
+      .slice(0, 8)
+      .map((l) => `> ${l}`)
+      .join('\n');
+    insertToComposer(`${quoted}\n\n`);
+  }
+
+  const latestAgentText = useMemo(() => {
+    for (let i = timeline.length - 1; i >= 0; i--) {
+      if (timeline[i].kind === 'agent') return timeline[i].text;
+    }
+    return '';
+  }, [timeline]);
+
+  const modelOpt = session.config_options?.find((o) => o.id === 'model' || o.category === 'model');
+  const thoughtOpt = session.config_options?.find(
+    (o) => o.id === 'thought_level' || o.category === 'thought_level'
+  );
+  const modeOpt = session.config_options?.find((o) => o.id === 'mode' || o.category === 'mode');
+
+  const modelChoices: ConfigOptionChoice[] = useMemo(() => {
+    const seen = new Set<string>();
+    const out: ConfigOptionChoice[] = [];
+    const add = (value: string, name?: string) => {
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      out.push({ value, name: name || value });
+    };
+    if (modelOpt?.currentValue) add(modelOpt.currentValue, modelOpt.currentValue);
+    for (const ch of modelOpt?.options || []) add(ch.value, ch.name || ch.label || ch.value);
+    for (const m of session.available_models || []) {
+      add(m.model_id, m.display_name || m.name || m.model_id);
+    }
+    for (const m of ecoModels) {
+      add(m.family || m.model_id, m.display_name || m.family || m.model_id);
+    }
+    return out;
+  }, [modelOpt, session.available_models, ecoModels]);
+
+  const thoughtChoices =
+    thoughtOpt && thoughtOpt.options.length > 0 ? thoughtOpt.options : FALLBACK_THOUGHTS;
+  const modeChoices =
+    modeOpt && modeOpt.options.length > 0 ? modeOpt.options : FALLBACK_MODES;
+  const currentMode = modeOpt?.currentValue || 'default';
+
+  const usageUsed = session.usage?.used ?? 0;
+  const usageSize = session.usage?.size ?? 0;
+  const usagePct = usageSize > 0 ? Math.min(100, (usageUsed / usageSize) * 100) : 0;
+  const contextBarColor =
+    usagePct >= 90
+      ? 'bg-signal-crimson'
+      : usagePct >= 75
+        ? 'bg-signal-amber'
+        : 'bg-signal-cyan';
+
+  const isRunning = session.status === 'running' || session.status === 'starting';
+  const uploadingAny = pendingAttachments.some((a) => a.status === 'uploading');
+  const readyAttachmentCount = pendingAttachments.filter((a) => a.status === 'uploaded').length;
+
+  const timelineStats = useMemo(() => {
+    let users = 0;
+    let replies = 0;
+    let tools = 0;
+    let thoughts = 0;
+    for (const t of timeline) {
+      if (t.kind === 'user') users++;
+      else if (t.kind === 'agent') replies++;
+      else if (t.kind === 'tool') tools++;
+      else if (t.kind === 'thought') thoughts++;
+    }
+    return { users, replies, tools, thoughts };
+  }, [timeline]);
+
+  const modePillClass =
+    currentMode === 'auto'
+      ? 'bg-signal-amber-dim border-signal-amber/50 text-signal-amber'
+      : currentMode === 'plan'
+        ? 'bg-signal-violet-dim border-signal-violet/50 text-signal-violet'
+        : currentMode === 'accept-edits'
+          ? 'bg-signal-emerald-dim border-signal-emerald/50 text-signal-emerald'
+          : 'bg-stratum-raised border-hairline text-ink-secondary';
+
+  return (
+    <div className="flex flex-col h-full bg-chassis-void relative">
+      {/* Top Bar (52px) */}
+      <div className="h-[52px] shrink-0 px-3 bg-stratum-base border-b border-hairline flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to chats"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised md:hidden"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusColorClass(session.status)}`} />
+          <button
+            type="button"
+            onClick={() => (onRenameSession ? onRenameSession() : setRenameDialogOpen(true))}
+            title="Click to rename session"
+            className="text-[15px] font-medium text-ink-primary truncate hover:text-signal-cyan transition-colors text-left"
+          >
+            {session.title || 'Untitled session'}
+          </button>
+          <span
+            className={`hidden sm:inline-block text-[10.5px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-stratum-raised border border-hairline ${statusTextClass(
+              session.status
+            )}`}
+          >
+            {session.status}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isRunning && (
+            <button
+              type="button"
+              onClick={() => void client.cancelTurn(session.session_id)}
+              className="h-8 px-3 rounded-full border border-signal-crimson text-signal-crimson bg-signal-crimson-dim/60 text-xs font-mono inline-flex items-center gap-1"
+            >
+              <Square className="w-3 h-3 fill-current" /> Cancel
+            </button>
+          )}
+
+          {/* Mode Quick-Switcher Pill */}
+          {session.is_live && (
+            <div className="relative hidden sm:block">
+              <button
+                type="button"
+                onClick={() => setModeMenuOpen((v) => !v)}
+                className={`h-8 px-2.5 rounded-full border text-[11px] font-mono inline-flex items-center gap-1 ${modePillClass}`}
+              >
+                {modeChoices.find((m) => m.value === currentMode)?.name || currentMode}
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {modeMenuOpen && (
+                <div
+                  onMouseLeave={() => setModeMenuOpen(false)}
+                  className="absolute right-0 top-9 z-30 w-52 rounded-xl bg-stratum-raised border border-hairline-strong py-1 text-xs"
+                >
+                  {modeChoices.map((ch) => (
+                    <button
+                      key={ch.value}
+                      type="button"
+                      onClick={() => {
+                        setModeMenuOpen(false);
+                        void handleConfigUpdate({ mode: ch.value });
+                      }}
+                      className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex flex-col gap-0.5 ${
+                        ch.value === currentMode ? 'text-signal-cyan' : 'text-ink-primary'
+                      }`}
+                    >
+                      <span className="font-mono">{ch.name || ch.label || ch.value}</span>
+                      {ch.description && (
+                        <span className="text-[10.5px] text-ink-muted">{ch.description}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setVoiceModeOpen((v) => !v)}
+            title="Hands-free Voice Mode"
+            className={`h-8 px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1.5 ${
+              voiceModeOpen
+                ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
+                : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <AudioLines className="w-3.5 h-3.5 text-signal-cyan" />
+            <span className="hidden sm:inline">Voice</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openToolsTab('git')}
+            title="Git, Search, /btw, Subagents & Artifacts"
+            className="h-8 px-2.5 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-xs font-mono text-ink-secondary hover:text-ink-primary inline-flex items-center gap-1.5"
+          >
+            <GitBranch className="w-3.5 h-3.5 text-signal-cyan" />
+            <span className="hidden sm:inline">Tools</span>
+          </button>
+
+          {/* Header Overflow Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setHeaderMenuOpen((v) => !v)}
+              aria-label="Console actions"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+            {headerMenuOpen && (
+              <div
+                onMouseLeave={() => setHeaderMenuOpen(false)}
+                className="absolute right-0 top-9 z-30 w-48 rounded-xl bg-stratum-raised border border-hairline-strong py-1 text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    setRulesModalOpen(true);
+                  }}
+                  className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                >
+                  <Shield className="w-3.5 h-3.5 text-signal-cyan" /> Project Rules
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    if (onRenameSession) onRenameSession();
+                    else setRenameDialogOpen(true);
+                  }}
+                  className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-ink-secondary" /> Rename
+                </button>
+                {onForkSession && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onForkSession();
+                    }}
+                    className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                  >
+                    <GitFork className="w-3.5 h-3.5 text-ink-secondary" /> Fork Chat
+                  </button>
+                )}
+                {onTogglePin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onTogglePin();
+                    }}
+                    className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                  >
+                    <Pin className="w-3.5 h-3.5 text-ink-secondary" />{' '}
+                    {session.pinned ? 'Unpin' : 'Pin'}
+                  </button>
+                )}
+                {onToggleArchive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onToggleArchive();
+                    }}
+                    className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                  >
+                    <Archive className="w-3.5 h-3.5 text-ink-secondary" />{' '}
+                    {session.archived ? 'Unarchive' : 'Archive'}
+                  </button>
+                )}
+                {session.is_live && onCloseSession && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onCloseSession();
+                    }}
+                    className="w-full px-3 py-2 text-left text-signal-amber hover:bg-signal-amber-dim/60 flex items-center gap-2"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Close Session
+                  </button>
+                )}
+                {onDeletePermanent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onDeletePermanent();
+                    }}
+                    className="w-full px-3 py-2 text-left text-signal-crimson hover:bg-signal-crimson-dim/60 flex items-center gap-2"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete Chat
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Persistent 2px Full-Width Context Hairline Bar */}
+      {usageSize > 0 && (
+        <div className="h-[2px] w-full bg-stratum-well shrink-0">
+          <div className={`h-full transition-all ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
+        </div>
+      )}
+
+      {/* Telemetry Sub-Header (28px) */}
+      <div className="h-7 shrink-0 px-3 bg-stratum-raised border-b border-hairline flex items-center justify-between gap-2 text-[10.5px] font-mono">
+        <button
+          type="button"
+          onClick={() => setConfigOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary truncate"
+        >
+          <SlidersHorizontal className="w-3 h-3 text-signal-cyan shrink-0" />
+          <span className="truncate">
+            {[modelOpt?.currentValue, thoughtOpt?.currentValue, currentMode]
+              .filter(Boolean)
+              .join(' · ') || 'Configure model'}
+          </span>
+        </button>
+
+        {usageSize > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:block w-20 h-1.5 rounded-full bg-stratum-well border border-hairline overflow-hidden">
+              <div className={`h-full ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
+            </div>
+            <span className="text-ink-muted tnum">
+              {formatTokenCount(usageUsed)}/{formatTokenCount(usageSize)}
+            </span>
+          </div>
+        )}
+
+        <div className="shrink-0 tnum">
+          {streamState === 'live' && (
+            <span className="text-signal-emerald">LIVE #{latestCursor}</span>
+          )}
+          {streamState === 'replaying' && <span className="text-signal-cyan">REPLAYING</span>}
+          {streamState === 'reconnecting' && <span className="text-signal-amber">RECONNECTING</span>}
+          {streamState === 'resynced' && <span className="text-signal-violet">RESYNCED</span>}
+          {streamState === 'auth_failed' && <span className="text-signal-crimson">AUTH FAILED</span>}
+          {(streamState === 'connecting' || streamState === 'disconnected') && (
+            <span className="text-ink-muted">{streamState.toUpperCase()}</span>
+          )}
+        </div>
+      </div>
+
+      {/* Rich Chat Settings Sheet / Popover */}
+      {configOpen && (
+        <div className="px-4 py-3.5 bg-stratum-base border-b border-hairline space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span
+                className={`px-2 py-0.5 rounded-full border ${
+                  session.sandbox
+                    ? 'bg-signal-emerald-dim border-signal-emerald/40 text-signal-emerald'
+                    : 'bg-stratum-raised border-hairline text-ink-muted'
+                }`}
+              >
+                Sandbox {session.sandbox ? 'ON' : 'OFF'}
+              </span>
+              <span className="text-ink-muted truncate">{session.cwd}</span>
+              <span className="text-ink-muted tnum">Cursor #{latestCursor}</span>
+            </div>
+            <button
+              type="button"
+              disabled={!session.is_live || sending}
+              onClick={() => {
+                setConfigOpen(false);
+                void sendTextPrompt('/compact');
+              }}
+              className="h-7 px-3 rounded-full bg-signal-cyan-dim text-signal-cyan hover:bg-signal-cyan hover:text-ink-inverse transition-colors disabled:opacity-40"
+            >
+              /compact context
+            </button>
+          </div>
+
+          {usageSize > 0 && (
+            <div className="rounded-xl bg-chassis-void border border-hairline p-2.5 space-y-1.5 text-[11px] font-mono">
+              <div className="flex items-center justify-between text-ink-secondary tnum">
+                <span>
+                  Context Window: {Math.round(usagePct)}% used ({formatTokenCount(usageUsed)} /{' '}
+                  {formatTokenCount(usageSize)})
+                </span>
+                <span className="text-ink-muted">
+                  {formatTokenCount(Math.max(0, usageSize - usageUsed))} free
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-stratum-well overflow-hidden">
+                <div className={`h-full ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
+              </div>
+              <div className="text-[10.5px] text-ink-muted tnum">
+                {timelineStats.users} user · {timelineStats.replies} replies · {timelineStats.tools}{' '}
+                tools · {timelineStats.thoughts} thoughts
+              </div>
+            </div>
+          )}
+
+          {isRunning && (
+            <div className="text-[11px] font-mono text-signal-amber">
+              Turn in progress — model/mode changes take effect on the next turn.
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="space-y-1">
+              <label className="block text-[10px] font-mono uppercase text-ink-muted">Model</label>
+              {modelChoices.length > 0 ? (
+                <select
+                  value={modelOpt?.currentValue || ''}
+                  onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
+                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2 text-xs font-mono text-ink-primary"
+                >
+                  {modelChoices.map((ch) => (
+                    <option key={ch.value} value={ch.value}>
+                      {ch.name || ch.label || ch.value}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  defaultValue={modelOpt?.currentValue || ''}
+                  onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
+                  }}
+                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                />
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[10px] font-mono uppercase text-ink-muted">
+                Thought Level
+              </label>
+              <select
+                value={thoughtOpt?.currentValue || 'high'}
+                onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
+                className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2 text-xs font-mono text-ink-primary"
+              >
+                {thoughtChoices.map((ch) => (
+                  <option key={ch.value} value={ch.value}>
+                    {ch.name || ch.label || ch.value}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[10px] font-mono uppercase text-ink-muted">Mode</label>
+              <select
+                value={currentMode}
+                onChange={(e) => void handleConfigUpdate({ mode: e.target.value })}
+                className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2 text-xs font-mono ${
+                  currentMode === 'auto'
+                    ? 'border-signal-amber text-signal-amber'
+                    : 'border-hairline text-ink-primary'
+                }`}
+              >
+                {modeChoices.map((ch) => (
+                  <option key={ch.value} value={ch.value}>
+                    {ch.name || ch.label || ch.value}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live Swarm / Subagent Progress Strip */}
+      {liveDelegations.length > 0 && (
+        <div className="px-3 py-1.5 bg-signal-violet-dim/35 border-b border-hairline flex items-center justify-between gap-2 text-[11px] font-mono overflow-x-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Bot className="w-3.5 h-3.5 text-signal-violet" />
+            <span className="text-signal-violet">{liveDelegations.length} agents</span>
+            <button
+              type="button"
+              onClick={() => openToolsTab('subagents')}
+              className="px-2 py-0.5 rounded-full bg-stratum-base border border-hairline text-ink-primary hover:border-signal-violet/60"
+            >
+              Board
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {liveDelegations.slice(-5).map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => {
+                  if (!w.toolCallId) return;
+                  setForcedOpenToolId(w.toolCallId);
+                  document
+                    .getElementById(`tool-${w.toolCallId}`)
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+                className="shrink-0 px-2 py-0.5 rounded-full bg-stratum-base border border-hairline text-ink-secondary hover:text-signal-cyan"
+              >
+                {w.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Live Agent Step Checklist Bar (update_steps) */}
+      {planSteps.length > 0 && (
+        <div className="bg-stratum-base border-b border-hairline">
+          <button
+            type="button"
+            onClick={() => setStepsExpanded((v) => !v)}
+            className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <ListChecks className="w-3.5 h-3.5 text-signal-cyan" />
+              PLAN · {planSteps.filter((s) => s.status === 'done').length}/{planSteps.length} steps
+            </span>
+            {stepsExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+          </button>
+          {stepsExpanded && (
+            <div className="px-3 pb-2.5 space-y-1">
+              {planSteps.slice(0, 7).map((st, idx) => (
+                <div key={idx} className="flex items-center gap-2 text-xs">
+                  {st.status === 'done' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-signal-emerald shrink-0" />
+                  ) : st.status === 'in_progress' ? (
+                    <Loader2 className="w-3.5 h-3.5 text-signal-cyan animate-spin shrink-0" />
+                  ) : st.status === 'failed' ? (
+                    <X className="w-3.5 h-3.5 text-signal-crimson shrink-0" />
+                  ) : (
+                    <Circle className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                  )}
+                  <span
+                    className={
+                      st.status === 'done'
+                        ? 'text-ink-muted line-through'
+                        : st.status === 'in_progress'
+                          ? 'text-ink-primary font-medium'
+                          : 'text-ink-secondary'
+                    }
+                  >
+                    {st.title}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Archived Resume Banner */}
+      {!session.is_live && (
+        <div className="px-4 py-2.5 bg-signal-amber-dim/60 border-b border-signal-amber/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-signal-amber font-mono">
+            ARCHIVED SESSION · Resume to attach live ACP supervisor
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={resuming}
+              onClick={() => void handleResume(false)}
+              className="h-8 px-3 rounded-full bg-stratum-raised border border-hairline text-ink-primary text-xs font-medium inline-flex items-center gap-1"
+            >
+              {resuming ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+              Quick Resume
+            </button>
+            <button
+              type="button"
+              disabled={resuming}
+              onClick={() => void handleResume(true)}
+              className="h-8 px-3 rounded-full bg-signal-amber text-ink-inverse text-xs font-semibold"
+            >
+              Resume + Load History
+            </button>
+          </div>
+        </div>
+      )}
+
+      {errorBanner && (
+        <div className="px-4 py-2 bg-signal-crimson-dim border-b border-signal-crimson/40 flex items-center justify-between gap-2 text-xs font-mono text-signal-crimson">
+          <span className="truncate">{errorBanner}</span>
+          <button type="button" onClick={() => setErrorBanner(null)}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Chat Timeline */}
+      <div className="flex-1 min-h-0 relative">
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="h-full overflow-y-auto px-4 py-4 space-y-4"
+        >
+          {timeline.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-2 py-12">
+              <div className="text-xs font-mono uppercase tracking-wider text-ink-muted">
+                {session.cwd}
+              </div>
+              <p className="text-sm text-ink-secondary">
+                {session.is_live
+                  ? 'Session is live. Send a prompt, reference files with @, or run a / slash command.'
+                  : 'Resume with history to replay past messages, or send a prompt to auto-resume.'}
+              </p>
+            </div>
+          ) : (
+            timeline.map((entry, idx) => {
+              const isLast = idx === timeline.length - 1;
+              if (entry.kind === 'notice') {
+                return (
+                  <div
+                    key={entry.id}
+                    className={`rounded-lg px-3 py-1.5 text-[11.5px] font-mono border inline-flex items-center gap-1.5 ${
+                      entry.noticeTone === 'error'
+                        ? 'bg-signal-crimson-dim/50 border-signal-crimson/40 text-signal-crimson'
+                        : 'bg-stratum-base border-hairline text-ink-secondary'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    <span>{entry.text}</span>
+                  </div>
+                );
+              }
+              if (entry.kind === 'user') {
+                return (
+                  <div key={entry.id} className="flex justify-end group">
+                    <div className="max-w-[85%] sm:max-w-[75%] space-y-1">
+                      <div className="rounded-[20px] rounded-br-[6px] bg-stratum-user border border-hairline px-4 py-2.5 text-[15px] leading-[22px] text-ink-primary whitespace-pre-wrap space-y-1.5">
+                        {entry.attachments && entry.attachments.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {entry.attachments.map((att, aIdx) => (
+                              <span
+                                key={att.attachment_id || aIdx}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-chassis-void/60 border border-hairline text-[11px] font-mono text-ink-secondary"
+                              >
+                                <Paperclip className="w-3 h-3 text-signal-cyan" />
+                                {att.filename}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {entry.text && <div>{entry.text}</div>}
+                      </div>
+                      {entry.text && (
+                        <div className="flex justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={() => handleQuoteEntry(entry.text)}
+                            className="text-[10.5px] font-mono text-ink-muted hover:text-signal-cyan inline-flex items-center gap-1 px-1.5 py-0.5"
+                          >
+                            <Quote className="w-3 h-3" /> Quote
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+              if (entry.kind === 'thought') {
+                return (
+                  <CollapsibleThought
+                    key={entry.id}
+                    text={entry.text}
+                    streaming={isRunning && isLast}
+                  />
+                );
+              }
+              if (entry.kind === 'tool') {
+                return (
+                  <CollapsibleToolCard
+                    key={entry.id}
+                    entry={entry}
+                    forceOpen={Boolean(entry.toolCallId && entry.toolCallId === forcedOpenToolId)}
+                  />
+                );
+              }
+              return (
+                <div key={entry.id} className="w-full py-1 group space-y-1">
+                  <MarkdownMessage content={entry.text} streaming={isRunning && isLast} />
+                  <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyEntry(entry.id, entry.text)}
+                      className="text-[10.5px] font-mono text-ink-muted hover:text-ink-primary inline-flex items-center gap-1 px-1.5 py-0.5"
+                    >
+                      {copiedEntryId === entry.id ? (
+                        <>
+                          <Check className="w-3 h-3 text-signal-emerald" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" /> Copy
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuoteEntry(entry.text)}
+                      className="text-[10.5px] font-mono text-ink-muted hover:text-signal-cyan inline-flex items-center gap-1 px-1.5 py-0.5"
+                    >
+                      <Quote className="w-3 h-3" /> Quote
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+
+          {isRunning && (
+            <div className="inline-flex items-center gap-2 text-xs font-mono text-signal-cyan">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Streaming response…
+            </div>
+          )}
+        </div>
+
+        {/* Floating Jump-to-Latest Button */}
+        {showJumpBottom && (
+          <button
+            type="button"
+            onClick={jumpToLatest}
+            aria-label="Jump to latest"
+            className="absolute bottom-3 right-4 h-9 px-3 rounded-full bg-stratum-raised border border-hairline-strong text-xs font-mono text-signal-cyan inline-flex items-center gap-1.5 hover:bg-stratum-base"
+          >
+            <ArrowDown className="w-3.5 h-3.5" /> Latest
+          </button>
+        )}
+      </div>
+
+      {/* Follow-up Queue Strip */}
+      {session.queued_followups && session.queued_followups.length > 0 && (
+        <div className="px-3 sm:px-4 py-2 bg-stratum-base border-t border-hairline space-y-1.5">
+          <div className="flex items-center justify-between text-[10.5px] font-mono uppercase text-ink-muted">
+            <span>
+              Queued Follow-Ups ({session.queued_followups.length})
+              {session.queue_paused && <span className="ml-2 text-signal-amber">PAUSED</span>}
+            </span>
+            {session.queue_paused && session.queued_followups[0] && (
+              <button
+                type="button"
+                onClick={() =>
+                  void client.sendQueueItemNow(
+                    session.session_id,
+                    session.queued_followups![0].item_id,
+                    false
+                  )
+                }
+                className="px-2.5 py-0.5 rounded-full bg-signal-amber-dim text-signal-amber hover:bg-signal-amber hover:text-ink-inverse inline-flex items-center gap-1"
+              >
+                <Play className="w-2.5 h-2.5" /> Resume Queue
+              </button>
+            )}
+          </div>
+          {session.queued_followups.map((item, idx) => {
+            const isEditing = editingQueueId === item.item_id;
+            return (
+              <div
+                key={item.item_id}
+                className="flex items-center justify-between gap-2 rounded-[8px] bg-stratum-raised border border-hairline px-2.5 py-1.5 text-xs"
+              >
+                <span className="text-[10.5px] font-mono text-ink-muted tnum shrink-0">
+                  #{idx + 1}
+                </span>
+                {isEditing ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={editingQueueText}
+                    onChange={(e) => setEditingQueueText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSaveQueueEdit(item.item_id);
+                      if (e.key === 'Escape') setEditingQueueId(null);
+                    }}
+                    className="flex-1 h-7 rounded bg-stratum-well border border-hairline px-2 text-xs text-ink-primary"
+                  />
+                ) : (
+                  <span className="flex-1 text-ink-primary truncate">
+                    {item.text}
+                    {item.attachment_ids && item.attachment_ids.length > 0 && (
+                      <span className="ml-1.5 text-[10px] font-mono text-signal-cyan">
+                        [{item.attachment_ids.length} file{item.attachment_ids.length > 1 ? 's' : ''}]
+                      </span>
+                    )}
+                  </span>
+                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {isEditing ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveQueueEdit(item.item_id)}
+                        aria-label="Save queued prompt"
+                        className="p-1 text-signal-emerald"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingQueueId(null)}
+                        aria-label="Cancel queue edit"
+                        className="p-1 text-ink-muted hover:text-ink-primary"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void client.sendQueueItemNow(session.session_id, item.item_id, true)
+                        }
+                        className="px-2 py-1 rounded-full bg-signal-cyan-dim text-signal-cyan text-[10.5px] font-mono inline-flex items-center gap-1"
+                      >
+                        <Zap className="w-3 h-3" /> Send now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingQueueId(item.item_id);
+                          setEditingQueueText(item.text);
+                        }}
+                        aria-label="Edit queued prompt"
+                        className="p-1 text-ink-secondary hover:text-ink-primary"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void client.deleteQueueItem(session.session_id, item.item_id)}
+                    aria-label="Remove queued prompt"
+                    className="p-1 text-ink-muted hover:text-signal-crimson"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Non-blocking Docked Approvals & Questions */}
+      <DockedApprovals
+        permissions={session.pending_permissions || []}
+        questions={session.pending_questions || []}
+        workspace={session.cwd}
+        onResolvePermission={async (reqId, dec, optId) => {
+          await client.resolvePermission(session.session_id, reqId, dec, optId);
+        }}
+        onResolveQuestion={async (reqId, act, ans) => {
+          await client.resolveQuestion(session.session_id, reqId, act, ans);
+        }}
+      />
+
+      {/* Non-blocking Docked Voice Mode Panel */}
+      {voiceModeOpen && (
+        <VoiceModeOverlay
+          sessionTitle={session.title || 'Gravity Well Chat'}
+          isAgentRunning={isRunning}
+          latestAgentText={latestAgentText}
+          pendingPermissions={session.pending_permissions || []}
+          onSendVoicePrompt={async (spoken) => {
+            await sendTextPrompt(spoken);
+          }}
+          onCancelTurn={async () => {
+            await client.cancelTurn(session.session_id);
+          }}
+          onResolvePermission={async (reqId, dec, optId) => {
+            await client.resolvePermission(session.session_id, reqId, dec, optId);
+          }}
+          onClose={() => setVoiceModeOpen(false)}
+        />
+      )}
+
+      {/* Composer */}
+      <div
+        className="shrink-0 p-3 bg-stratum-base border-t border-hairline relative"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void handleFileSelect(e.dataTransfer.files);
+        }}
+      >
+        {/* Autocomplete Popup (@agent/@file or /slash) */}
+        {activeMention?.kind === '/' && matchingCommands.length > 0 && (
+          <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20">
+            {matchingCommands.map((cmd) => (
+              <button
+                key={cmd.name}
+                type="button"
+                onClick={() => {
+                  setDraft(`/${cmd.name} `);
+                  setCursorPos(cmd.name.length + 2);
+                  setActiveMention(null);
+                  textareaRef.current?.focus();
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 text-xs"
+              >
+                <span className="font-mono text-signal-cyan">/{cmd.name}</span>
+                {cmd.description && (
+                  <span className="text-ink-muted truncate">{cmd.description}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeMention?.kind === '@' && (matchingAgents.length > 0 || fileMatches.length > 0) && (
+          <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20">
+            {matchingAgents.map((agentName) => (
+              <button
+                key={`ag-${agentName}`}
+                type="button"
+                onClick={() => {
+                  const before = draft.slice(0, activeMention.start);
+                  const after = draft.slice(activeMention.end);
+                  const next = `${before}@${agentName} ${after}`;
+                  setDraft(next);
+                  setCursorPos(before.length + agentName.length + 2);
+                  setActiveMention(null);
+                  textareaRef.current?.focus();
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs"
+              >
+                <span className="text-signal-violet truncate">@{agentName}</span>
+                <span className="text-[10px] text-ink-muted uppercase">AGENT</span>
+              </button>
+            ))}
+            {fileMatches.map((f) => (
+              <button
+                key={f.path}
+                type="button"
+                onClick={() => {
+                  const before = draft.slice(0, activeMention.start);
+                  const after = draft.slice(activeMention.end);
+                  const next = `${before}@${f.path} ${after}`;
+                  setDraft(next);
+                  setCursorPos(before.length + f.path.length + 2);
+                  setActiveMention(null);
+                  textareaRef.current?.focus();
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs text-ink-primary"
+              >
+                <span className="truncate">@{f.path}</span>
+                {f.size_bytes != null && (
+                  <span className="text-[10px] text-ink-muted tnum shrink-0">
+                    {formatBytes(f.size_bytes)}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Attachment Chips with Image Thumbnails & Per-Chip Status */}
+        {pendingAttachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {pendingAttachments.map((att) => (
+              <span
+                key={att.localId}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono ${
+                  att.status === 'failed'
+                    ? 'bg-signal-crimson-dim border-signal-crimson/50 text-signal-crimson'
+                    : 'bg-stratum-raised border-hairline text-ink-secondary'
+                }`}
+              >
+                {att.previewUrl && (
+                  <img
+                    src={att.previewUrl}
+                    alt={att.filename}
+                    className="w-4 h-4 rounded object-cover"
+                  />
+                )}
+                {att.status === 'uploading' && (
+                  <Loader2 className="w-3 h-3 animate-spin text-signal-cyan" />
+                )}
+                <span className="truncate max-w-[160px]">{att.filename}</span>
+                <span className="text-ink-muted">
+                  ({att.status === 'failed' ? att.error || 'FAILED' : formatBytes(att.sizeBytes)})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+                    setPendingAttachments((prev) => prev.filter((a) => a.localId !== att.localId));
+                  }}
+                  className="text-ink-muted hover:text-signal-crimson"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-end gap-1.5 sm:gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => void handleFileSelect(e.target.files)}
+          />
+          <button
+            type="button"
+            disabled={!session.is_live || uploadingAny}
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach file (<= 10 MiB)"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary shrink-0 disabled:opacity-40"
+          >
+            {uploadingAny ? (
+              <Loader2 className="w-4 h-4 animate-spin text-signal-cyan" />
+            ) : (
+              <Paperclip className="w-4 h-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (draft.startsWith('/')) {
+                setDraft('');
+                setCursorPos(0);
+              } else {
+                setDraft('/');
+                setCursorPos(1);
+                textareaRef.current?.focus();
+              }
+            }}
+            title="Slash commands (/btw, /diff, /codesearch, /compact)"
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center shrink-0 ${
+              activeMention?.kind === '/'
+                ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
+                : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <Slash className="w-4 h-4" />
+          </button>
+
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={draft}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setCursorPos(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onClick={(e) =>
+              setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+            }
+            onKeyUp={(e) =>
+              setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder={
+              isRunning
+                ? 'Queue a follow-up prompt… (Enter to queue)'
+                : 'Message Antigravity… (@file, /command, Shift+Enter for newline)'
+            }
+            className="flex-1 min-h-[44px] max-h-40 rounded-2xl bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-muted resize-y"
+          />
+
+          <button
+            type="button"
+            onClick={toggleDictation}
+            title={dictating ? 'Stop dictation' : 'Dictate prompt'}
+            aria-label={dictating ? 'Stop dictation' : 'Dictate prompt'}
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+              dictating
+                ? 'bg-signal-crimson-dim border-signal-crimson text-signal-crimson animate-pulse'
+                : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            {dictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            disabled={sending || uploadingAny || (!draft.trim() && readyAttachmentCount === 0)}
+            onClick={() => void handleSend()}
+            aria-label="Send prompt"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-signal-cyan text-ink-inverse flex items-center justify-center shrink-0 disabled:opacity-35"
+          >
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {toolsOpen && (
+        <SessionToolsDrawer
+          client={client}
+          sessionId={session.session_id}
+          initialTab={toolsInitialTab}
+          initialSearchQuery={toolsInitialSearch}
+          initialBtwQuestion={toolsInitialBtw}
+          currentModel={modelOpt?.currentValue || null}
+          btwHistory={btwHistory}
+          onAddBtwEntry={(entry) => setBtwHistory((prev) => [...prev, entry])}
+          liveDelegations={liveDelegations}
+          onJumpToTool={(tcId) => {
+            setForcedOpenToolId(tcId);
+            document
+              .getElementById(`tool-${tcId}`)
+              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }}
+          onInsertToComposer={insertToComposer}
+          onSendPrompt={(prompt) => void sendTextPrompt(prompt)}
+          onClose={() => setToolsOpen(false)}
+        />
+      )}
+
+      {/* Project Permission Rules Modal */}
+      {rulesModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-md max-h-[80vh] flex flex-col rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
+            <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-ink-primary">Project Permission Rules</h3>
+                <p className="text-[11px] font-mono text-ink-muted truncate">{session.cwd}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRulesModalOpen(false)}
+                className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {rulesLoading ? (
+                <div className="py-6 flex justify-center">
+                  <Loader2 className="w-4 h-4 animate-spin text-signal-cyan" />
+                </div>
+              ) : projectRules.length === 0 ? (
+                <p className="text-xs text-ink-muted text-center py-6">
+                  No &ldquo;Always allow&rdquo; rules stored for this workspace.
+                </p>
+              ) : (
+                projectRules.map((rule) => (
+                  <div
+                    key={rule.rule_id}
+                    className="rounded-xl bg-chassis-void border border-hairline px-3 py-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-mono text-ink-primary truncate">
+                        {rule.tool_kind}
+                        {rule.command_prefix ? ` · ${rule.command_prefix}` : ''}
+                      </div>
+                      <div className="text-[10.5px] font-mono text-ink-muted truncate">
+                        {rule.workspace_root}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await client.revokePermissionRule(rule.rule_id);
+                        setProjectRules((prev) => prev.filter((r) => r.rule_id !== rule.rule_id));
+                      }}
+                      className="h-7 px-2.5 rounded-full bg-signal-crimson-dim text-signal-crimson text-[11px] font-mono shrink-0"
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {renameDialogOpen && (
+        <ConfirmDialog
+          title="Rename Session"
+          inputDefaultValue={session.title || ''}
+          inputPlaceholder="Session title"
+          confirmLabel="Save"
+          onConfirm={async (next) => {
+            setRenameDialogOpen(false);
+            if (!next || next === session.title) return;
+            try {
+              const updated = await client.updateSessionMeta(session.session_id, { title: next });
+              onSessionUpdated({ ...session, ...updated });
+            } catch (err) {
+              setErrorBanner(err instanceof Error ? err.message : 'Rename failed');
+            }
+          }}
+          onCancel={() => setRenameDialogOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

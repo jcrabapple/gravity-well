@@ -146,6 +146,7 @@ class GatewayConfig:
     actions_enabled: bool = False
     actions_max_concurrent: int = 2
     actions_keep_quiet_days: int = 30
+    web_dist_dir: Path | None = None
 
     def to_logical_path(self, path_str: str) -> str:
         """Convert a validated realpath under HOME back to the logical HOME prefix."""
@@ -217,6 +218,13 @@ class GatewayConfig:
         except ValueError:
             actions_keep_quiet_days = 30
 
+        raw_web_dist = (src.get("GRAVITY_WELL_WEB_DIST") or "").strip()
+        if raw_web_dist:
+            web_dist_dir: Path | None = Path(os.path.realpath(os.path.expanduser(raw_web_dist)))
+        else:
+            default_web_dist = Path(__file__).resolve().parents[2] / "web" / "dist"
+            web_dist_dir = Path(os.path.realpath(str(default_web_dist)))
+
         return cls(
             home_dir=home_dir,
             config_dir=config_dir,
@@ -232,6 +240,7 @@ class GatewayConfig:
             actions_enabled=actions_enabled,
             actions_max_concurrent=actions_max_concurrent,
             actions_keep_quiet_days=actions_keep_quiet_days,
+            web_dist_dir=web_dist_dir,
         )
 
 

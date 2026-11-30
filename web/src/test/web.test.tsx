@@ -1,0 +1,150 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { GatewayApiError, GatewayClient } from '../api/client';
+import type { GatewayEvent } from '../api/types';
+import { reduceEventsToTimeline } from '../components/ChatConsole';
+import { DiffView } from '../components/DiffView';
+import { DockedApprovals } from '../components/DockedApprovals';
+
+describe('reduceEventsToTimeline', () => {
+  it('merges adjacent chunks and updates tool calls by tool_call_id', () => {
+    const events: GatewayEvent[] = [
+      {
+        cursor: 1,
+        seq: 1,
+        session_id: 's1',
+        type: 'user_message_chunk',
+        ts: '2026-11-30T14:00:00Z',
+        payload: { text: 'Hello ' },
+      },
+      {
+        cursor: 2,
+        seq: 2,
+        session_id: 's1',
+        type: 'user_message_chunk',
+        ts: '2026-11-30T14:00:00Z',
+        payload: { text: 'world' },
+      },
+      {
+        cursor: 3,
+        seq: 3,
+        session_id: 's1',
+        type: 'agent_thought_chunk',
+        ts: '2026-11-30T14:00:01Z',
+        payload: { text: 'Thinking...' },
+      },
+      {
+        cursor: 4,
+        seq: 4,
+        session_id: 's1',
+        type: 'tool_call',
+        ts: '2026-11-30T14:00:02Z',
+        payload: { tool_call_id: 'tc1', title: 'Edit main.py', kind: 'edit', status: 'in_progress' },
+      },
+      {
+        cursor: 5,
+        seq: 5,
+        session_id: 's1',
+        type: 'tool_call_update',
+        ts: '2026-11-30T14:00:03Z',
+        payload: {
+          tool_call_id: 'tc1',
+          status: 'completed',
+          diff: '@@ -1 +1 @@\n-old\n+new',
+        },
+      },
+      {
+        cursor: 6,
+        seq: 6,
+        session_id: 's1',
+        type: 'agent_message_chunk',
+        ts: '2026-11-30T14:00:04Z',
+        payload: { text: 'Done!' },
+      },
+    ];
+
+    const timeline = reduceEventsToTimeline(events);
+    expect(timeline).toHaveLength(4);
+    expect(timeline[0]).toMatchObject({ kind: 'user', text: 'Hello world' });
+    expect(timeline[1]).toMatchObject({ kind: 'thought', text: 'Thinking...' });
+    expect(timeline[2]).toMatchObject({
+      kind: 'tool',
+      toolCallId: 'tc1',
+      toolStatus: 'completed',
+      diff: '@@ -1 +1 @@\n-old\n+new',
+    });
+    expect(timeline[3]).toMatchObject({ kind: 'agent', text: 'Done!' });
+  });
+});
+
+describe('DiffView', () => {
+  it('renders hunks, removals, additions and toggles word diff', () => {
+    render(<DiffView diffText={'@@ -1,1 +1,1 @@\n-const a = 1;\n+const a = 2;'} />);
+    expect(screen.getByText('@@ -1,1 +1,1 @@')).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Word diff' });
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Unified' })).toBeInTheDocument();
+  });
+});
+
+describe('DockedApprovals', () => {
+  it('invokes permission decision and question acceptance callbacks', async () => {
+    const onPerm = vi.fn().mockResolvedValue(undefined);
+    const onQuestion = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <DockedApprovals
+        permissions={[
+          {
+            request_id: 'perm-1',
+            tool_call: { title: 'Run pytest', kind: 'execute', raw_input: { cmd: 'pytest' } },
+            options: [],
+          },
+        ]}
+        questions={[
+          {
+            request_id: 'q-1',
+            message: 'Choose a color',
+            requested_schema: {
+              properties: { q_0: { title: 'Color', enum: ['Cyan', 'Amber'] } },
+              required: ['q_0'],
+            },
+          },
+        ]}
+        onResolvePermission={onPerm}
+        onResolveQuestion={onQuestion}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+    expect(onPerm).toHaveBeenCalledWith('perm-1', 'allow_once', undefined);
+
+    const submitBtn = screen.getByRole('button', { name: 'Submit Answer' });
+    expect(submitBtn).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cyan' }));
+    expect(submitBtn).not.toBeDisabled();
+    fireEvent.click(submitBtn);
+    expect(onQuestion).toHaveBeenCalledWith('q-1', 'accept', { q_0: 'Cyan' });
+  });
+});
+
+describe('GatewayClient', () => {
+  it('attaches Bearer token and parses canonical error envelope', async () => {
+    const onUnauthorized = vi.fn();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: { code: 'unauthorized', message: 'Invalid token', status: 401, details: {} },
+        }),
+        { status: 401, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    const client = new GatewayClient('tok-123', onUnauthorized);
+    await expect(client.getInfo()).rejects.toBeInstanceOf(GatewayApiError);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    const headers = fetchMock.mock.calls[0][1]?.headers as Headers;
+    expect(headers.get('Authorization')).toBe('Bearer tok-123');
+    fetchMock.mockRestore();
+  });
+});

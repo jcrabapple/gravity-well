@@ -33,3 +33,8 @@ android/captures/
 # Orchestration scratch
 .plan/reviews/
 *.log
+
+# Web frontend
+node_modules/
+web/dist/
+*.tsbuildinfo
