@@ -32,6 +32,10 @@ class ControlDeckControllerTest {
         assertFalse(ControlDeckValidation.isValidAgentSlug("../escape"))
         assertFalse(ControlDeckValidation.isValidAgentSlug("a".repeat(65)))
 
+        assertEquals("release-helper", ControlDeckValidation.slugifyAgentName("Release Helper!"))
+        assertEquals("pr_reviewer-2", ControlDeckValidation.slugifyAgentName("  PR_Reviewer 2  "))
+        assertEquals("", ControlDeckValidation.slugifyAgentName("   "))
+
         val previewPatch = ControlDeckValidation.buildAllowlistedSettingsPatch(
             ControlDeckValidation.KEY_PREVIEW_FEATURES,
             true,
@@ -350,6 +354,191 @@ class ControlDeckControllerTest {
             assertFalse(recordedCalls.any { it.first == "DELETE" && it.second == "/api/ecosystem/rules/style" })
             controller.cancelDeleteRule()
             assertEquals(null, controller.state.value.pendingDeleteRuleSlug)
+        } finally {
+            scope.cancel()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `agent studio supports starter templates, AI drafting, team scope validation, and folder picker`() = runBlocking {
+        val server = MockWebServer()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val recordedCalls = CopyOnWriteArrayList<Triple<String, String, String>>()
+        var agentsChangedCount = 0
+
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val method = request.method
+                    val path = request.url.encodedPath
+                    val body = request.body?.utf8().orEmpty()
+                    recordedCalls += Triple(method, path, body)
+
+                    return when {
+                        method == "POST" && path == "/api/ecosystem/agents/generate" -> MockResponse.Builder()
+                            .code(200)
+                            .body(
+                                """
+                                {
+                                  "display_name": "Release Helper",
+                                  "slug": "release-helper",
+                                  "icon": "rocket",
+                                  "color": "violet",
+                                  "description": "Verifies tags and drafts release notes.",
+                                  "goal": "Ship clean releases",
+                                  "prompt": "You are Release Helper.\nVerify tags and tests.",
+                                  "model_used": "gemini-3.8-flash"
+                                }
+                                """.trimIndent(),
+                            )
+                            .build()
+
+                        method == "GET" && path == "/api/storage/directories" -> MockResponse.Builder()
+                            .code(200)
+                            .body(
+                                """
+                                {
+                                  "path": "/home/jason/projects/gravity-well",
+                                  "parent_path": "/home/jason/projects",
+                                  "is_git_repo": true,
+                                  "shortcuts": [{"name": "Home", "path": "/home/jason"}],
+                                  "items": [{"name": "docs", "path": "/home/jason/projects/gravity-well/docs", "is_git_repo": false}]
+                                }
+                                """.trimIndent(),
+                            )
+                            .build()
+
+                        method == "POST" && path == "/api/ecosystem/agents" -> MockResponse.Builder()
+                            .code(201)
+                            .body(
+                                """
+                                {
+                                  "name": "release-helper",
+                                  "slug": "release-helper",
+                                  "display_name": "Release Helper",
+                                  "description": "Verifies tags and drafts release notes.",
+                                  "goal": "Ship clean releases",
+                                  "icon": "rocket",
+                                  "color": "violet",
+                                  "scope": "team",
+                                  "project_path": "/home/jason/projects/gravity-well",
+                                  "workspace": "/home/jason/projects/gravity-well",
+                                  "skills": ["feedecho-release"],
+                                  "default_sandbox": true,
+                                  "prompt": "You are Release Helper.\nVerify tags and tests.",
+                                  "source": "project",
+                                  "editable": true
+                                }
+                                """.trimIndent(),
+                            )
+                            .build()
+
+                        method == "GET" && path == "/api/ecosystem/agents" -> MockResponse.Builder()
+                            .code(200)
+                            .body(
+                                """
+                                {
+                                  "items": [
+                                    {
+                                      "name": "release-helper",
+                                      "slug": "release-helper",
+                                      "display_name": "Release Helper",
+                                      "description": "Verifies tags and drafts release notes.",
+                                      "goal": "Ship clean releases",
+                                      "icon": "rocket",
+                                      "color": "violet",
+                                      "scope": "team",
+                                      "project_path": "/home/jason/projects/gravity-well",
+                                      "workspace": "/home/jason/projects/gravity-well",
+                                      "skills": ["feedecho-release"],
+                                      "default_sandbox": true,
+                                      "prompt": "You are Release Helper.\nVerify tags and tests.",
+                                      "source": "project",
+                                      "editable": true
+                                    }
+                                  ]
+                                }
+                                """.trimIndent(),
+                            )
+                            .build()
+
+                        else -> MockResponse.Builder().code(404).build()
+                    }
+                }
+            }
+            server.start()
+
+            val host = CachedHost(
+                hostId = "h_studio",
+                label = "aurora",
+                baseUrl = server.url("/").toString(),
+                defaultCwd = "/home/jason/projects/gravity-well",
+                isActive = true,
+                createdAt = "2026-11-29T14:00:00Z",
+                lastVerifiedAt = "2026-11-29T14:00:00Z",
+            )
+            val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_studio_tok" })
+            val controller = ControlDeckController(
+                host = host,
+                ecosystemApi = EcosystemApi.create(server.url("/"), okHttp),
+                supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+                scope = scope,
+                onAgentsChanged = { agentsChangedCount += 1 },
+            )
+
+            // 1. Open studio and verify template application
+            controller.openNewAgentSheet()
+            controller.applyAgentTemplate(AGENT_STUDIO_TEMPLATES.first())
+            assertEquals("Release Helper", controller.state.value.agentForm.displayName)
+            assertEquals("release-helper", controller.state.value.agentForm.slug)
+            assertEquals("rocket", controller.state.value.agentForm.icon)
+            assertTrue(controller.state.value.agentForm.prompt.isNotBlank())
+
+            // 2. Draft with AI populates structured fields
+            controller.updateAgentForm {
+                it.copy(
+                    displayName = "",
+                    slug = "",
+                    slugManuallyEdited = false,
+                    goal = "Ship clean releases",
+                    prompt = "",
+                    skills = listOf("feedecho-release"),
+                )
+            }
+            controller.generateAgentDraftWithAi()
+            awaitCondition {
+                !controller.state.value.agentForm.isGeneratingDraft &&
+                    controller.state.value.agentForm.slug == "release-helper"
+            }
+            assertEquals("violet", controller.state.value.agentForm.color)
+            assertTrue(controller.state.value.agentForm.draftMessage?.contains("Drafted with AI") == true)
+
+            // 3. Team scope requires a project folder; browse + confirm sets it
+            controller.updateAgentForm { it.copy(scope = "team", projectPath = "", workspace = "") }
+            controller.submitAgentForm()
+            assertNotNull(controller.state.value.agentForm.formError)
+            assertFalse(recordedCalls.any { it.first == "POST" && it.second == "/api/ecosystem/agents" })
+
+            controller.openAgentFolderPicker(AgentFolderPickerTarget.TEAM_PROJECT)
+            awaitCondition { !controller.state.value.agentFolderPicker.isLoading }
+            controller.confirmAgentFolderPickerSelection("/home/jason/projects/gravity-well")
+            assertEquals("/home/jason/projects/gravity-well", controller.state.value.agentForm.projectPath)
+
+            // 4. Submit rich team agent & verify callback
+            controller.submitAgentForm()
+            awaitCondition { !controller.state.value.showAgentEditorSheet }
+            assertEquals(1, agentsChangedCount)
+            val saved = controller.state.value.agents.single()
+            assertEquals("team", saved.scope)
+            assertEquals("Release Helper", saved.friendlyName)
+            assertEquals("rocket", saved.icon)
+            assertTrue(saved.defaultSandbox)
+
+            // 5. Duplicate agent creates an editable copy
+            controller.openDuplicateAgentSheet(saved)
+            assertFalse(controller.state.value.agentForm.isEditingExisting)
+            assertEquals("release-helper-copy", controller.state.value.agentForm.slug)
         } finally {
             scope.cancel()
             server.close()

@@ -112,19 +112,29 @@ fun ActionsScreen(
     onConfirmDeleteJob: () -> Unit,
     onDismissBanners: () -> Unit,
     modifier: Modifier = Modifier,
+    onRefreshBundles: () -> Unit = {},
+    onBundleSearchQueryChange: (String) -> Unit = {},
+    onSelectBundleCategory: (BundleCategoryFilter) -> Unit = {},
+    onOpenBundle: (WorkflowBundleDto) -> Unit = {},
+    onDismissBundle: () -> Unit = {},
+    onUpdateBundleApplyDraft: ((BundleApplyDraftState) -> BundleApplyDraftState) -> Unit = {},
+    onApplySelectedBundle: () -> Unit = {},
+    onRequestRemoveBundle: (WorkflowBundleDto) -> Unit = {},
+    onCancelRemoveBundle: () -> Unit = {},
+    onConfirmRemoveBundle: () -> Unit = {},
+    onExportBundlePlugin: (WorkflowBundleDto) -> Unit = {},
+    onOpenPackBundleSheet: () -> Unit = {},
+    onDismissPackBundleSheet: () -> Unit = {},
+    onUpdatePackBundleForm: ((PackBundleFormState) -> PackBundleFormState) -> Unit = {},
+    onSubmitPackBundleForm: () -> Unit = {},
+    onRequestDeleteCustomBundle: (WorkflowBundleDto) -> Unit = {},
+    onCancelDeleteCustomBundle: () -> Unit = {},
+    onConfirmDeleteCustomBundle: () -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-
-    if (!state.actionsEnabled) {
-        ActionsDisabledCard(
-            onRefresh = onRefresh,
-            modifier = modifier.fillMaxSize(),
-        )
-        return
-    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -164,8 +174,16 @@ fun ActionsScreen(
                     ActionsSubTabBar(
                         active = state.subTab,
                         summary = state.summary,
+                        installedBundlesCount = state.bundles.count { it.isInstalled },
+                        actionsEnabled = state.actionsEnabled,
                         onSelect = onSelectSubTab,
-                        onOpenNewJob = onOpenNewJobSheet,
+                        onPrimaryAddClick = {
+                            if (state.subTab == ActionsSubTab.BUNDLES) {
+                                onOpenPackBundleSheet()
+                            } else {
+                                onOpenNewJobSheet()
+                            }
+                        },
                     )
 
                     if (state.errorBanner != null) {
@@ -186,7 +204,7 @@ fun ActionsScreen(
                         )
                     }
 
-                    if (state.subTab == ActionsSubTab.INBOX) {
+                    if (state.subTab == ActionsSubTab.INBOX && state.actionsEnabled) {
                         InboxSearchAndFilters(
                             query = state.searchQuery,
                             activeFilter = state.inboxFilter,
@@ -196,14 +214,35 @@ fun ActionsScreen(
                     }
 
                     PullToRefreshBox(
-                        isRefreshing = state.isLoading,
-                        onRefresh = onRefresh,
+                        isRefreshing = if (state.subTab == ActionsSubTab.BUNDLES) state.bundlesLoading else state.isLoading,
+                        onRefresh = if (state.subTab == ActionsSubTab.BUNDLES) onRefreshBundles else onRefresh,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
                     ) {
-                        when (state.subTab) {
-                            ActionsSubTab.INBOX -> {
+                        when {
+                            state.subTab == ActionsSubTab.BUNDLES -> {
+                                WorkflowBundlesPane(
+                                    bundles = state.bundles,
+                                    isLoading = state.bundlesLoading,
+                                    searchQuery = state.bundleSearchQuery,
+                                    categoryFilter = state.bundleCategoryFilter,
+                                    onSearchQueryChange = onBundleSearchQueryChange,
+                                    onSelectCategory = onSelectBundleCategory,
+                                    onOpenBundle = onOpenBundle,
+                                    onOpenPackSetup = onOpenPackBundleSheet,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+
+                            !state.actionsEnabled -> {
+                                ActionsDisabledCard(
+                                    onRefresh = onRefresh,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+
+                            state.subTab == ActionsSubTab.INBOX -> {
                                 InboxRunsList(
                                     runs = state.runs,
                                     selectedRunId = state.selectedRun?.runId,
@@ -212,7 +251,7 @@ fun ActionsScreen(
                                 )
                             }
 
-                            ActionsSubTab.JOBS -> {
+                            state.subTab == ActionsSubTab.JOBS -> {
                                 JobsListPane(
                                     jobs = state.jobs,
                                     onToggleEnabled = onToggleJobEnabled,
@@ -224,7 +263,7 @@ fun ActionsScreen(
                                 )
                             }
 
-                            ActionsSubTab.ISSUES -> {
+                            else -> {
                                 IssuesListPane(
                                     brokenJobs = state.brokenJobs,
                                     failedRuns = state.failedRuns,
@@ -308,6 +347,79 @@ fun ActionsScreen(
             },
         )
     }
+
+    state.selectedBundle?.let { bundle ->
+        BundleDetailSheet(
+            bundle = bundle,
+            draft = state.bundleApplyDraft,
+            actionsEnabled = state.actionsEnabled,
+            onUpdateDraft = onUpdateBundleApplyDraft,
+            onApply = onApplySelectedBundle,
+            onRequestRemove = { onRequestRemoveBundle(bundle) },
+            onExportPlugin = { onExportBundlePlugin(bundle) },
+            onRequestDeleteCustom = { onRequestDeleteCustomBundle(bundle) },
+            onDismiss = onDismissBundle,
+        )
+    }
+
+    if (state.showPackBundleSheet) {
+        PackCustomBundleSheet(
+            form = state.packBundleForm,
+            onUpdateForm = onUpdatePackBundleForm,
+            onSubmit = onSubmitPackBundleForm,
+            onDismiss = onDismissPackBundleSheet,
+        )
+    }
+
+    state.confirmRemoveBundle?.let { target ->
+        AlertDialog(
+            onDismissRequest = onCancelRemoveBundle,
+            containerColor = colors.stratumBase,
+            title = { Text("Remove bundle items?", style = type.titleBar, color = colors.inkPrimary) },
+            text = {
+                Text(
+                    "Remove the agents, skills, rules, and starter jobs installed by '${target.name}'?",
+                    style = type.bodyCompact,
+                    color = colors.inkSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmRemoveBundle) {
+                    Text("Remove", color = colors.signalCrimson)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelRemoveBundle) {
+                    Text("Cancel", color = colors.inkSecondary)
+                }
+            },
+        )
+    }
+
+    state.confirmDeleteCustomBundle?.let { target ->
+        AlertDialog(
+            onDismissRequest = onCancelDeleteCustomBundle,
+            containerColor = colors.stratumBase,
+            title = { Text("Delete custom bundle?", style = type.titleBar, color = colors.inkPrimary) },
+            text = {
+                Text(
+                    "Delete the saved bundle definition '${target.name}'? Installed agents/skills will stay intact.",
+                    style = type.bodyCompact,
+                    color = colors.inkSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmDeleteCustomBundle) {
+                    Text("Delete", color = colors.signalCrimson)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelDeleteCustomBundle) {
+                    Text("Cancel", color = colors.inkSecondary)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -377,8 +489,10 @@ private fun ActionsDisabledCard(
 private fun ActionsSubTabBar(
     active: ActionsSubTab,
     summary: ActionsSummaryDto,
+    installedBundlesCount: Int,
+    actionsEnabled: Boolean,
     onSelect: (ActionsSubTab) -> Unit,
-    onOpenNewJob: () -> Unit,
+    onPrimaryAddClick: () -> Unit,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -389,7 +503,7 @@ private fun ActionsSubTabBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.chassisVoid)
-            .padding(horizontal = spacing.lg, vertical = spacing.xs),
+            .padding(horizontal = spacing.md, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -399,13 +513,14 @@ private fun ActionsSubTabBar(
                 .clip(shapes.pill)
                 .background(colors.stratumBase)
                 .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             ActionsSubTab.entries.forEach { tab ->
                 val selected = tab == active
                 val count = when (tab) {
                     ActionsSubTab.INBOX -> summary.unreadInbox
                     ActionsSubTab.JOBS -> summary.enabledJobs
+                    ActionsSubTab.BUNDLES -> installedBundlesCount
                     ActionsSubTab.ISSUES -> summary.issuesCount
                 }
                 Row(
@@ -415,19 +530,19 @@ private fun ActionsSubTabBar(
                         .clip(shapes.pill)
                         .background(if (selected) colors.signalCyanDim else colors.stratumBase)
                         .clickable(role = Role.Tab) { onSelect(tab) }
-                        .padding(horizontal = 6.dp),
+                        .padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = tab.label,
-                        style = type.labelUi,
+                        style = type.labelSmallUi,
                         color = if (selected) colors.signalCyan else colors.inkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (count > 0) {
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
                             text = count.toString(),
                             style = type.monoMicro,
@@ -442,21 +557,23 @@ private fun ActionsSubTabBar(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .size(spacing.touchFloor)
-                .clip(CircleShape)
-                .background(colors.signalCyanDim)
-                .border(spacing.hairlineWidth, colors.signalCyan, CircleShape)
-                .clickable(role = Role.Button, onClick = onOpenNewJob),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "New action",
-                tint = colors.signalCyan,
-                modifier = Modifier.size(22.dp),
-            )
+        if (actionsEnabled || active == ActionsSubTab.BUNDLES) {
+            Box(
+                modifier = Modifier
+                    .size(spacing.touchFloor)
+                    .clip(CircleShape)
+                    .background(colors.signalCyanDim)
+                    .border(spacing.hairlineWidth, colors.signalCyan, CircleShape)
+                    .clickable(role = Role.Button, onClick = onPrimaryAddClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = if (active == ActionsSubTab.BUNDLES) "Pack custom bundle" else "New action",
+                    tint = colors.signalCyan,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }

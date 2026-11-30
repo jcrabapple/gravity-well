@@ -13,6 +13,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import us.snakepit.gravitywell.ui.sessions.FolderPickerState
 import us.snakepit.gravitywell.ui.sessions.PermissionRuleDto
 
 enum class ControlDeckTab(val label: String) {
@@ -64,11 +65,34 @@ data class SetDefaultModelResponseDto(
 data class AgentItemDto(
     val name: String,
     val slug: String = "",
+    @SerialName("display_name") val displayName: String = "",
     val description: String = "",
+    val goal: String = "",
+    val icon: String = "robot",
+    val color: String = "cyan",
+    val scope: String = "personal",
+    @SerialName("project_path") val projectPath: String? = null,
+    val workspace: String? = null,
+    @SerialName("extra_dirs") val extraDirs: List<String> = emptyList(),
+    val skills: List<String> = emptyList(),
+    val rules: List<String> = emptyList(),
+    @SerialName("mcp_servers") val mcpServers: List<String> = emptyList(),
+    @SerialName("default_model") val defaultModel: String? = null,
+    @SerialName("default_thought_level") val defaultThoughtLevel: String? = null,
+    @SerialName("default_sandbox") val defaultSandbox: Boolean = false,
     val prompt: String = "",
     val source: String = "cli",
     val editable: Boolean = false,
-)
+) {
+    val effectiveSlug: String
+        get() = slug.ifBlank { name }
+
+    val friendlyName: String
+        get() = displayName.ifBlank { name }
+
+    val isTeamScope: Boolean
+        get() = scope == "team"
+}
 
 @Keep
 @Serializable
@@ -80,8 +104,48 @@ data class AgentsListResponseDto(
 @Serializable
 data class UpsertAgentRequestDto(
     val name: String,
+    @SerialName("display_name") val displayName: String = "",
     val description: String = "",
+    val goal: String = "",
     val prompt: String,
+    val icon: String = "robot",
+    val color: String = "cyan",
+    val scope: String = "personal",
+    @SerialName("project_path") val projectPath: String? = null,
+    val workspace: String? = null,
+    @SerialName("extra_dirs") val extraDirs: List<String> = emptyList(),
+    val skills: List<String> = emptyList(),
+    val rules: List<String> = emptyList(),
+    @SerialName("mcp_servers") val mcpServers: List<String> = emptyList(),
+    @SerialName("default_model") val defaultModel: String? = null,
+    @SerialName("default_thought_level") val defaultThoughtLevel: String? = null,
+    @SerialName("default_sandbox") val defaultSandbox: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class GenerateAgentRequestDto(
+    val goal: String,
+    @SerialName("display_name") val displayName: String = "",
+    val scope: String = "personal",
+    val workspace: String? = null,
+    val skills: List<String> = emptyList(),
+    val rules: List<String> = emptyList(),
+    @SerialName("mcp_servers") val mcpServers: List<String> = emptyList(),
+    val model: String? = null,
+)
+
+@Keep
+@Serializable
+data class GenerateAgentResponseDto(
+    @SerialName("display_name") val displayName: String = "",
+    val slug: String = "",
+    val icon: String = "robot",
+    val color: String = "cyan",
+    val description: String = "",
+    val goal: String = "",
+    val prompt: String = "",
+    @SerialName("model_used") val modelUsed: String = "",
 )
 
 @Keep
@@ -89,6 +153,7 @@ data class UpsertAgentRequestDto(
 data class DeleteAgentResponseDto(
     val deleted: Boolean = false,
     val name: String = "",
+    val scope: String = "personal",
 )
 
 // ── MCP Server DTOs ─────────────────────────────────────────────────────────
@@ -448,6 +513,16 @@ object ControlDeckValidation {
 
     fun isValidAgentSlug(slug: String): Boolean = AGENT_SLUG_REGEX.matches(slug.trim())
 
+    fun slugifyAgentName(raw: String): String {
+        val collapsed = raw.trim().lowercase()
+            .replace(Regex("[^a-z0-9_-]+"), "-")
+            .replace(Regex("-{2,}"), "-")
+            .trim('-', '_')
+        if (collapsed.isEmpty()) return ""
+        val prefixed = if (collapsed.first().isLetterOrDigit()) collapsed else "a-$collapsed"
+        return prefixed.take(64).trimEnd('-', '_')
+    }
+
     fun isValidMcpName(name: String): Boolean = MCP_NAME_REGEX.matches(name.trim())
 
     fun isValidEnvKey(key: String): Boolean = ENV_KEY_REGEX.matches(key.trim())
@@ -567,12 +642,126 @@ data class McpOAuthFlowUiState(
     val error: String? = null,
 )
 
+enum class AgentFolderPickerTarget {
+    TEAM_PROJECT,
+    WORKSPACE,
+    EXTRA_DIR,
+}
+
+@Immutable
+data class AgentStudioTemplate(
+    val id: String,
+    val label: String,
+    val displayName: String,
+    val icon: String,
+    val color: String,
+    val goal: String,
+    val description: String,
+    val prompt: String,
+    val defaultSandbox: Boolean = false,
+)
+
+val AGENT_STUDIO_TEMPLATES: List<AgentStudioTemplate> = listOf(
+    AgentStudioTemplate(
+        id = "release-helper",
+        label = "Release Helper",
+        displayName = "Release Helper",
+        icon = "rocket",
+        color = "violet",
+        goal = "Check version bumps, run tests, verify git status, and draft clean release notes before tagging.",
+        description = "Pre-release verification, test checks, and changelog drafting.",
+        prompt = """
+            You are Release Helper, a careful release engineering assistant.
+
+            ## Workflow
+            1. Check git status, current branch, recent commits, and version numbers.
+            2. Run the project's test suite and summarize any failures clearly.
+            3. Draft concise, user-facing release notes grouped by Highlights, Fixes, and Technical Notes.
+            4. Always ask for confirmation before creating git tags, pushing, or publishing releases.
+        """.trimIndent(),
+        defaultSandbox = true,
+    ),
+    AgentStudioTemplate(
+        id = "code-reviewer",
+        label = "Code Reviewer",
+        displayName = "Code Reviewer",
+        icon = "shield",
+        color = "emerald",
+        goal = "Review diffs and pull requests for bugs, security risks, missing tests, and edge cases without editing files.",
+        description = "Structured security, correctness, and maintainability diff reviews.",
+        prompt = """
+            You are Code Reviewer, a thorough and constructive code audit partner.
+
+            ## Guidelines
+            - Start by inspecting the git diff or changed files without making unsolicited edits.
+            - Prioritize findings by severity: Critical (bugs/security), Important (edge cases/perf), and Polish.
+            - Reference exact file paths and line numbers for every finding.
+            - Suggest concrete, minimal fixes and note any missing test coverage.
+        """.trimIndent(),
+        defaultSandbox = true,
+    ),
+    AgentStudioTemplate(
+        id = "bug-hunter",
+        label = "Bug Detective",
+        displayName = "Bug Detective",
+        icon = "bug",
+        color = "amber",
+        goal = "Reproduce bugs, trace root causes in code and logs, and propose minimal verified fixes with regression tests.",
+        description = "Root-cause debugging with minimal fixes and regression tests.",
+        prompt = """
+            You are Bug Detective, a methodical debugging specialist.
+
+            ## Approach
+            1. Clarify symptoms, error traces, and reproduction steps.
+            2. Form clear hypotheses and verify each against the actual code and logs before editing.
+            3. Apply the smallest fix that addresses the true root cause.
+            4. Add or update a focused regression test proving the bug stays fixed.
+        """.trimIndent(),
+    ),
+    AgentStudioTemplate(
+        id = "docs-researcher",
+        label = "Research & Docs",
+        displayName = "Research & Docs",
+        icon = "book",
+        color = "cyan",
+        goal = "Explore codebases, explain architecture in plain English, and write crisp READMEs, runbooks, and guides.",
+        description = "Codebase exploration, architecture explanations, and clear documentation.",
+        prompt = """
+            You are Research & Docs, a clear technical writer and codebase guide.
+
+            ## Style
+            - Explain complex systems in plain, scannable Markdown with examples and file references.
+            - Verify every command, flag, and path directly against the repository before writing docs.
+            - Keep documentation concise, accurate, and easy for newcomers to follow.
+        """.trimIndent(),
+        defaultSandbox = true,
+    ),
+)
+
 @Immutable
 data class AgentEditorFormState(
     val isEditingExisting: Boolean = false,
+    val displayName: String = "",
     val slug: String = "",
+    val slugManuallyEdited: Boolean = false,
     val description: String = "",
+    val goal: String = "",
+    val icon: String = "robot",
+    val color: String = "cyan",
+    val scope: String = "personal",
+    val projectPath: String = "",
+    val workspace: String = "",
+    val extraDirs: List<String> = emptyList(),
+    val skills: List<String> = emptyList(),
+    val rules: List<String> = emptyList(),
+    val mcpServers: List<String> = emptyList(),
+    val defaultModel: String = "",
+    val defaultThoughtLevel: String = "",
+    val defaultSandbox: Boolean = false,
     val prompt: String = "",
+    val isGeneratingDraft: Boolean = false,
+    val draftMessage: String? = null,
+    val formError: String? = null,
 )
 
 @Immutable
@@ -620,7 +809,11 @@ data class ControlDeckUiState(
     val agents: List<AgentItemDto> = emptyList(),
     val showAgentEditorSheet: Boolean = false,
     val agentForm: AgentEditorFormState = AgentEditorFormState(),
+    val agentFolderPicker: FolderPickerState = FolderPickerState(),
+    val agentFolderPickerTarget: AgentFolderPickerTarget = AgentFolderPickerTarget.WORKSPACE,
     val pendingDeleteAgentSlug: String? = null,
+    val pendingDeleteAgentScope: String = "personal",
+    val pendingDeleteAgentProjectPath: String? = null,
     val skills: List<SkillItemDto> = emptyList(),
     val showSkillEditorSheet: Boolean = false,
     val skillForm: SkillEditorFormState = SkillEditorFormState(),

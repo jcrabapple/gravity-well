@@ -35,6 +35,7 @@ import us.snakepit.gravitywell.net.WsServerFrame
 import us.snakepit.gravitywell.service.KeepaliveCoordinator
 import us.snakepit.gravitywell.service.KeepalivePreferences
 import us.snakepit.gravitywell.service.KeepaliveWatchSnapshot
+import us.snakepit.gravitywell.ui.deck.EcosystemApi
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -399,6 +400,193 @@ class ActionsControllerAndCacheTest {
 
             assertTrue(ctrl.state.value.showJobEditorSheet)
             assertEquals("Invalid cron expression: bad_cron", ctrl.state.value.jobForm.errorMessage)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun workflowBundlesLoadApplyExportPackAndRemove() = runBlocking {
+        var ecosystemChangedCalls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val method = request.method
+                val path = request.url.encodedPath
+                return when {
+                    method == "GET" && path == "/api/ecosystem/bundles" -> MockResponse.Builder()
+                        .code(200)
+                        .body(
+                            """
+                            {
+                              "actions_enabled": true,
+                              "items": [
+                                {
+                                  "id": "release-devops",
+                                  "name": "Release & DevOps Helper",
+                                  "tagline": "Pre-tag checks & release notes",
+                                  "category": "engineering",
+                                  "icon": "rocket",
+                                  "color": "cyan",
+                                  "builtin": true,
+                                  "status": "available",
+                                  "installed_count": 0,
+                                  "total_count": 2,
+                                  "agents": [{"slug": "release-helper", "display_name": "Release Helper", "installed": false}],
+                                  "skills": [{"slug": "pre-release-checklist", "description": "Checks", "installed": false}],
+                                  "rules": [],
+                                  "plugins": [],
+                                  "action_jobs": []
+                                }
+                              ]
+                            }
+                            """.trimIndent(),
+                        )
+                        .build()
+
+                    method == "POST" && path == "/api/ecosystem/bundles/release-devops/apply" -> MockResponse.Builder()
+                        .code(200)
+                        .body(
+                            """
+                            {
+                              "bundle": {
+                                "id": "release-devops",
+                                "name": "Release & DevOps Helper",
+                                "tagline": "Pre-tag checks & release notes",
+                                "category": "engineering",
+                                "icon": "rocket",
+                                "color": "cyan",
+                                "builtin": true,
+                                "status": "installed",
+                                "installed_count": 2,
+                                "total_count": 2,
+                                "agents": [{"slug": "release-helper", "display_name": "Release Helper", "installed": true}],
+                                "skills": [{"slug": "pre-release-checklist", "description": "Checks", "installed": true}],
+                                "rules": [],
+                                "plugins": [],
+                                "action_jobs": []
+                              },
+                              "applied": ["agent:release-helper", "skill:pre-release-checklist"],
+                              "skipped": [],
+                              "errors": []
+                            }
+                            """.trimIndent(),
+                        )
+                        .build()
+
+                    method == "POST" && path == "/api/ecosystem/bundles/release-devops/export-plugin" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"exported":true,"id":"release-devops","plugin_path":"/home/jason/.agents/plugins/release-devops","files":["plugin.json"]}""")
+                        .build()
+
+                    method == "POST" && path == "/api/ecosystem/bundles/release-devops/remove" -> MockResponse.Builder()
+                        .code(200)
+                        .body(
+                            """
+                            {
+                              "bundle": {
+                                "id": "release-devops",
+                                "name": "Release & DevOps Helper",
+                                "category": "engineering",
+                                "builtin": true,
+                                "status": "available",
+                                "installed_count": 0,
+                                "total_count": 2,
+                                "agents": [{"slug": "release-helper", "installed": false}],
+                                "skills": [{"slug": "pre-release-checklist", "installed": false}]
+                              },
+                              "removed": ["agent:release-helper", "skill:pre-release-checklist"],
+                              "skipped": []
+                            }
+                            """.trimIndent(),
+                        )
+                        .build()
+
+                    method == "GET" && path == "/api/ecosystem/agents" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"items":[{"name":"my-bot","slug":"my-bot","display_name":"My Bot","editable":true}]}""")
+                        .build()
+
+                    method == "GET" && path == "/api/ecosystem/skills" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"items":[]}""")
+                        .build()
+
+                    method == "GET" && path == "/api/ecosystem/rules" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"items":[]}""")
+                        .build()
+
+                    method == "GET" && path == "/api/ecosystem/plugins" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"items":[],"builtins":[]}""")
+                        .build()
+
+                    method == "GET" && path == "/api/actions/jobs" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"actions_enabled":true,"items":[]}""")
+                        .build()
+
+                    method == "GET" && path == "/api/actions/summary" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"actions_enabled":true}""")
+                        .build()
+
+                    method == "POST" && path == "/api/ecosystem/bundles/pack" -> MockResponse.Builder()
+                        .code(201)
+                        .body("""{"id":"my-stack","name":"My Stack","tagline":"Custom","category":"custom","builtin":false,"status":"installed","installed_count":1,"total_count":1,"agents":[{"slug":"my-bot","display_name":"My Bot","installed":true}]}""")
+                        .build()
+
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "tok_bundles" })
+            val actApi = ActionsApi.create(server.url("/"), okHttp)
+            val ecoApi = EcosystemApi.create(server.url("/"), okHttp)
+            val ctrl = ActionsController(
+                host = host,
+                api = actApi,
+                cacheStore = cacheStore,
+                scope = scope,
+                ecosystemApi = ecoApi,
+                onEcosystemChanged = { ecosystemChangedCalls += 1 },
+            )
+
+            ctrl.selectSubTab(ActionsSubTab.BUNDLES)
+            awaitCondition { !ctrl.state.value.bundlesLoading && ctrl.state.value.bundles.size == 1 }
+            val bundle = ctrl.state.value.bundles.single()
+            assertEquals("available", bundle.status)
+
+            ctrl.openBundleDetail(bundle)
+            assertEquals(2, ctrl.state.value.bundleApplyDraft.selectedTotalCount)
+
+            ctrl.applySelectedBundle()
+            awaitCondition {
+                !ctrl.state.value.bundleApplyDraft.isBusy &&
+                    ctrl.state.value.bundles.single().isInstalled
+            }
+            assertEquals(1, ecosystemChangedCalls)
+
+            ctrl.exportBundleAsPlugin(ctrl.state.value.bundles.single())
+            awaitCondition { ctrl.state.value.noticeBanner?.contains("Exported plugin") == true }
+
+            ctrl.requestRemoveBundle(ctrl.state.value.bundles.single())
+            ctrl.confirmRemoveBundle()
+            awaitCondition {
+                !ctrl.state.value.bundleApplyDraft.isBusy &&
+                    ctrl.state.value.bundles.single().status == "available"
+            }
+            assertEquals(2, ecosystemChangedCalls)
+
+            // Pack My Setup flow
+            ctrl.openPackBundleSheet()
+            awaitCondition { !ctrl.state.value.packBundleForm.isLoadingInventory && ctrl.state.value.packBundleForm.availableAgents.size == 1 }
+            ctrl.updatePackBundleForm { it.copy(name = "My Stack", id = "my-stack", selectedAgents = setOf("my-bot")) }
+            ctrl.submitPackBundleForm()
+            awaitCondition { !ctrl.state.value.showPackBundleSheet && ctrl.state.value.bundles.any { it.id == "my-stack" } }
         } finally {
             scope.cancel()
         }

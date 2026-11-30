@@ -2,6 +2,7 @@ package us.snakepit.gravitywell.ui.actions
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,8 @@ import us.snakepit.gravitywell.net.GatewayException
 import us.snakepit.gravitywell.net.GatewayHttpException
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.WsServerFrame
+import us.snakepit.gravitywell.ui.deck.ControlDeckValidation
+import us.snakepit.gravitywell.ui.deck.EcosystemApi
 
 class ActionsController(
     private val host: CachedHost,
@@ -26,6 +29,8 @@ class ActionsController(
     private val scope: CoroutineScope,
     private val json: Json = NetworkModule.defaultJson,
     private val initialActionsEnabled: Boolean = true,
+    private val ecosystemApi: EcosystemApi? = null,
+    private val onEcosystemChanged: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(
         ActionsUiState(
@@ -144,7 +149,371 @@ class ActionsController(
 
     fun selectSubTab(tab: ActionsSubTab) {
         _state.update { it.copy(subTab = tab) }
-        refreshAll()
+        if (tab == ActionsSubTab.BUNDLES) {
+            refreshBundles()
+        } else {
+            refreshAll()
+        }
+    }
+
+    // ── Workflow Bundles ────────────────────────────────────────────────────
+
+    fun refreshBundles() {
+        val eco = ecosystemApi ?: return
+        scope.launch {
+            _state.update { it.copy(bundlesLoading = true, errorBanner = null) }
+            try {
+                val resp = eco.listBundles()
+                _state.update { st ->
+                    val updatedSelected = st.selectedBundle?.let { sel ->
+                        resp.items.firstOrNull { it.id == sel.id }
+                    }
+                    st.copy(
+                        bundlesLoading = false,
+                        actionsEnabled = resp.actionsEnabled || st.actionsEnabled,
+                        bundles = resp.items,
+                        selectedBundle = updatedSelected,
+                    )
+                }
+            } catch (exc: Exception) {
+                _state.update {
+                    it.copy(
+                        bundlesLoading = false,
+                        errorBanner = formatError(exc),
+                    )
+                }
+            }
+        }
+    }
+
+    fun setBundleSearchQuery(query: String) {
+        _state.update { it.copy(bundleSearchQuery = query) }
+    }
+
+    fun selectBundleCategory(filter: BundleCategoryFilter) {
+        _state.update { it.copy(bundleCategoryFilter = filter) }
+    }
+
+    fun openBundleDetail(bundle: WorkflowBundleDto) {
+        val actionsOn = _state.value.actionsEnabled
+        _state.update {
+            it.copy(
+                selectedBundle = bundle,
+                bundleApplyDraft = BundleApplyDraftState(
+                    selectedAgents = bundle.agents.map { a -> a.slug }.toSet(),
+                    selectedSkills = bundle.skills.map { s -> s.slug }.toSet(),
+                    selectedRules = bundle.rules.map { r -> r.slug }.toSet(),
+                    selectedPlugins = bundle.plugins.map { p -> p.name }.toSet(),
+                    selectedActionJobs = if (actionsOn) {
+                        bundle.actionJobs.map { j -> j.id }.toSet()
+                    } else {
+                        emptySet()
+                    },
+                    enableActionJobs = false,
+                    overwriteExisting = false,
+                ),
+            )
+        }
+    }
+
+    fun dismissBundleDetail() {
+        _state.update {
+            it.copy(
+                selectedBundle = null,
+                bundleApplyDraft = BundleApplyDraftState(),
+            )
+        }
+    }
+
+    fun updateBundleApplyDraft(transform: (BundleApplyDraftState) -> BundleApplyDraftState) {
+        _state.update { st ->
+            st.copy(bundleApplyDraft = transform(st.bundleApplyDraft).copy(errorMessage = null))
+        }
+    }
+
+    fun applySelectedBundle() {
+        val eco = ecosystemApi ?: return
+        val bundle = _state.value.selectedBundle ?: return
+        val draft = _state.value.bundleApplyDraft
+        if (draft.selectedTotalCount == 0) {
+            updateBundleApplyDraft { it.copy(errorMessage = "Select at least one component to apply.") }
+            return
+        }
+        scope.launch {
+            _state.update {
+                it.copy(
+                    bundleApplyDraft = it.bundleApplyDraft.copy(
+                        isBusy = true,
+                        errorMessage = null,
+                        statusMessage = null,
+                    ),
+                )
+            }
+            try {
+                val res = eco.applyBundle(
+                    bundleId = bundle.id,
+                    body = ApplyBundleRequestDto(
+                        includeAgents = draft.selectedAgents.toList(),
+                        includeSkills = draft.selectedSkills.toList(),
+                        includeRules = draft.selectedRules.toList(),
+                        includePlugins = draft.selectedPlugins.toList(),
+                        includeActionJobs = draft.selectedActionJobs.toList(),
+                        enableActionJobs = draft.enableActionJobs,
+                        overwriteExisting = draft.overwriteExisting,
+                        workspace = host.defaultCwd?.ifBlank { null },
+                    ),
+                )
+                val summaryMsg = buildString {
+                    append("Applied '${res.bundle.name}': ${res.applied.size} installed")
+                    if (res.skipped.isNotEmpty()) append(", ${res.skipped.size} kept existing")
+                    if (res.errors.isNotEmpty()) append(", ${res.errors.size} error(s)")
+                    append(".")
+                }
+                _state.update { st ->
+                    st.copy(
+                        bundles = st.bundles.map { if (it.id == res.bundle.id) res.bundle else it },
+                        selectedBundle = res.bundle,
+                        bundleApplyDraft = st.bundleApplyDraft.copy(
+                            isBusy = false,
+                            statusMessage = summaryMsg,
+                            errorMessage = res.errors.firstOrNull(),
+                        ),
+                        noticeBanner = summaryMsg,
+                    )
+                }
+                onEcosystemChanged()
+                if (_state.value.actionsEnabled && draft.selectedActionJobs.isNotEmpty()) {
+                    refreshSummaryOnly()
+                    runCatching { api.listJobs() }.onSuccess { jobsResp ->
+                        persistJobsToCache(jobsResp.items)
+                        _state.update { it.copy(jobs = jobsResp.items) }
+                    }
+                }
+            } catch (exc: Exception) {
+                _state.update { st ->
+                    st.copy(
+                        bundleApplyDraft = st.bundleApplyDraft.copy(
+                            isBusy = false,
+                            errorMessage = formatError(exc),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun requestRemoveBundle(bundle: WorkflowBundleDto) {
+        _state.update { it.copy(confirmRemoveBundle = bundle) }
+    }
+
+    fun cancelRemoveBundle() {
+        _state.update { it.copy(confirmRemoveBundle = null) }
+    }
+
+    fun confirmRemoveBundle() {
+        val eco = ecosystemApi ?: return
+        val target = _state.value.confirmRemoveBundle ?: return
+        _state.update { it.copy(confirmRemoveBundle = null) }
+        scope.launch {
+            _state.update {
+                it.copy(
+                    bundleApplyDraft = it.bundleApplyDraft.copy(isBusy = true, errorMessage = null),
+                )
+            }
+            try {
+                val res = eco.removeBundle(target.id)
+                val msg = "Removed '${res.bundle.name}' (${res.removed.size} item(s) cleaned up)."
+                _state.update { st ->
+                    st.copy(
+                        bundles = st.bundles.map { if (it.id == res.bundle.id) res.bundle else it },
+                        selectedBundle = if (st.selectedBundle?.id == res.bundle.id) res.bundle else st.selectedBundle,
+                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, statusMessage = msg),
+                        noticeBanner = msg,
+                    )
+                }
+                onEcosystemChanged()
+                if (_state.value.actionsEnabled) {
+                    refreshSummaryOnly()
+                    runCatching { api.listJobs() }.onSuccess { jobsResp ->
+                        persistJobsToCache(jobsResp.items)
+                        _state.update { it.copy(jobs = jobsResp.items) }
+                    }
+                }
+            } catch (exc: Exception) {
+                _state.update { st ->
+                    st.copy(
+                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, errorMessage = formatError(exc)),
+                        errorBanner = formatError(exc),
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportBundleAsPlugin(bundle: WorkflowBundleDto) {
+        val eco = ecosystemApi ?: return
+        scope.launch {
+            _state.update {
+                it.copy(
+                    bundleApplyDraft = it.bundleApplyDraft.copy(isBusy = true, errorMessage = null),
+                )
+            }
+            try {
+                val res = eco.exportBundlePlugin(bundle.id)
+                val msg = "Exported plugin to ${res.pluginPath} (${res.files.size} files)."
+                _state.update { st ->
+                    st.copy(
+                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, statusMessage = msg),
+                        noticeBanner = msg,
+                    )
+                }
+            } catch (exc: Exception) {
+                _state.update { st ->
+                    st.copy(
+                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, errorMessage = formatError(exc)),
+                        errorBanner = formatError(exc),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openPackBundleSheet() {
+        val eco = ecosystemApi ?: return
+        _state.update {
+            it.copy(
+                showPackBundleSheet = true,
+                packBundleForm = PackBundleFormState(isLoadingInventory = true),
+            )
+        }
+        scope.launch {
+            val agentsDef = async { runCatching { eco.listAgents() } }
+            val skillsDef = async { runCatching { eco.listSkills() } }
+            val rulesDef = async { runCatching { eco.listRules() } }
+            val pluginsDef = async { runCatching { eco.listPlugins() } }
+            val jobsDef = async {
+                if (_state.value.actionsEnabled) runCatching { api.listJobs() } else Result.success(ActionJobsListResponse())
+            }
+
+            val agents = agentsDef.await().getOrNull()?.items
+                .orEmpty()
+                .filter { it.editable }
+                .map { it.effectiveSlug to it.friendlyName }
+            val skills = skillsDef.await().getOrNull()?.items
+                .orEmpty()
+                .filter { it.editable }
+                .map { it.slug to it.name.ifBlank { it.slug } }
+            val rules = rulesDef.await().getOrNull()?.items
+                .orEmpty()
+                .filter { it.slug != "gemini-global" }
+                .map { it.slug to it.filename.ifBlank { it.slug } }
+            val plugins = pluginsDef.await().getOrNull()
+                ?.let(ControlDeckValidation::mergePluginCatalog)
+                .orEmpty()
+                .filterNot { it.builtin }
+                .map { it.name to it.displayName.ifBlank { it.name } }
+            val jobs = jobsDef.await().getOrNull()?.items
+                .orEmpty()
+                .map { it.jobId to it.name }
+
+            _state.update { st ->
+                st.copy(
+                    packBundleForm = st.packBundleForm.copy(
+                        isLoadingInventory = false,
+                        availableAgents = agents,
+                        availableSkills = skills,
+                        availableRules = rules,
+                        availablePlugins = plugins,
+                        availableActionJobs = jobs,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun dismissPackBundleSheet() {
+        _state.update { it.copy(showPackBundleSheet = false) }
+    }
+
+    fun updatePackBundleForm(transform: (PackBundleFormState) -> PackBundleFormState) {
+        _state.update { st ->
+            st.copy(packBundleForm = transform(st.packBundleForm).copy(errorMessage = null))
+        }
+    }
+
+    fun submitPackBundleForm() {
+        val eco = ecosystemApi ?: return
+        val form = _state.value.packBundleForm
+        val cleanName = form.name.trim()
+        val derivedId = form.id.trim().ifEmpty { ControlDeckValidation.slugifyAgentName(cleanName) }
+        if (cleanName.isEmpty() || !ControlDeckValidation.isValidAgentSlug(derivedId)) {
+            updatePackBundleForm { it.copy(errorMessage = "Enter a valid bundle name (and lowercase ID).") }
+            return
+        }
+        if (form.selectedTotalCount == 0) {
+            updatePackBundleForm { it.copy(errorMessage = "Pick at least one agent, skill, rule, plugin, or job to pack.") }
+            return
+        }
+        scope.launch {
+            updatePackBundleForm { it.copy(isSubmitting = true, errorMessage = null) }
+            try {
+                val created = eco.packCustomBundle(
+                    PackCustomBundleRequestDto(
+                        id = derivedId,
+                        name = cleanName,
+                        tagline = form.tagline.trim(),
+                        description = form.description.trim(),
+                        icon = form.icon,
+                        color = form.color,
+                        agentSlugs = form.selectedAgents.toList(),
+                        skillSlugs = form.selectedSkills.toList(),
+                        ruleSlugs = form.selectedRules.toList(),
+                        pluginNames = form.selectedPlugins.toList(),
+                        actionJobIds = form.selectedActionJobs.toList(),
+                    ),
+                )
+                _state.update { st ->
+                    val replaced = st.bundles.filterNot { it.id == created.id } + created
+                    st.copy(
+                        showPackBundleSheet = false,
+                        packBundleForm = PackBundleFormState(),
+                        bundles = replaced,
+                        noticeBanner = "Packed custom bundle '${created.name}'.",
+                    )
+                }
+            } catch (exc: Exception) {
+                updatePackBundleForm { it.copy(isSubmitting = false, errorMessage = formatError(exc)) }
+            }
+        }
+    }
+
+    fun requestDeleteCustomBundle(bundle: WorkflowBundleDto) {
+        if (bundle.builtin) return
+        _state.update { it.copy(confirmDeleteCustomBundle = bundle) }
+    }
+
+    fun cancelDeleteCustomBundle() {
+        _state.update { it.copy(confirmDeleteCustomBundle = null) }
+    }
+
+    fun confirmDeleteCustomBundle() {
+        val eco = ecosystemApi ?: return
+        val target = _state.value.confirmDeleteCustomBundle ?: return
+        _state.update { it.copy(confirmDeleteCustomBundle = null) }
+        scope.launch {
+            try {
+                eco.deleteCustomBundle(target.id)
+                _state.update { st ->
+                    st.copy(
+                        bundles = st.bundles.filterNot { it.id == target.id },
+                        selectedBundle = if (st.selectedBundle?.id == target.id) null else st.selectedBundle,
+                        noticeBanner = "Deleted custom bundle '${target.name}'.",
+                    )
+                }
+            } catch (exc: Exception) {
+                _state.update { it.copy(errorBanner = formatError(exc)) }
+            }
+        }
     }
 
     fun selectInboxFilter(filter: InboxFilter) {

@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .actions_engine import ActionsManager
 from .actions_routes import create_actions_router
+from .bundles import BundlesManager, create_bundles_router
 from .actions_store import ActionsStore
 from .auth import AuthGateASGIWrapper, AuthManager, require_auth
 from .config import (
@@ -145,6 +146,7 @@ def _init_runtime_state(fastapi_app: FastAPI, explicit_config: GatewayConfig | N
     ecosystem = EcosystemManager(cfg, supervisor)
     actions_store = ActionsStore(cfg)
     actions = ActionsManager(cfg, actions_store, supervisor, observatory, replay)
+    bundles = BundlesManager(cfg, ecosystem, actions)
 
     fastapi_app.state.config = cfg
     fastapi_app.state.auth = auth
@@ -155,6 +157,7 @@ def _init_runtime_state(fastapi_app: FastAPI, explicit_config: GatewayConfig | N
     fastapi_app.state.ecosystem = ecosystem
     fastapi_app.state.actions_store = actions_store
     fastapi_app.state.actions = actions
+    fastapi_app.state.bundles = bundles
     fastapi_app.state.started_mono = time.monotonic()
     fastapi_app.state.initialized = True
 
@@ -952,6 +955,7 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
 
     fastapi_app.include_router(create_observatory_router())
     fastapi_app.include_router(create_ecosystem_router())
+    fastapi_app.include_router(create_bundles_router())
     fastapi_app.include_router(create_actions_router())
 
     return fastapi_app

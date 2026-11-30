@@ -56,6 +56,7 @@ import us.snakepit.gravitywell.ui.actions.ActionsScreen
 import us.snakepit.gravitywell.ui.console.ConsoleQuickAttachBay
 import us.snakepit.gravitywell.ui.console.SessionConsoleController
 import us.snakepit.gravitywell.ui.console.SessionConsoleScreen
+import us.snakepit.gravitywell.ui.deck.AgentItemDto
 import us.snakepit.gravitywell.ui.deck.ControlDeckController
 import us.snakepit.gravitywell.ui.deck.ControlDeckScreen
 import us.snakepit.gravitywell.ui.hosts.HostOnboardingController
@@ -286,6 +287,8 @@ fun GravityWellAdaptiveShell(
                                         onReverifyHost = controller::openReverifyHostModal,
                                         onAddNewHost = controller::openAddHostModal,
                                         onDeleteHost = controller::deleteHost,
+                                        onStartChatWithAgent = controller::startNewChatWithAgent,
+                                        onOpenWorkflowBundles = controller::openWorkflowBundles,
                                     )
                                 }
                             }
@@ -350,6 +353,24 @@ private fun BoundActionsPane(
         onCancelDeleteJob = controller::cancelDeleteJob,
         onConfirmDeleteJob = controller::confirmDeleteJob,
         onDismissBanners = controller::dismissBanners,
+        onRefreshBundles = controller::refreshBundles,
+        onBundleSearchQueryChange = controller::setBundleSearchQuery,
+        onSelectBundleCategory = controller::selectBundleCategory,
+        onOpenBundle = controller::openBundleDetail,
+        onDismissBundle = controller::dismissBundleDetail,
+        onUpdateBundleApplyDraft = controller::updateBundleApplyDraft,
+        onApplySelectedBundle = controller::applySelectedBundle,
+        onRequestRemoveBundle = controller::requestRemoveBundle,
+        onCancelRemoveBundle = controller::cancelRemoveBundle,
+        onConfirmRemoveBundle = controller::confirmRemoveBundle,
+        onExportBundlePlugin = controller::exportBundleAsPlugin,
+        onOpenPackBundleSheet = controller::openPackBundleSheet,
+        onDismissPackBundleSheet = controller::dismissPackBundleSheet,
+        onUpdatePackBundleForm = controller::updatePackBundleForm,
+        onSubmitPackBundleForm = controller::submitPackBundleForm,
+        onRequestDeleteCustomBundle = controller::requestDeleteCustomBundle,
+        onCancelDeleteCustomBundle = controller::cancelDeleteCustomBundle,
+        onConfirmDeleteCustomBundle = controller::confirmDeleteCustomBundle,
     )
 }
 
@@ -406,6 +427,8 @@ private fun BoundControlDeckPane(
     onReverifyHost: (CachedHost) -> Unit,
     onAddNewHost: () -> Unit,
     onDeleteHost: (String) -> Unit,
+    onStartChatWithAgent: (AgentItemDto) -> Unit,
+    onOpenWorkflowBundles: () -> Unit,
 ) {
     val context = LocalContext.current
     val st by controller.state.collectAsState()
@@ -444,11 +467,24 @@ private fun BoundControlDeckPane(
         onCancelUninstallPlugin = controller::cancelUninstallPlugin,
         onConfirmUninstallPlugin = controller::confirmUninstallPlugin,
         onOpenNewAgentSheet = controller::openNewAgentSheet,
+        onOpenWorkflowBundles = onOpenWorkflowBundles,
         onOpenEditAgentSheet = controller::openEditAgentSheet,
+        onDuplicateAgent = controller::openDuplicateAgentSheet,
+        onStartChatWithAgent = onStartChatWithAgent,
         onDismissAgentEditor = controller::dismissAgentEditorSheet,
         onUpdateAgentForm = controller::updateAgentForm,
+        onApplyAgentTemplate = controller::applyAgentTemplate,
+        onGenerateAgentDraft = controller::generateAgentDraftWithAi,
+        onOpenAgentFolderPicker = controller::openAgentFolderPicker,
+        onDismissAgentFolderPicker = controller::dismissAgentFolderPicker,
+        onNavigateAgentFolderPicker = controller::navigateAgentFolderPicker,
+        onNavigateAgentFolderPickerUp = controller::navigateAgentFolderPickerUp,
+        onToggleAgentFolderPickerHidden = controller::toggleAgentFolderPickerShowHidden,
+        onUpdateAgentFolderPickerFilter = controller::updateAgentFolderPickerFilter,
+        onConfirmAgentFolderPicker = controller::confirmAgentFolderPickerSelection,
         onSubmitAgentForm = controller::submitAgentForm,
         onRequestDeleteAgent = controller::requestDeleteAgent,
+        onRequestDeleteAgentItem = controller::requestDeleteAgent,
         onCancelDeleteAgent = controller::cancelDeleteAgent,
         onConfirmDeleteAgent = controller::confirmDeleteAgent,
         onOpenNewSkillSheet = controller::openNewSkillSheet,
@@ -561,6 +597,7 @@ private fun BoundSessionBrowserPane(
         onSubmitRename = controller::submitRename,
         onDismissNewSession = controller::dismissNewSessionSheet,
         onUpdateNewSessionForm = controller::updateNewSessionForm,
+        onSelectAgentForNewSession = controller::selectAgentInNewSessionForm,
         onOpenFolderPicker = { target -> controller.openFolderPicker(target) },
         onDismissFolderPicker = controller::dismissFolderPicker,
         onNavigateFolderPicker = controller::navigateFolderPicker,

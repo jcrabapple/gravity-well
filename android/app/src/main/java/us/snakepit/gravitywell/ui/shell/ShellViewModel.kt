@@ -38,7 +38,9 @@ import us.snakepit.gravitywell.service.KeepaliveCoordinator
 import us.snakepit.gravitywell.service.KeepalivePreferences
 import us.snakepit.gravitywell.ui.actions.ActionsApi
 import us.snakepit.gravitywell.ui.actions.ActionsController
+import us.snakepit.gravitywell.ui.actions.ActionsSubTab
 import us.snakepit.gravitywell.ui.console.SessionConsoleController
+import us.snakepit.gravitywell.ui.deck.AgentItemDto
 import us.snakepit.gravitywell.ui.deck.ControlDeckController
 import us.snakepit.gravitywell.ui.deck.EcosystemApi
 import us.snakepit.gravitywell.ui.hosts.HostOnboardingController
@@ -327,6 +329,7 @@ class ShellController(
             ecosystemApi = ecoApi,
             supplementaryApi = suppApi,
             scope = scope,
+            onAgentsChanged = { browser.refreshAvailableAgents() },
         )
         _controlDeckController.value = deck
 
@@ -337,6 +340,11 @@ class ShellController(
             scope = scope,
             json = json,
             initialActionsEnabled = _state.value.activeCapabilities.actions,
+            ecosystemApi = ecoApi,
+            onEcosystemChanged = {
+                deck.refreshAll()
+                browser.refreshAvailableAgents()
+            },
         )
         _actionsController.value = actionsCtrl
         actionsCtrl.refreshSummaryOnly()
@@ -651,6 +659,16 @@ class ShellController(
     fun openQuickNoteReminder(noteId: String?) {
         _state.update { it.copy(destination = TopLevelDestination.SESSIONS) }
         _sessionBrowserController.value?.openQuickNoteOverlay(highlightNoteId = noteId)
+    }
+
+    fun startNewChatWithAgent(agent: AgentItemDto) {
+        _state.update { it.copy(destination = TopLevelDestination.SESSIONS) }
+        _sessionBrowserController.value?.openNewSessionForAgent(agent)
+    }
+
+    fun openWorkflowBundles() {
+        _state.update { it.copy(destination = TopLevelDestination.ACTIONS) }
+        _actionsController.value?.selectSubTab(ActionsSubTab.BUNDLES)
     }
 
     fun openSessionInConsole(sessionId: String) {

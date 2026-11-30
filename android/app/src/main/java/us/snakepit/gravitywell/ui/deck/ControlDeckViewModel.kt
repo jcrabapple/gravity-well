@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.ui.deck
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,8 @@ import kotlinx.serialization.json.buildJsonObject
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.net.GatewayException
 import us.snakepit.gravitywell.net.GatewayHttpException
+import us.snakepit.gravitywell.ui.sessions.FolderPickerState
+import us.snakepit.gravitywell.ui.sessions.FolderPickerTarget
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
 
 /**
@@ -23,6 +26,7 @@ class ControlDeckController(
     private val ecosystemApi: EcosystemApi,
     private val supplementaryApi: SessionSupplementaryApi,
     private val scope: CoroutineScope,
+    private val onAgentsChanged: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(ControlDeckUiState(hostId = host.hostId))
     val state: StateFlow<ControlDeckUiState> = _state.asStateFlow()
@@ -526,13 +530,16 @@ class ControlDeckController(
         }
     }
 
-    // ── 3. Agents & Workspace Allow-Rules ───────────────────────────────────
+    // ── 3. Agents Studio & Workspace Allow-Rules ────────────────────────────
 
     fun openNewAgentSheet() {
         _state.update {
             it.copy(
                 showAgentEditorSheet = true,
-                agentForm = AgentEditorFormState(),
+                agentForm = AgentEditorFormState(
+                    workspace = host.defaultCwd.orEmpty(),
+                ),
+                agentFolderPicker = FolderPickerState(),
                 errorBanner = null,
             )
         }
@@ -545,35 +552,381 @@ class ControlDeckController(
                 showAgentEditorSheet = true,
                 agentForm = AgentEditorFormState(
                     isEditingExisting = true,
-                    slug = agent.slug.ifBlank { agent.name },
+                    displayName = agent.friendlyName,
+                    slug = agent.effectiveSlug,
+                    slugManuallyEdited = true,
                     description = agent.description,
+                    goal = agent.goal.ifBlank { agent.description },
+                    icon = agent.icon.ifBlank { "robot" },
+                    color = agent.color.ifBlank { "cyan" },
+                    scope = agent.scope.ifBlank { "personal" },
+                    projectPath = agent.projectPath.orEmpty(),
+                    workspace = agent.workspace.orEmpty(),
+                    extraDirs = agent.extraDirs,
+                    skills = agent.skills,
+                    rules = agent.rules,
+                    mcpServers = agent.mcpServers,
+                    defaultModel = agent.defaultModel.orEmpty(),
+                    defaultThoughtLevel = agent.defaultThoughtLevel.orEmpty(),
+                    defaultSandbox = agent.defaultSandbox,
                     prompt = agent.prompt,
                 ),
+                agentFolderPicker = FolderPickerState(),
+                errorBanner = null,
+            )
+        }
+    }
+
+    fun openDuplicateAgentSheet(agent: AgentItemDto) {
+        val copyName = "${agent.friendlyName} Copy"
+        val copySlug = ControlDeckValidation.slugifyAgentName("${agent.effectiveSlug}-copy")
+        _state.update {
+            it.copy(
+                showAgentEditorSheet = true,
+                agentForm = AgentEditorFormState(
+                    isEditingExisting = false,
+                    displayName = copyName,
+                    slug = copySlug,
+                    slugManuallyEdited = false,
+                    description = agent.description,
+                    goal = agent.goal.ifBlank { agent.description },
+                    icon = agent.icon.ifBlank { "robot" },
+                    color = agent.color.ifBlank { "cyan" },
+                    scope = agent.scope.ifBlank { "personal" },
+                    projectPath = agent.projectPath.orEmpty(),
+                    workspace = agent.workspace.orEmpty(),
+                    extraDirs = agent.extraDirs,
+                    skills = agent.skills,
+                    rules = agent.rules,
+                    mcpServers = agent.mcpServers,
+                    defaultModel = agent.defaultModel.orEmpty(),
+                    defaultThoughtLevel = agent.defaultThoughtLevel.orEmpty(),
+                    defaultSandbox = agent.defaultSandbox,
+                    prompt = agent.prompt,
+                    draftMessage = "Copied from ${agent.friendlyName}. Customize anything before saving.",
+                ),
+                agentFolderPicker = FolderPickerState(),
                 errorBanner = null,
             )
         }
     }
 
     fun dismissAgentEditorSheet() {
-        _state.update { it.copy(showAgentEditorSheet = false) }
+        _state.update {
+            it.copy(
+                showAgentEditorSheet = false,
+                agentFolderPicker = FolderPickerState(),
+            )
+        }
     }
 
     fun updateAgentForm(transform: (AgentEditorFormState) -> AgentEditorFormState) {
-        _state.update { it.copy(agentForm = transform(it.agentForm)) }
+        _state.update { st ->
+            val updated = transform(st.agentForm)
+            st.copy(agentForm = updated.copy(formError = null))
+        }
+    }
+
+    fun applyAgentTemplate(template: AgentStudioTemplate) {
+        _state.update { st ->
+            val cur = st.agentForm
+            if (cur.isEditingExisting) return@update st
+            st.copy(
+                agentForm = cur.copy(
+                    displayName = template.displayName,
+                    slug = ControlDeckValidation.slugifyAgentName(template.displayName),
+                    slugManuallyEdited = false,
+                    icon = template.icon,
+                    color = template.color,
+                    goal = template.goal,
+                    description = template.description,
+                    prompt = template.prompt,
+                    defaultSandbox = template.defaultSandbox,
+                    draftMessage = "Loaded the ${template.label} starter template. Tweak anything you like!",
+                    formError = null,
+                ),
+            )
+        }
+    }
+
+    fun generateAgentDraftWithAi() {
+        val form = _state.value.agentForm
+        val cleanGoal = form.goal.trim()
+        if (cleanGoal.isEmpty()) {
+            _state.update {
+                it.copy(
+                    agentForm = it.agentForm.copy(
+                        formError = "Describe what this agent should accomplish first, then tap Draft with AI.",
+                    ),
+                )
+            }
+            return
+        }
+        scope.launch {
+            _state.update {
+                it.copy(
+                    agentForm = it.agentForm.copy(
+                        isGeneratingDraft = true,
+                        draftMessage = null,
+                        formError = null,
+                    ),
+                )
+            }
+            runCatching {
+                ecosystemApi.generateAgentDraft(
+                    GenerateAgentRequestDto(
+                        goal = cleanGoal,
+                        displayName = form.displayName.trim(),
+                        scope = form.scope,
+                        workspace = form.workspace.trim().ifEmpty {
+                            form.projectPath.trim().ifEmpty { null }
+                        },
+                        skills = form.skills,
+                        rules = form.rules,
+                        mcpServers = form.mcpServers,
+                    ),
+                )
+            }.onSuccess { generated ->
+                _state.update { st ->
+                    val cur = st.agentForm
+                    val nextDisplay = cur.displayName.trim().ifEmpty { generated.displayName }
+                    val nextSlug = when {
+                        cur.isEditingExisting -> cur.slug
+                        cur.slugManuallyEdited && cur.slug.isNotBlank() -> cur.slug
+                        generated.slug.isNotBlank() -> generated.slug
+                        else -> ControlDeckValidation.slugifyAgentName(nextDisplay)
+                    }
+                    st.copy(
+                        agentForm = cur.copy(
+                            isGeneratingDraft = false,
+                            displayName = nextDisplay,
+                            slug = nextSlug,
+                            icon = generated.icon.ifBlank { cur.icon },
+                            color = generated.color.ifBlank { cur.color },
+                            description = generated.description.ifBlank { cur.description },
+                            prompt = generated.prompt.ifBlank { cur.prompt },
+                            draftMessage = "Drafted with AI (${generated.modelUsed.ifBlank { "Flash" }}). Review and edit freely before saving.",
+                            formError = null,
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { st ->
+                    st.copy(
+                        agentForm = st.agentForm.copy(
+                            isGeneratingDraft = false,
+                            formError = "AI draft failed: ${formatError(err)}",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openAgentFolderPicker(target: AgentFolderPickerTarget) {
+        val form = _state.value.agentForm
+        val initial = when (target) {
+            AgentFolderPickerTarget.TEAM_PROJECT -> form.projectPath.ifBlank { form.workspace }.ifBlank { host.defaultCwd.orEmpty() }
+            AgentFolderPickerTarget.WORKSPACE -> form.workspace.ifBlank { form.projectPath }.ifBlank { host.defaultCwd.orEmpty() }
+            AgentFolderPickerTarget.EXTRA_DIR -> form.workspace.ifBlank { host.defaultCwd.orEmpty() }
+        }.trim().ifEmpty { null }
+        val pickerField = if (target == AgentFolderPickerTarget.EXTRA_DIR) {
+            FolderPickerTarget.EXTRA_DIR
+        } else {
+            FolderPickerTarget.PRIMARY_CWD
+        }
+        _state.update { st ->
+            st.copy(
+                agentFolderPickerTarget = target,
+                agentFolderPicker = FolderPickerState(
+                    isOpen = true,
+                    targetField = pickerField,
+                    currentPath = initial.orEmpty(),
+                    showHidden = st.agentFolderPicker.showHidden,
+                    isLoading = true,
+                ),
+            )
+        }
+        loadAgentFolderPickerDirectory(path = initial, allowDefaultFallback = true)
+    }
+
+    fun dismissAgentFolderPicker() {
+        _state.update { it.copy(agentFolderPicker = it.agentFolderPicker.copy(isOpen = false, error = null)) }
+    }
+
+    fun navigateAgentFolderPicker(path: String) {
+        val clean = path.trim()
+        if (clean.isEmpty()) return
+        _state.update { st ->
+            st.copy(
+                agentFolderPicker = st.agentFolderPicker.copy(
+                    currentPath = clean,
+                    filterQuery = "",
+                    isLoading = true,
+                    error = null,
+                ),
+            )
+        }
+        loadAgentFolderPickerDirectory(path = clean, allowDefaultFallback = false)
+    }
+
+    fun navigateAgentFolderPickerUp() {
+        val parent = _state.value.agentFolderPicker.parentPath ?: return
+        navigateAgentFolderPicker(parent)
+    }
+
+    fun toggleAgentFolderPickerShowHidden() {
+        val nextShow = !_state.value.agentFolderPicker.showHidden
+        val curPath = _state.value.agentFolderPicker.currentPath.ifBlank { null }
+        _state.update { st ->
+            st.copy(
+                agentFolderPicker = st.agentFolderPicker.copy(
+                    showHidden = nextShow,
+                    isLoading = true,
+                    error = null,
+                ),
+            )
+        }
+        loadAgentFolderPickerDirectory(path = curPath, allowDefaultFallback = false)
+    }
+
+    fun updateAgentFolderPickerFilter(query: String) {
+        _state.update { st ->
+            st.copy(agentFolderPicker = st.agentFolderPicker.copy(filterQuery = query))
+        }
+    }
+
+    fun confirmAgentFolderPickerSelection(selectedPath: String) {
+        val clean = selectedPath.trim()
+        if (clean.isEmpty()) return
+        val target = _state.value.agentFolderPickerTarget
+        _state.update { st ->
+            val cur = st.agentForm
+            val nextForm = when (target) {
+                AgentFolderPickerTarget.TEAM_PROJECT -> cur.copy(
+                    projectPath = clean,
+                    workspace = cur.workspace.ifBlank { clean },
+                    formError = null,
+                )
+                AgentFolderPickerTarget.WORKSPACE -> cur.copy(
+                    workspace = clean,
+                    formError = null,
+                )
+                AgentFolderPickerTarget.EXTRA_DIR -> cur.copy(
+                    extraDirs = (cur.extraDirs + clean).distinct(),
+                    formError = null,
+                )
+            }
+            st.copy(
+                agentForm = nextForm,
+                agentFolderPicker = st.agentFolderPicker.copy(isOpen = false, error = null),
+            )
+        }
+    }
+
+    private fun loadAgentFolderPickerDirectory(
+        path: String?,
+        allowDefaultFallback: Boolean,
+    ) {
+        val showHidden = _state.value.agentFolderPicker.showHidden
+        scope.launch {
+            try {
+                val res = supplementaryApi.listDirectories(path = path, showHidden = showHidden)
+                _state.update { st ->
+                    st.copy(
+                        agentFolderPicker = st.agentFolderPicker.copy(
+                            currentPath = res.path,
+                            parentPath = res.parentPath,
+                            isCurrentGitRepo = res.isGitRepo,
+                            shortcuts = res.shortcuts,
+                            items = res.items,
+                            isLoading = false,
+                            error = null,
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (allowDefaultFallback && !path.isNullOrBlank()) {
+                    try {
+                        val fallback = supplementaryApi.listDirectories(path = null, showHidden = showHidden)
+                        _state.update { st ->
+                            st.copy(
+                                agentFolderPicker = st.agentFolderPicker.copy(
+                                    currentPath = fallback.path,
+                                    parentPath = fallback.parentPath,
+                                    isCurrentGitRepo = fallback.isGitRepo,
+                                    shortcuts = fallback.shortcuts,
+                                    items = fallback.items,
+                                    isLoading = false,
+                                    error = null,
+                                ),
+                            )
+                        }
+                        return@launch
+                    } catch (ce2: CancellationException) {
+                        throw ce2
+                    } catch (_: Throwable) {
+                        // Fall through
+                    }
+                }
+                _state.update { st ->
+                    st.copy(
+                        agentFolderPicker = st.agentFolderPicker.copy(
+                            isLoading = false,
+                            error = t.message ?: "Failed to load host folders",
+                        ),
+                    )
+                }
+            }
+        }
     }
 
     fun submitAgentForm() {
         val form = _state.value.agentForm
-        val cleanSlug = form.slug.trim()
-        if (!ControlDeckValidation.isValidAgentSlug(cleanSlug)) {
+        val derivedSlug = form.slug.trim().ifEmpty {
+            ControlDeckValidation.slugifyAgentName(form.displayName)
+        }
+        if (!ControlDeckValidation.isValidAgentSlug(derivedSlug)) {
+            val msg = "Agent ID must start with a lowercase letter or number and use only a-z, 0-9, _ or -."
             _state.update {
-                it.copy(errorBanner = "Agent slug must match [a-z0-9][a-z0-9_-]{0,63}.")
+                it.copy(
+                    errorBanner = msg,
+                    agentForm = it.agentForm.copy(formError = msg),
+                )
+            }
+            return
+        }
+        if (form.scope == "team" && form.projectPath.trim().isEmpty() && form.workspace.trim().isEmpty()) {
+            val msg = "Choose a project folder to save this shared team agent into (.agents/agents/)."
+            _state.update {
+                it.copy(
+                    errorBanner = msg,
+                    agentForm = it.agentForm.copy(formError = msg),
+                )
             }
             return
         }
         if (form.prompt.isBlank()) {
-            _state.update { it.copy(errorBanner = "Agent markdown prompt cannot be empty.") }
+            val msg = "Add system instructions (or tap Draft with AI) before saving."
+            _state.update {
+                it.copy(
+                    errorBanner = msg,
+                    agentForm = it.agentForm.copy(formError = msg),
+                )
+            }
             return
+        }
+
+        val cleanDisplay = form.displayName.trim().ifEmpty { derivedSlug }
+        val cleanGoal = form.goal.trim()
+        val cleanDesc = form.description.trim().ifEmpty { cleanGoal.take(180) }
+        val cleanWorkspace = form.workspace.trim().ifEmpty { null }
+        val cleanProjectPath = if (form.scope == "team") {
+            form.projectPath.trim().ifEmpty { cleanWorkspace }
+        } else {
+            null
         }
 
         scope.launch {
@@ -581,55 +934,120 @@ class ControlDeckController(
             runCatching {
                 ecosystemApi.upsertAgent(
                     UpsertAgentRequestDto(
-                        name = cleanSlug,
-                        description = form.description.trim(),
+                        name = derivedSlug,
+                        displayName = cleanDisplay,
+                        description = cleanDesc,
+                        goal = cleanGoal,
                         prompt = form.prompt,
+                        icon = form.icon.ifBlank { "robot" },
+                        color = form.color.ifBlank { "cyan" },
+                        scope = form.scope.ifBlank { "personal" },
+                        projectPath = cleanProjectPath,
+                        workspace = cleanWorkspace,
+                        extraDirs = form.extraDirs,
+                        skills = form.skills,
+                        rules = form.rules,
+                        mcpServers = form.mcpServers,
+                        defaultModel = form.defaultModel.trim().ifEmpty { null },
+                        defaultThoughtLevel = form.defaultThoughtLevel.trim().ifEmpty { null },
+                        defaultSandbox = form.defaultSandbox,
                     ),
                 )
-                ecosystemApi.listAgents()
+                ecosystemApi.listAgents(workspace = cleanProjectPath)
             }.onSuccess { refreshed ->
                 _state.update {
                     it.copy(
                         isMutating = false,
                         showAgentEditorSheet = false,
+                        agentFolderPicker = FolderPickerState(),
                         agents = refreshed.items,
-                        infoBanner = "Saved agent '$cleanSlug'.",
+                        infoBanner = "Saved agent '$cleanDisplay'.",
                     )
                 }
+                onAgentsChanged()
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                val formatted = formatError(err)
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = formatted,
+                        agentForm = it.agentForm.copy(formError = formatted),
+                    )
+                }
             }
         }
     }
 
     fun requestDeleteAgent(slug: String) {
-        _state.update { it.copy(pendingDeleteAgentSlug = slug) }
+        val matched = _state.value.agents.firstOrNull { it.effectiveSlug == slug && it.editable }
+        _state.update {
+            it.copy(
+                pendingDeleteAgentSlug = slug,
+                pendingDeleteAgentScope = matched?.scope ?: "personal",
+                pendingDeleteAgentProjectPath = matched?.projectPath,
+            )
+        }
+    }
+
+    fun requestDeleteAgent(agent: AgentItemDto) {
+        _state.update {
+            it.copy(
+                pendingDeleteAgentSlug = agent.effectiveSlug,
+                pendingDeleteAgentScope = agent.scope.ifBlank { "personal" },
+                pendingDeleteAgentProjectPath = agent.projectPath,
+            )
+        }
     }
 
     fun cancelDeleteAgent() {
-        _state.update { it.copy(pendingDeleteAgentSlug = null) }
+        _state.update {
+            it.copy(
+                pendingDeleteAgentSlug = null,
+                pendingDeleteAgentScope = "personal",
+                pendingDeleteAgentProjectPath = null,
+            )
+        }
     }
 
     fun confirmDeleteAgent() {
-        val slug = _state.value.pendingDeleteAgentSlug ?: return
+        val snap = _state.value
+        val slug = snap.pendingDeleteAgentSlug ?: return
+        val scopeStr = snap.pendingDeleteAgentScope.ifBlank { "personal" }
+        val projPath = snap.pendingDeleteAgentProjectPath
         scope.launch {
             _state.update { it.copy(isMutating = true, errorBanner = null) }
-            runCatching { ecosystemApi.deleteAgent(slug) }
+            runCatching {
+                ecosystemApi.deleteAgent(
+                    name = slug,
+                    scope = scopeStr,
+                    projectPath = projPath,
+                )
+            }
                 .onSuccess {
                     _state.update { st ->
                         st.copy(
                             isMutating = false,
                             pendingDeleteAgentSlug = null,
-                            agents = st.agents.filterNot { (it.slug.ifBlank { it.name }) == slug && it.editable },
+                            pendingDeleteAgentScope = "personal",
+                            pendingDeleteAgentProjectPath = null,
+                            agents = st.agents.filterNot {
+                                it.effectiveSlug == slug &&
+                                    it.scope == scopeStr &&
+                                    it.projectPath == projPath &&
+                                    it.editable
+                            },
                             infoBanner = "Deleted agent '$slug'.",
                         )
                     }
+                    onAgentsChanged()
                 }
                 .onFailure { err ->
                     _state.update {
                         it.copy(
                             isMutating = false,
                             pendingDeleteAgentSlug = null,
+                            pendingDeleteAgentScope = "personal",
+                            pendingDeleteAgentProjectPath = null,
                             errorBanner = formatError(err),
                         )
                     }

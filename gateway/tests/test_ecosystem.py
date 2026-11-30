@@ -64,6 +64,25 @@ if argv == ["agent"]:
     print("builtin-planner")
     sys.exit(0)
 
+if argv and argv[0] == "-p":
+    prompt_text = argv[1] if len(argv) > 1 else ""
+    if "plain-fallback" in prompt_text:
+        print("You are a concise release reviewer.\\nCheck version tags and tests.")
+        sys.exit(0)
+    print(
+        json.dumps(
+            {{
+                "display_name": "Release Helper",
+                "slug": "release-helper",
+                "icon": "rocket",
+                "color": "violet",
+                "description": "Verifies tags, tests, and release notes before shipping.",
+                "prompt": "You are Release Helper.\\n\\n## Checklist\\n- Verify version bumps and tests.\\n- Draft crisp release notes.",
+            }}
+        )
+    )
+    sys.exit(0)
+
 if argv[:2] == ["mcp", "list"]:
     cfg = json.loads(mcp_cfg_path.read_text(encoding="utf-8")) if mcp_cfg_path.is_file() else {{"mcpServers": {{}}}}
     servers = cfg.get("mcpServers", {{}})
@@ -293,6 +312,182 @@ def test_ecosystem_agents_crud_and_validation(
         assert d_res.json()["deleted"] is True
 
         assert tc.delete("/api/ecosystem/agents/code-auditor", headers=auth_headers).status_code == 404
+
+
+def test_agent_studio_rich_metadata_team_scope_and_ai_generate(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    trace_file = _install_ecosystem_agy_shim(sandbox, tmp_path)
+
+    extra_dir = sandbox.workspace / "docs-ref"
+    extra_dir.mkdir(parents=True, exist_ok=True)
+    team_repo = sandbox.workspace / "team-repo"
+    team_repo.mkdir(parents=True, exist_ok=True)
+    outside_dir = tmp_path / "outside-team"
+    outside_dir.mkdir(parents=True, exist_ok=True)
+
+    app = create_app(config=GatewayConfig.from_env())
+    with TestClient(app) as tc:
+        # 1. Create a rich personal agent with icon, color, goal, attached resources, and launch defaults
+        rich_res = tc.post(
+            "/api/ecosystem/agents",
+            headers=auth_headers,
+            json={
+                "name": "release-helper",
+                "display_name": "Release Helper",
+                "description": "Verifies releases and tags",
+                "goal": "Help ship clean releases with zero regressions",
+                "icon": "rocket",
+                "color": "violet",
+                "scope": "personal",
+                "workspace": str(sandbox.workspace),
+                "extra_dirs": [str(extra_dir)],
+                "skills": ["feedecho-release"],
+                "rules": ["gemini-global"],
+                "mcp_servers": ["open-knowledge"],
+                "default_model": "gemini-4-neon",
+                "default_thought_level": "high",
+                "default_sandbox": True,
+                "prompt": "You are Release Helper. Verify every tag.",
+            },
+        )
+        assert rich_res.status_code == 201, rich_res.text
+        created = rich_res.json()
+        assert created["display_name"] == "Release Helper"
+        assert created["icon"] == "rocket"
+        assert created["color"] == "violet"
+        assert created["scope"] == "personal"
+        assert created["skills"] == ["feedecho-release"]
+        assert created["rules"] == ["gemini-global"]
+        assert created["mcp_servers"] == ["open-knowledge"]
+        assert created["default_model"] == "gemini-4-neon"
+        assert created["default_thought_level"] == "high"
+        assert created["default_sandbox"] is True
+
+        # Round-trip via GET /api/ecosystem/agents
+        listed = tc.get("/api/ecosystem/agents", headers=auth_headers).json()["items"]
+        rh = next(a for a in listed if a["slug"] == "release-helper" and a["scope"] == "personal")
+        assert rh["display_name"] == "Release Helper"
+        assert rh["icon"] == "rocket"
+        assert rh["color"] == "violet"
+        assert rh["goal"] == "Help ship clean releases with zero regressions"
+        assert rh["extra_dirs"] == [str(extra_dir)]
+        assert rh["skills"] == ["feedecho-release"]
+        assert rh["default_sandbox"] is True
+
+        # 2. Team-scoped ("For My Team") agent saved into <project>/.agents/agents/<slug>.md
+        team_res = tc.post(
+            "/api/ecosystem/agents",
+            headers=auth_headers,
+            json={
+                "name": "pr-reviewer",
+                "display_name": "PR Reviewer",
+                "goal": "Review team pull requests for security and tests",
+                "icon": "shield",
+                "color": "emerald",
+                "scope": "team",
+                "project_path": str(team_repo),
+                "prompt": "Review PR diffs carefully.",
+            },
+        )
+        assert team_res.status_code == 201, team_res.text
+        team_file = team_repo / ".agents" / "agents" / "pr-reviewer.md"
+        assert team_file.is_file()
+        assert team_res.json()["scope"] == "team"
+        assert team_res.json()["source"] == "project"
+        assert team_res.json()["project_path"] == str(team_repo)
+
+        # Listing with workspace discovers team agent
+        team_listed = tc.get(
+            "/api/ecosystem/agents",
+            params={"workspace": str(team_repo)},
+            headers=auth_headers,
+        ).json()["items"]
+        pr = next(a for a in team_listed if a["slug"] == "pr-reviewer" and a["scope"] == "team")
+        assert pr["display_name"] == "PR Reviewer"
+        assert pr["icon"] == "shield"
+        assert pr["project_path"] == str(team_repo)
+
+        # Path containment: team project outside allowed_roots or symlinked .agents MUST be rejected (403)
+        bad_team = tc.post(
+            "/api/ecosystem/agents",
+            headers=auth_headers,
+            json={
+                "name": "escape-agent",
+                "scope": "team",
+                "project_path": str(outside_dir),
+                "prompt": "nope",
+            },
+        )
+        assert bad_team.status_code == 403
+
+        # Reject invalid icon / color / scope
+        assert (
+            tc.post(
+                "/api/ecosystem/agents",
+                headers=auth_headers,
+                json={"name": "bad-icon", "icon": "not-an-icon", "prompt": "hi"},
+            ).status_code
+            == 422
+        )
+
+        # Delete team agent cleanly
+        del_team = tc.delete(
+            "/api/ecosystem/agents/pr-reviewer",
+            params={"scope": "team", "project_path": str(team_repo)},
+            headers=auth_headers,
+        )
+        assert del_team.status_code == 200
+        assert not team_file.exists()
+
+        # 3. AI Draft generation endpoint (structured JSON & plain-text fallback)
+        gen_res = tc.post(
+            "/api/ecosystem/agents/generate",
+            headers=auth_headers,
+            json={
+                "goal": "Help verify release tags and draft release notes",
+                "display_name": "Release Helper",
+                "scope": "personal",
+                "workspace": str(sandbox.workspace),
+                "skills": ["feedecho-release"],
+            },
+        )
+        assert gen_res.status_code == 200, gen_res.text
+        draft = gen_res.json()
+        assert draft["slug"] == "release-helper"
+        assert draft["display_name"] == "Release Helper"
+        assert draft["icon"] == "rocket"
+        assert draft["color"] == "violet"
+        assert "Release Helper" in draft["prompt"]
+
+        # Verify agy -p was invoked in safe sandboxed plan mode
+        gen_traces = [t["argv"] for t in _read_trace(trace_file) if t["argv"] and t["argv"][0] == "-p"]
+        assert gen_traces
+        assert "--sandbox" in gen_traces[-1]
+        assert "--disable-slash-commands" in gen_traces[-1]
+
+        # Plain-text fallback still yields usable draft
+        fallback_res = tc.post(
+            "/api/ecosystem/agents/generate",
+            headers=auth_headers,
+            json={"goal": "Run plain-fallback release check", "display_name": "My Fallback"},
+        )
+        assert fallback_res.status_code == 200
+        fb = fallback_res.json()
+        assert fb["slug"] == "my-fallback"
+        assert "concise release reviewer" in fb["prompt"]
+
+        # Empty goal rejected with 422
+        assert (
+            tc.post(
+                "/api/ecosystem/agents/generate",
+                headers=auth_headers,
+                json={"goal": "   "},
+            ).status_code
+            == 422
+        )
 
 
 def test_ecosystem_mcp_crud_flag_order_and_secret_masking(

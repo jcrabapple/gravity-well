@@ -27,8 +27,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
@@ -70,7 +74,9 @@ import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.ChatListDensity
+import us.snakepit.gravitywell.ui.sessions.HostFolderPickerSheet
 import us.snakepit.gravitywell.ui.sessions.PermissionRuleDto
+import us.snakepit.gravitywell.ui.sessions.basenameOfPath
 import us.snakepit.gravitywell.ui.shell.AdaptiveShellBreakpoints
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,6 +157,19 @@ fun ControlDeckScreen(
     onConfirmRiskyCliSetting: () -> Unit = {},
     chatListDensity: ChatListDensity = ChatListDensity.COMFORTABLE,
     onSelectChatListDensity: (ChatListDensity) -> Unit = {},
+    onApplyAgentTemplate: (AgentStudioTemplate) -> Unit = {},
+    onGenerateAgentDraft: () -> Unit = {},
+    onOpenAgentFolderPicker: (AgentFolderPickerTarget) -> Unit = {},
+    onDismissAgentFolderPicker: () -> Unit = {},
+    onNavigateAgentFolderPicker: (String) -> Unit = {},
+    onNavigateAgentFolderPickerUp: () -> Unit = {},
+    onToggleAgentFolderPickerHidden: () -> Unit = {},
+    onUpdateAgentFolderPickerFilter: (String) -> Unit = {},
+    onConfirmAgentFolderPicker: (String) -> Unit = {},
+    onDuplicateAgent: (AgentItemDto) -> Unit = {},
+    onStartChatWithAgent: (AgentItemDto) -> Unit = {},
+    onRequestDeleteAgentItem: (AgentItemDto) -> Unit = { onRequestDeleteAgent(it.effectiveSlug) },
+    onOpenWorkflowBundles: () -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -367,6 +386,53 @@ fun ControlDeckScreen(
                         }
 
                         ControlDeckTab.PLUGINS -> {
+                            item(key = "__bundles_shortcut_banner__") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = spacing.touchFloor)
+                                        .clip(shapes.md)
+                                        .background(colors.signalVioletDim)
+                                        .border(
+                                            spacing.hairlineWidth,
+                                            colors.signalViolet.copy(alpha = 0.55f),
+                                            shapes.md,
+                                        )
+                                        .clickable(role = Role.Button, onClick = onOpenWorkflowBundles)
+                                        .padding(spacing.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(shapes.sm)
+                                            .background(colors.stratumBase)
+                                            .border(spacing.hairlineWidth, colors.signalViolet.copy(alpha = 0.45f), shapes.sm),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Inventory2,
+                                            contentDescription = null,
+                                            tint = colors.signalViolet,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Workflow Bundles", style = type.labelUi, color = colors.inkPrimary)
+                                        Text(
+                                            text = "Curated sets of agents, skills, rules, plugins & starter jobs",
+                                            style = type.bodyCompact,
+                                            color = colors.inkSecondary,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = "Open Workflow Bundles",
+                                        tint = colors.signalViolet,
+                                    )
+                                }
+                            }
                             item(key = "__plugin_install_card__") {
                                 PluginInstallValidateCard(
                                     targetDraft = state.pluginTargetDraft,
@@ -472,11 +538,27 @@ fun ControlDeckScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = "Custom agents (${state.agents.size})",
-                                        style = type.titleBar,
-                                        color = colors.inkPrimary,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                                            Text(
+                                                text = "Agent Studio (${state.agents.size})",
+                                                style = type.titleBar,
+                                                color = colors.inkPrimary,
+                                            )
+                                            Text(
+                                                text = "Reusable AI specialists with goals & resources",
+                                                style = type.bodyCompact,
+                                                color = colors.inkSecondary,
+                                            )
+                                        }
+                                        StudioHelpTooltipButton(
+                                            title = "Agent Studio",
+                                            body = "Create personal ('For Me') or shared repository ('For My Team') agents with a custom icon, goal, attached folders/tools, and AI-drafted instructions. Launch any agent in one tap.",
+                                        )
+                                    }
                                     OutlinedButton(
                                         onClick = onOpenNewAgentSheet,
                                         shape = shapes.pill,
@@ -502,16 +584,42 @@ fun ControlDeckScreen(
                             }
                             if (state.agents.isEmpty()) {
                                 item(key = "__agents_empty__") {
-                                    Text(
-                                        text = "No custom agents registered on this host.",
-                                        style = type.bodyCompact,
-                                        color = colors.inkSecondary,
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(shapes.md)
+                                            .background(colors.stratumBase)
+                                            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+                                            .padding(spacing.lg),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = colors.signalViolet,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Text(
+                                                text = "No custom agents yet",
+                                                style = type.labelUi,
+                                                color = colors.inkPrimary,
+                                            )
+                                        }
+                                        Text(
+                                            text = "Tap New agent to pick a starter template or describe a goal in plain English and let AI draft the instructions for you.",
+                                            style = type.bodyCompact,
+                                            color = colors.inkSecondary,
+                                        )
+                                    }
                                 }
                             } else if (isExpanded && state.agents.size > 1) {
                                 items(
                                     items = state.agents.chunked(2),
-                                    key = { pair -> "agent_row_${pair.first().slug.ifBlank { pair.first().name }}" },
+                                    key = { pair -> "agent_row_${pair.first().scope}_${pair.first().projectPath.orEmpty()}_${pair.first().effectiveSlug}" },
                                 ) { pair ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -521,16 +629,20 @@ fun ControlDeckScreen(
                                         AgentCard(
                                             agent = pair[0],
                                             isMutating = state.isMutating,
+                                            onStartChat = onStartChatWithAgent,
                                             onEdit = onOpenEditAgentSheet,
-                                            onDelete = onRequestDeleteAgent,
+                                            onDuplicate = onDuplicateAgent,
+                                            onDelete = onRequestDeleteAgentItem,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (pair.size > 1) {
                                             AgentCard(
                                                 agent = pair[1],
                                                 isMutating = state.isMutating,
+                                                onStartChat = onStartChatWithAgent,
                                                 onEdit = onOpenEditAgentSheet,
-                                                onDelete = onRequestDeleteAgent,
+                                                onDuplicate = onDuplicateAgent,
+                                                onDelete = onRequestDeleteAgentItem,
                                                 modifier = Modifier.weight(1f),
                                             )
                                         } else {
@@ -541,13 +653,15 @@ fun ControlDeckScreen(
                             } else {
                                 items(
                                     items = state.agents,
-                                    key = { "agent_${it.source}_${it.slug.ifBlank { it.name }}" },
+                                    key = { "agent_${it.source}_${it.scope}_${it.projectPath.orEmpty()}_${it.effectiveSlug}" },
                                 ) { ag ->
                                     AgentCard(
                                         agent = ag,
                                         isMutating = state.isMutating,
+                                        onStartChat = onStartChatWithAgent,
                                         onEdit = onOpenEditAgentSheet,
-                                        onDelete = onRequestDeleteAgent,
+                                        onDuplicate = onDuplicateAgent,
+                                        onDelete = onRequestDeleteAgentItem,
                                     )
                                 }
                             }
@@ -734,12 +848,32 @@ fun ControlDeckScreen(
     }
 
     if (state.showAgentEditorSheet) {
-        AgentEditorSheet(
+        AgentStudioSheet(
             form = state.agentForm,
+            availableSkills = state.skills,
+            availableRules = state.rules,
+            availableMcpServers = state.mcpServers,
+            availableProjects = state.projects,
+            availableModels = state.availableModels,
             isMutating = state.isMutating,
             onUpdateForm = onUpdateAgentForm,
+            onApplyTemplate = onApplyAgentTemplate,
+            onGenerateDraft = onGenerateAgentDraft,
+            onBrowseFolder = onOpenAgentFolderPicker,
             onSubmit = onSubmitAgentForm,
             onDismiss = onDismissAgentEditor,
+        )
+    }
+
+    if (state.agentFolderPicker.isOpen) {
+        HostFolderPickerSheet(
+            state = state.agentFolderPicker,
+            onNavigate = onNavigateAgentFolderPicker,
+            onNavigateUp = onNavigateAgentFolderPickerUp,
+            onToggleShowHidden = onToggleAgentFolderPickerHidden,
+            onFilterChange = onUpdateAgentFolderPickerFilter,
+            onConfirmSelection = onConfirmAgentFolderPicker,
+            onDismiss = onDismissAgentFolderPicker,
         )
     }
 
@@ -786,9 +920,14 @@ fun ControlDeckScreen(
     }
 
     if (state.pendingDeleteAgentSlug != null) {
+        val deletePathDetail = if (state.pendingDeleteAgentScope == "team" && !state.pendingDeleteAgentProjectPath.isNullOrBlank()) {
+            "Deletes `${state.pendingDeleteAgentProjectPath}/.agents/agents/${state.pendingDeleteAgentSlug}.md`."
+        } else {
+            "Deletes `~/.gemini/antigravity-cli/agents/${state.pendingDeleteAgentSlug}.md`."
+        }
         DestructiveActionConfirmSheet(
             title = "Delete custom agent",
-            detail = "Deletes `~/.gemini/antigravity-cli/agents/${state.pendingDeleteAgentSlug}.md`.",
+            detail = deletePathDetail,
             confirmLabel = "Delete",
             isBusy = state.isMutating,
             onConfirm = onConfirmDeleteAgent,
@@ -1490,19 +1629,29 @@ private fun PermissionRulesCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AgentCard(
     agent: AgentItemDto,
     isMutating: Boolean,
+    onStartChat: (AgentItemDto) -> Unit,
     onEdit: (AgentItemDto) -> Unit,
-    onDelete: (String) -> Unit,
+    onDuplicate: (AgentItemDto) -> Unit,
+    onDelete: (AgentItemDto) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    var menuExpanded by remember(agent.slug, agent.name) { mutableStateOf(false) }
+    val (accentFg, accentBg) = AgentVisualCatalog.accentPair(agent.color, colors)
+    var menuExpanded by remember(agent.effectiveSlug, agent.scope, agent.projectPath) { mutableStateOf(false) }
+
+    val scopeLabel = when {
+        agent.isTeamScope -> "Team · ${basenameOfPath(agent.projectPath.orEmpty().ifBlank { "repo" })}"
+        agent.editable -> "For Me"
+        else -> "Built-in"
+    }
 
     Column(
         modifier = modifier
@@ -1510,8 +1659,8 @@ private fun AgentCard(
             .clip(shapes.md)
             .background(colors.stratumBase)
             .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-            .padding(start = spacing.lg, end = spacing.sm, top = spacing.md, bottom = spacing.md),
-        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            .padding(start = spacing.md, end = spacing.sm, top = spacing.md, bottom = spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1520,90 +1669,191 @@ private fun AgentCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 modifier = Modifier.weight(1f),
             ) {
-                Text(
-                    text = agent.name,
-                    style = type.titleBar,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                AgentAvatarBadge(
+                    iconId = agent.icon,
+                    colorId = agent.color,
+                    size = 40.dp,
+                    iconSize = 20.dp,
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(shapes.pill)
-                        .background(if (agent.editable) colors.signalCyanDim else colors.stratumRaised)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Text(
+                            text = agent.friendlyName,
+                            style = type.titleBar,
+                            color = colors.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.pill)
+                                .background(if (agent.editable) accentBg else colors.stratumRaised)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = scopeLabel,
+                                style = type.monoMicro,
+                                color = if (agent.editable) accentFg else colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Text(
-                        text = if (agent.editable) "Editable" else "Read-only",
-                        style = type.labelSmallUi,
-                        color = if (agent.editable) colors.signalCyan else colors.inkSecondary,
+                        text = "@${agent.effectiveSlug}",
+                        style = type.monoMicro,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (agent.editable) {
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        enabled = !isMutating,
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Agent actions for ${agent.name}",
-                            tint = colors.inkSecondary,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = colors.stratumRaised,
-                        tonalElevation = spacing.elevationZero,
-                        shadowElevation = spacing.elevationZero,
-                        shape = shapes.md,
-                        border = BorderStroke(spacing.hairlineWidth, colors.hairline),
-                    ) {
+
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    enabled = !isMutating,
+                    modifier = Modifier.defaultMinSize(
+                        minWidth = spacing.touchFloor,
+                        minHeight = spacing.touchFloor,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Agent actions for ${agent.friendlyName}",
+                        tint = colors.inkSecondary,
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = colors.stratumRaised,
+                    tonalElevation = spacing.elevationZero,
+                    shadowElevation = spacing.elevationZero,
+                    shape = shapes.md,
+                    border = BorderStroke(spacing.hairlineWidth, colors.hairline),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Start chat with agent", style = type.bodyCompact, color = colors.signalCyan) },
+                        onClick = {
+                            menuExpanded = false
+                            onStartChat(agent)
+                        },
+                    )
+                    if (agent.editable) {
                         DropdownMenuItem(
-                            text = { Text("Edit agent", style = type.bodyCompact, color = colors.inkPrimary) },
+                            text = { Text("Edit in Agent Studio", style = type.bodyCompact, color = colors.inkPrimary) },
                             onClick = {
                                 menuExpanded = false
                                 onEdit(agent)
                             },
                         )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Duplicate as new agent", style = type.bodyCompact, color = colors.inkPrimary) },
+                        onClick = {
+                            menuExpanded = false
+                            onDuplicate(agent)
+                        },
+                    )
+                    if (agent.editable) {
                         DropdownMenuItem(
                             text = { Text("Delete agent", style = type.bodyCompact, color = colors.signalCrimson) },
                             onClick = {
                                 menuExpanded = false
-                                onDelete(agent.slug.ifBlank { agent.name })
+                                onDelete(agent)
                             },
                         )
                     }
                 }
             }
         }
-        if (agent.description.isNotBlank()) {
+
+        val summary = agent.goal.ifBlank { agent.description }
+        if (summary.isNotBlank()) {
             Text(
-                text = agent.description,
+                text = summary,
                 style = type.bodyCompact,
                 color = colors.inkSecondary,
-                modifier = Modifier.padding(end = spacing.sm),
-            )
-        }
-        if (agent.prompt.isNotBlank()) {
-            Text(
-                text = agent.prompt,
-                style = type.monoMicro,
-                color = colors.inkMuted,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(end = spacing.sm),
             )
+        }
+
+        val chips = buildList {
+            agent.workspace?.takeIf { it.isNotBlank() }?.let { add(basenameOfPath(it)) }
+            if (agent.skills.isNotEmpty()) add("${agent.skills.size} skill${if (agent.skills.size == 1) "" else "s"}")
+            if (agent.rules.isNotEmpty()) add("${agent.rules.size} rule${if (agent.rules.size == 1) "" else "s"}")
+            if (agent.mcpServers.isNotEmpty()) add("${agent.mcpServers.size} MCP")
+            if (agent.defaultSandbox) add("Sandbox")
+            agent.defaultModel?.takeIf { it.isNotBlank() }?.let { add(formatModelDisplayName(it)) }
+        }
+        if (chips.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(end = spacing.sm),
+            ) {
+                chips.forEach { chip ->
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.pill)
+                            .background(colors.stratumRaised)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text(chip, style = type.monoMicro, color = colors.inkSecondary)
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = { onStartChat(agent) },
+                enabled = !isMutating,
+                shape = shapes.pill,
+                border = BorderStroke(spacing.hairlineWidth, accentFg.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = accentBg,
+                    contentColor = accentFg,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Chat,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Start chat", style = type.labelSmallUi)
+            }
+            if (agent.editable) {
+                OutlinedButton(
+                    onClick = { onEdit(agent) },
+                    enabled = !isMutating,
+                    shape = shapes.pill,
+                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                ) {
+                    Text("Edit", style = type.labelSmallUi, color = colors.inkPrimary)
+                }
+            }
         }
     }
 }

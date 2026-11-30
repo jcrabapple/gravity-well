@@ -96,6 +96,10 @@ import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.console.formatModeLabel
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.console.formatThoughtLevelLabel
+import us.snakepit.gravitywell.ui.deck.AgentAvatarBadge
+import us.snakepit.gravitywell.ui.deck.AgentItemDto
+import us.snakepit.gravitywell.ui.deck.AgentVisualCatalog
+import us.snakepit.gravitywell.ui.deck.StudioHelpTooltipButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,6 +153,7 @@ fun SessionBrowserScreen(
     onStartChatFromQuickNote: (String) -> Unit = {},
     density: ChatListDensity = ChatListDensity.COMFORTABLE,
     onDensityChange: (ChatListDensity) -> Unit = {},
+    onSelectAgentForNewSession: (AgentItemDto?) -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -630,9 +635,11 @@ fun SessionBrowserScreen(
             form = state.newSessionForm,
             recentWorkspaces = state.availableWorkspaces,
             availableModels = state.availableModels,
+            availableAgents = state.availableAgents,
             gatewayDefaultModel = state.gatewayDefaultModel,
             spawnAddDirSupported = state.capabilities.spawnAddDir,
             onUpdateForm = onUpdateNewSessionForm,
+            onSelectAgent = onSelectAgentForNewSession,
             onBrowseFolder = { onOpenFolderPicker(FolderPickerTarget.PRIMARY_CWD) },
             onBrowseExtraDir = { onOpenFolderPicker(FolderPickerTarget.EXTRA_DIR) },
             onAddExtraDir = onAddExtraDir,
@@ -1618,9 +1625,11 @@ private fun NewSessionBottomSheet(
     form: NewSessionFormState,
     recentWorkspaces: List<String>,
     availableModels: List<String>,
+    availableAgents: List<AgentItemDto>,
     gatewayDefaultModel: String?,
     spawnAddDirSupported: Boolean,
     onUpdateForm: ((NewSessionFormState) -> NewSessionFormState) -> Unit,
+    onSelectAgent: (AgentItemDto?) -> Unit,
     onBrowseFolder: () -> Unit,
     onBrowseExtraDir: () -> Unit,
     onAddExtraDir: () -> Unit,
@@ -1765,6 +1774,122 @@ private fun NewSessionBottomSheet(
                                 onUpdateForm { it.copy(sendInitialPromptImmediately = checked) }
                             },
                         )
+                    }
+                }
+            }
+
+            // 0. Custom Agent Picker (shown when agents exist or one is selected)
+            if (availableAgents.isNotEmpty() || form.agent.isNotBlank()) {
+                val activeAgent = remember(availableAgents, form.agent) {
+                    availableAgents.firstOrNull { it.effectiveSlug == form.agent.trim() }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Agent", style = type.labelUi, color = colors.inkSecondary)
+                        StudioHelpTooltipButton(
+                            title = "Choose a Custom Agent",
+                            body = "Select a custom agent from Agent Studio to automatically apply its instructions, project folder, and launch defaults. Leave Default for standard Antigravity.",
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        val defaultSelected = form.agent.isBlank()
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .clip(shapes.pill)
+                                .background(if (defaultSelected) colors.signalCyanDim else colors.stratumRaised)
+                                .border(
+                                    spacing.hairlineWidth,
+                                    if (defaultSelected) colors.signalCyan else colors.hairline,
+                                    shapes.pill,
+                                )
+                                .clickable { onSelectAgent(null) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Default",
+                                style = type.labelSmallUi,
+                                color = if (defaultSelected) colors.signalCyan else colors.inkPrimary,
+                            )
+                        }
+                        availableAgents.forEach { ag ->
+                            val selected = form.agent.trim() == ag.effectiveSlug
+                            val (fg, bg) = AgentVisualCatalog.accentPair(ag.color, colors)
+                            Row(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(shapes.pill)
+                                    .background(if (selected) bg else colors.stratumRaised)
+                                    .border(
+                                        spacing.hairlineWidth,
+                                        if (selected) fg else colors.hairline,
+                                        shapes.pill,
+                                    )
+                                    .clickable { onSelectAgent(ag) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = AgentVisualCatalog.iconFor(ag.icon),
+                                    contentDescription = null,
+                                    tint = if (selected) fg else colors.inkSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = ag.friendlyName,
+                                    style = type.labelSmallUi,
+                                    color = if (selected) fg else colors.inkPrimary,
+                                )
+                            }
+                        }
+                    }
+                    if (activeAgent != null) {
+                        val (fg, bg) = AgentVisualCatalog.accentPair(activeAgent.color, colors)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.sm)
+                                .background(bg)
+                                .border(spacing.hairlineWidth, fg.copy(alpha = 0.45f), shapes.sm)
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        ) {
+                            AgentAvatarBadge(
+                                iconId = activeAgent.icon,
+                                colorId = activeAgent.color,
+                                size = 28.dp,
+                                iconSize = 15.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Using ${activeAgent.friendlyName}",
+                                    style = type.labelSmallUi,
+                                    color = fg,
+                                )
+                                val sub = activeAgent.goal.ifBlank { activeAgent.description }
+                                if (sub.isNotBlank()) {
+                                    Text(
+                                        text = sub,
+                                        style = type.monoMicro,
+                                        color = colors.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

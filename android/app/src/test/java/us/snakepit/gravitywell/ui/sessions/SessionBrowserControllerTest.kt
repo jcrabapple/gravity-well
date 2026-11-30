@@ -33,6 +33,7 @@ import us.snakepit.gravitywell.cache.GravityWellDbHelper
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.WsServerFrame
+import us.snakepit.gravitywell.ui.deck.AgentItemDto
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -501,6 +502,84 @@ class SessionBrowserControllerTest {
         awaitCondition { ctrl.state.value.sessions.size == 3 }
         assertFalse(ctrl.state.value.hasMoreSessions)
         assertEquals(listOf("s_1", "s_2", "s_3"), ctrl.state.value.sessions.map { it.sessionId })
+    }
+
+    @Test
+    fun `selecting or launching custom agent pre-fills workspace, extra dirs, model, effort, and sandbox`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when (request.url.encodedPath) {
+                    "/api/ecosystem/agents" -> MockResponse.Builder().code(200).body(
+                        """
+                        {
+                          "items": [
+                            {
+                              "name": "release-helper",
+                              "slug": "release-helper",
+                              "display_name": "Release Helper",
+                              "icon": "rocket",
+                              "color": "violet",
+                              "workspace": "/home/jason/projects/feedecho",
+                              "extra_dirs": ["/home/jason/docs"],
+                              "default_model": "gemini-4-neon",
+                              "default_thought_level": "high",
+                              "default_sandbox": true
+                            }
+                          ]
+                        }
+                        """.trimIndent(),
+                    ).build()
+                    else -> MockResponse.Builder().code(200).body("""{"items":[]}""").build()
+                }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h_agents",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-11-29T19:00:00Z",
+            lastVerifiedAt = "2026-11-29T19:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionBrowserController(
+            host = host,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            searchDebounceMs = 0L,
+        )
+
+        val agent = AgentItemDto(
+            name = "release-helper",
+            slug = "release-helper",
+            displayName = "Release Helper",
+            icon = "rocket",
+            color = "violet",
+            workspace = "/home/jason/projects/feedecho",
+            extraDirs = listOf("/home/jason/docs"),
+            defaultModel = "gemini-4-neon",
+            defaultThoughtLevel = "high",
+            defaultSandbox = true,
+        )
+
+        ctrl.openNewSessionForAgent(agent)
+        val form = ctrl.state.value.newSessionForm
+        assertTrue(ctrl.state.value.showNewSessionSheet)
+        assertEquals("release-helper", form.agent)
+        assertEquals("/home/jason/projects/feedecho", form.cwd)
+        assertEquals(listOf("/home/jason/docs"), form.addDirs)
+        assertEquals("gemini-4-neon", form.model)
+        assertEquals("high", form.thoughtLevel)
+        assertTrue(form.sandbox)
+
+        // Switching back to Default clears agent slug
+        ctrl.selectAgentInNewSessionForm(null)
+        assertEquals("", ctrl.state.value.newSessionForm.agent)
     }
 
     private fun assertNullOrCleared(v: String?) {

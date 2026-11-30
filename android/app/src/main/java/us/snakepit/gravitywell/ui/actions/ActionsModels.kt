@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.ui.actions
 
+import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 import java.time.ZoneId
 import kotlinx.serialization.SerialName
@@ -8,7 +9,16 @@ import kotlinx.serialization.Serializable
 enum class ActionsSubTab(val label: String) {
     INBOX("Inbox"),
     JOBS("Jobs"),
+    BUNDLES("Bundles"),
     ISSUES("Issues"),
+}
+
+enum class BundleCategoryFilter(val label: String) {
+    ALL("All"),
+    INSTALLED("Installed"),
+    ASSISTANT("Assistant"),
+    ENGINEERING("Engineering"),
+    CUSTOM("Custom"),
 }
 
 enum class InboxFilter(val apiView: String, val label: String) {
@@ -240,6 +250,201 @@ data class ActionJobFormState(
     val errorMessage: String? = null,
 )
 
+// ── Workflow Bundles DTOs & UI State ────────────────────────────────────────
+
+@Keep
+@Serializable
+data class BundleAgentItemDto(
+    val slug: String,
+    @SerialName("display_name") val displayName: String = "",
+    val description: String = "",
+    val icon: String = "robot",
+    val color: String = "cyan",
+    val installed: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class BundleSkillItemDto(
+    val slug: String,
+    val description: String = "",
+    val installed: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class BundleRuleItemDto(
+    val slug: String,
+    val installed: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class BundlePluginItemDto(
+    val name: String,
+    val target: String = "",
+    val description: String = "",
+    val installed: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class BundleActionJobItemDto(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    @SerialName("cron_expr") val cronExpr: String? = null,
+    val agent: String? = null,
+    val installed: Boolean = false,
+)
+
+@Keep
+@Serializable
+data class WorkflowBundleDto(
+    val id: String,
+    val name: String,
+    val tagline: String = "",
+    val description: String = "",
+    val category: String = "custom",
+    val icon: String = "sparkles",
+    val color: String = "cyan",
+    val builtin: Boolean = false,
+    val status: String = "available",
+    @SerialName("installed_count") val installedCount: Int = 0,
+    @SerialName("total_count") val totalCount: Int = 0,
+    @SerialName("applied_at") val appliedAt: String? = null,
+    val agents: List<BundleAgentItemDto> = emptyList(),
+    val skills: List<BundleSkillItemDto> = emptyList(),
+    val rules: List<BundleRuleItemDto> = emptyList(),
+    val plugins: List<BundlePluginItemDto> = emptyList(),
+    @SerialName("action_jobs") val actionJobs: List<BundleActionJobItemDto> = emptyList(),
+) {
+    val isInstalled: Boolean get() = status == "installed"
+    val isPartial: Boolean get() = status == "partial"
+}
+
+@Keep
+@Serializable
+data class BundlesListResponseDto(
+    @SerialName("actions_enabled") val actionsEnabled: Boolean = false,
+    val items: List<WorkflowBundleDto> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class ApplyBundleRequestDto(
+    @SerialName("include_agents") val includeAgents: List<String>? = null,
+    @SerialName("include_skills") val includeSkills: List<String>? = null,
+    @SerialName("include_rules") val includeRules: List<String>? = null,
+    @SerialName("include_plugins") val includePlugins: List<String>? = null,
+    @SerialName("include_action_jobs") val includeActionJobs: List<String>? = null,
+    @SerialName("enable_action_jobs") val enableActionJobs: Boolean = false,
+    @SerialName("overwrite_existing") val overwriteExisting: Boolean = false,
+    val workspace: String? = null,
+)
+
+@Keep
+@Serializable
+data class ApplyBundleResponseDto(
+    val bundle: WorkflowBundleDto,
+    val applied: List<String> = emptyList(),
+    val skipped: List<String> = emptyList(),
+    val errors: List<String> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class RemoveBundleResponseDto(
+    val bundle: WorkflowBundleDto,
+    val removed: List<String> = emptyList(),
+    val skipped: List<String> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class PackCustomBundleRequestDto(
+    val id: String,
+    val name: String,
+    val tagline: String = "",
+    val description: String = "",
+    val category: String = "custom",
+    val icon: String = "sparkles",
+    val color: String = "cyan",
+    @SerialName("agent_slugs") val agentSlugs: List<String> = emptyList(),
+    @SerialName("skill_slugs") val skillSlugs: List<String> = emptyList(),
+    @SerialName("rule_slugs") val ruleSlugs: List<String> = emptyList(),
+    @SerialName("plugin_names") val pluginNames: List<String> = emptyList(),
+    @SerialName("action_job_ids") val actionJobIds: List<String> = emptyList(),
+)
+
+@Keep
+@Serializable
+data class DeleteBundleResponseDto(
+    val deleted: Boolean = false,
+    val id: String = "",
+)
+
+@Keep
+@Serializable
+data class ExportBundlePluginRequestDto(
+    @SerialName("target_parent_dir") val targetParentDir: String? = null,
+)
+
+@Keep
+@Serializable
+data class ExportBundlePluginResponseDto(
+    val exported: Boolean = false,
+    val id: String = "",
+    @SerialName("plugin_path") val pluginPath: String = "",
+    val files: List<String> = emptyList(),
+)
+
+@Immutable
+data class BundleApplyDraftState(
+    val selectedAgents: Set<String> = emptySet(),
+    val selectedSkills: Set<String> = emptySet(),
+    val selectedRules: Set<String> = emptySet(),
+    val selectedPlugins: Set<String> = emptySet(),
+    val selectedActionJobs: Set<String> = emptySet(),
+    val enableActionJobs: Boolean = false,
+    val overwriteExisting: Boolean = false,
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+) {
+    val selectedTotalCount: Int
+        get() = selectedAgents.size + selectedSkills.size + selectedRules.size +
+            selectedPlugins.size + selectedActionJobs.size
+}
+
+@Immutable
+data class PackBundleFormState(
+    val name: String = "",
+    val id: String = "",
+    val idManuallyEdited: Boolean = false,
+    val tagline: String = "",
+    val description: String = "",
+    val icon: String = "sparkles",
+    val color: String = "cyan",
+    val availableAgents: List<Pair<String, String>> = emptyList(),
+    val availableSkills: List<Pair<String, String>> = emptyList(),
+    val availableRules: List<Pair<String, String>> = emptyList(),
+    val availablePlugins: List<Pair<String, String>> = emptyList(),
+    val availableActionJobs: List<Pair<String, String>> = emptyList(),
+    val selectedAgents: Set<String> = emptySet(),
+    val selectedSkills: Set<String> = emptySet(),
+    val selectedRules: Set<String> = emptySet(),
+    val selectedPlugins: Set<String> = emptySet(),
+    val selectedActionJobs: Set<String> = emptySet(),
+    val isLoadingInventory: Boolean = false,
+    val isSubmitting: Boolean = false,
+    val errorMessage: String? = null,
+) {
+    val selectedTotalCount: Int
+        get() = selectedAgents.size + selectedSkills.size + selectedRules.size +
+            selectedPlugins.size + selectedActionJobs.size
+}
+
 @Immutable
 data class ActionsUiState(
     val actionsEnabled: Boolean = true,
@@ -257,6 +462,16 @@ data class ActionsUiState(
     val showJobEditorSheet: Boolean = false,
     val jobForm: ActionJobFormState = ActionJobFormState(),
     val confirmDeleteJob: ActionJobDto? = null,
+    val bundles: List<WorkflowBundleDto> = emptyList(),
+    val bundlesLoading: Boolean = false,
+    val bundleSearchQuery: String = "",
+    val bundleCategoryFilter: BundleCategoryFilter = BundleCategoryFilter.ALL,
+    val selectedBundle: WorkflowBundleDto? = null,
+    val bundleApplyDraft: BundleApplyDraftState = BundleApplyDraftState(),
+    val showPackBundleSheet: Boolean = false,
+    val packBundleForm: PackBundleFormState = PackBundleFormState(),
+    val confirmRemoveBundle: WorkflowBundleDto? = null,
+    val confirmDeleteCustomBundle: WorkflowBundleDto? = null,
     val noticeBanner: String? = null,
     val errorBanner: String? = null,
 )

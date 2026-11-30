@@ -12,7 +12,17 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 import us.snakepit.gravitywell.net.NetworkModule
+import us.snakepit.gravitywell.ui.actions.ApplyBundleRequestDto
+import us.snakepit.gravitywell.ui.actions.ApplyBundleResponseDto
+import us.snakepit.gravitywell.ui.actions.BundlesListResponseDto
+import us.snakepit.gravitywell.ui.actions.DeleteBundleResponseDto
+import us.snakepit.gravitywell.ui.actions.ExportBundlePluginRequestDto
+import us.snakepit.gravitywell.ui.actions.ExportBundlePluginResponseDto
+import us.snakepit.gravitywell.ui.actions.PackCustomBundleRequestDto
+import us.snakepit.gravitywell.ui.actions.RemoveBundleResponseDto
+import us.snakepit.gravitywell.ui.actions.WorkflowBundleDto
 
 /**
  * Retrofit contract for `/api/ecosystem/...` routes, sharing [NetworkModule.createRetrofit]
@@ -29,16 +39,25 @@ interface EcosystemApi {
     ): SetDefaultModelResponseDto
 
     @GET("api/ecosystem/agents")
-    suspend fun listAgents(): AgentsListResponseDto
+    suspend fun listAgents(
+        @Query("workspace") workspace: String? = null,
+    ): AgentsListResponseDto
 
     @POST("api/ecosystem/agents")
     suspend fun upsertAgent(
         @Body body: UpsertAgentRequestDto,
     ): AgentItemDto
 
+    @POST("api/ecosystem/agents/generate")
+    suspend fun generateAgentDraft(
+        @Body body: GenerateAgentRequestDto,
+    ): GenerateAgentResponseDto
+
     @DELETE("api/ecosystem/agents/{name}")
     suspend fun deleteAgent(
         @Path("name") name: String,
+        @Query("scope") scope: String = "personal",
+        @Query("project_path") projectPath: String? = null,
     ): DeleteAgentResponseDto
 
     @GET("api/ecosystem/mcp")
@@ -164,6 +183,36 @@ interface EcosystemApi {
 
     @GET("api/ecosystem/projects")
     suspend fun listProjects(): ProjectsListResponseDto
+
+    @GET("api/ecosystem/bundles")
+    suspend fun listBundles(): BundlesListResponseDto
+
+    @POST("api/ecosystem/bundles/{bundleId}/apply")
+    suspend fun applyBundle(
+        @Path("bundleId") bundleId: String,
+        @Body body: ApplyBundleRequestDto = ApplyBundleRequestDto(),
+    ): ApplyBundleResponseDto
+
+    @POST("api/ecosystem/bundles/{bundleId}/remove")
+    suspend fun removeBundle(
+        @Path("bundleId") bundleId: String,
+    ): RemoveBundleResponseDto
+
+    @POST("api/ecosystem/bundles/pack")
+    suspend fun packCustomBundle(
+        @Body body: PackCustomBundleRequestDto,
+    ): WorkflowBundleDto
+
+    @DELETE("api/ecosystem/bundles/{bundleId}")
+    suspend fun deleteCustomBundle(
+        @Path("bundleId") bundleId: String,
+    ): DeleteBundleResponseDto
+
+    @POST("api/ecosystem/bundles/{bundleId}/export-plugin")
+    suspend fun exportBundlePlugin(
+        @Path("bundleId") bundleId: String,
+        @Body body: ExportBundlePluginRequestDto = ExportBundlePluginRequestDto(),
+    ): ExportBundlePluginResponseDto
 
     companion object {
         fun create(

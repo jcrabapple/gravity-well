@@ -33,6 +33,7 @@ import us.snakepit.gravitywell.net.SessionListItemDto
 import us.snakepit.gravitywell.net.SessionSnapshotDto
 import us.snakepit.gravitywell.net.SubmitPromptRequest
 import us.snakepit.gravitywell.net.WsServerFrame
+import us.snakepit.gravitywell.ui.deck.AgentItemDto
 
 enum class SessionScopeFilter(val queryParam: String, val label: String) {
     ALL("all", "All"),
@@ -116,6 +117,7 @@ data class SessionBrowserUiState(
     val selectedWorkspaceCwd: String? = null,
     val availableWorkspaces: List<String> = emptyList(),
     val availableModels: List<String> = emptyList(),
+    val availableAgents: List<AgentItemDto> = emptyList(),
     val gatewayDefaultModel: String? = null,
     val sessions: List<SessionBrowserItem> = emptyList(),
     val totalSessions: Int = 0,
@@ -258,8 +260,21 @@ class SessionBrowserController(
                 _state.update { it.copy(externalSessions = obs.externalSessions) }
             }
 
-            // Refresh dynamic host model catalog for New Chat sheet
+            // Refresh dynamic host model & custom agent catalog for New Chat sheet
             refreshAvailableModelsInternal()
+            refreshAvailableAgentsInternal()
+        }
+    }
+
+    fun refreshAvailableAgents() {
+        scope.launch { refreshAvailableAgentsInternal() }
+    }
+
+    private suspend fun refreshAvailableAgentsInternal() {
+        runCatching {
+            val ws = _state.value.selectedWorkspaceCwd ?: host.defaultCwd
+            val res = supplementaryApi.listAvailableAgents(workspace = ws?.ifBlank { null })
+            _state.update { cur -> cur.copy(availableAgents = res.items) }
         }
     }
 
@@ -793,6 +808,64 @@ class SessionBrowserController(
         }
         if (_state.value.availableModels.isEmpty()) {
             scope.launch { refreshAvailableModelsInternal() }
+        }
+        scope.launch { refreshAvailableAgentsInternal() }
+    }
+
+    fun openNewSessionForAgent(agent: AgentItemDto) {
+        val fallbackCwd = _state.value.selectedWorkspaceCwd
+            ?: host.defaultCwd
+            ?: _state.value.availableWorkspaces.firstOrNull()
+            ?: ""
+        val targetCwd = agent.workspace?.trim()?.ifEmpty { null }
+            ?: agent.projectPath?.trim()?.ifEmpty { null }
+            ?: fallbackCwd
+        _state.update { cur ->
+            val mergedAgents = if (cur.availableAgents.any { it.effectiveSlug == agent.effectiveSlug && it.scope == agent.scope }) {
+                cur.availableAgents
+            } else {
+                listOf(agent) + cur.availableAgents
+            }
+            cur.copy(
+                availableAgents = mergedAgents,
+                showNewSessionSheet = true,
+                newSessionForm = NewSessionFormState(
+                    cwd = targetCwd,
+                    addDirs = agent.extraDirs,
+                    model = agent.defaultModel.orEmpty(),
+                    thoughtLevel = agent.defaultThoughtLevel.orEmpty(),
+                    agent = agent.effectiveSlug,
+                    sandbox = agent.defaultSandbox,
+                ),
+            )
+        }
+        if (_state.value.availableModels.isEmpty()) {
+            scope.launch { refreshAvailableModelsInternal() }
+        }
+        scope.launch { refreshAvailableAgentsInternal() }
+    }
+
+    fun selectAgentInNewSessionForm(agent: AgentItemDto?) {
+        _state.update { cur ->
+            val form = cur.newSessionForm
+            if (agent == null) {
+                cur.copy(newSessionForm = form.copy(agent = ""))
+            } else {
+                val targetCwd = agent.workspace?.trim()?.ifEmpty { null }
+                    ?: agent.projectPath?.trim()?.ifEmpty { null }
+                    ?: form.cwd
+                cur.copy(
+                    newSessionForm = form.copy(
+                        agent = agent.effectiveSlug,
+                        cwd = targetCwd,
+                        addDirs = if (agent.extraDirs.isNotEmpty()) agent.extraDirs else form.addDirs,
+                        model = agent.defaultModel?.trim()?.ifEmpty { null } ?: form.model,
+                        thoughtLevel = agent.defaultThoughtLevel?.trim()?.ifEmpty { null } ?: form.thoughtLevel,
+                        sandbox = agent.defaultSandbox,
+                        error = null,
+                    ),
+                )
+            }
         }
     }
 

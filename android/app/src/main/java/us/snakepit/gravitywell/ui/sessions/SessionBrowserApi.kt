@@ -20,6 +20,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.SessionSnapshotDto
+import us.snakepit.gravitywell.ui.deck.AgentsListResponseDto
 
 @Serializable
 data class ForkSessionRequestDto(
@@ -377,6 +378,11 @@ interface SessionSupplementaryApi {
 
     @GET("api/ecosystem/models")
     suspend fun listAvailableModels(): AvailableModelsResponseDto
+
+    @GET("api/ecosystem/agents")
+    suspend fun listAvailableAgents(
+        @Query("workspace") workspace: String? = null,
+    ): AgentsListResponseDto
 
     companion object {
         fun create(

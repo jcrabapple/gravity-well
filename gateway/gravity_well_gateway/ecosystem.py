@@ -10,6 +10,7 @@ import re
 import tempfile
 from typing import Any
 from urllib.parse import unquote, urlparse
+import weakref
 
 from fastapi import APIRouter, Body, Depends, Request
 from pydantic import BaseModel, Field
@@ -22,12 +23,45 @@ from .config import (
     atomic_write_json,
     is_subpath,
     read_json_file,
+    validate_workspace_dir,
 )
 from .mcp_oauth import McpOAuthManager
 from .redaction import REDACTED, redact_text
 from .supervisor import SessionSupervisor
 
 AGENT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+AGENT_ICONS: frozenset[str] = frozenset(
+    {
+        "robot",
+        "rocket",
+        "shield",
+        "code",
+        "search",
+        "terminal",
+        "sparkles",
+        "book",
+        "bug",
+        "wrench",
+        "analytics",
+        "brain",
+    }
+)
+AGENT_COLORS: frozenset[str] = frozenset({"cyan", "violet", "emerald", "amber", "crimson"})
+AGENT_SCOPES: frozenset[str] = frozenset({"personal", "team"})
+DEFAULT_AGENT_DRAFT_MODEL = "gemini-3.8-flash"
+
+_AGENT_DRAFT_SEMAPHORES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_agent_draft_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    sem = _AGENT_DRAFT_SEMAPHORES.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(2)
+        _AGENT_DRAFT_SEMAPHORES[loop] = sem
+    return sem
 MCP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 PLUGIN_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$")
 MARKETPLACE_TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -86,8 +120,33 @@ class SetDefaultModelRequest(BaseModel):
 
 class CreateAgentRequest(BaseModel):
     name: str
+    display_name: str = ""
     description: str = ""
+    goal: str = ""
     prompt: str
+    icon: str = "robot"
+    color: str = "cyan"
+    scope: str = "personal"
+    project_path: str | None = None
+    workspace: str | None = None
+    extra_dirs: list[str] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)
+    rules: list[str] = Field(default_factory=list)
+    mcp_servers: list[str] = Field(default_factory=list)
+    default_model: str | None = None
+    default_thought_level: str | None = None
+    default_sandbox: bool = False
+
+
+class GenerateAgentRequest(BaseModel):
+    goal: str
+    display_name: str = ""
+    scope: str = "personal"
+    workspace: str | None = None
+    skills: list[str] = Field(default_factory=list)
+    rules: list[str] = Field(default_factory=list)
+    mcp_servers: list[str] = Field(default_factory=list)
+    model: str | None = None
 
 
 class CreateMcpRequest(BaseModel):
@@ -241,9 +300,62 @@ def _parse_models_output(text: str) -> tuple[str | None, list[dict[str, Any]]]:
     return default_id, items
 
 
+def _parse_frontmatter_scalar(raw_val: str) -> Any:
+    val = raw_val.strip()
+    if not val:
+        return ""
+    if val.startswith("[") and val.endswith("]"):
+        try:
+            parsed = json.loads(val)
+            if isinstance(parsed, list):
+                return [str(x).strip() for x in parsed if str(x).strip()]
+        except json.JSONDecodeError:
+            inner = val[1:-1].strip()
+            if not inner:
+                return []
+            return [p.strip().strip('"').strip("'") for p in inner.split(",") if p.strip()]
+    if val.lower() in ("true", "false"):
+        return val.lower() == "true"
+    if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
+        if val.startswith('"'):
+            try:
+                decoded = json.loads(val)
+                if isinstance(decoded, str):
+                    return decoded
+            except json.JSONDecodeError:
+                pass
+        return val[1:-1]
+    return val
+
+
+def _format_frontmatter_scalar(value: str) -> str:
+    clean = value.replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()
+    if not clean:
+        return '""'
+    needs_quote = (
+        any(ch in clean for ch in (":", "#", '"', "'", "[", "]", "{", "}", ","))
+        or clean.lower() in ("true", "false", "null", "yes", "no")
+        or clean.startswith(("-", "?", "!", "&", "*", "%", "@", "`"))
+    )
+    return json.dumps(clean) if needs_quote else clean
+
+
+def _slugify_agent_name(raw: str, fallback: str = "custom-agent") -> str:
+    lowered = re.sub(r"[^a-z0-9_-]+", "-", (raw or "").strip().lower())
+    lowered = re.sub(r"-{2,}", "-", lowered).strip("-_")
+    if not lowered:
+        return fallback
+    if not lowered[0].isalnum():
+        lowered = f"a-{lowered}"
+    lowered = lowered[:64].rstrip("-_")
+    if not lowered or not AGENT_SLUG_RE.fullmatch(lowered):
+        return fallback
+    return lowered
+
+
 def _parse_agent_markdown(text: str, fallback_name: str) -> dict[str, Any]:
     """Parse optional YAML frontmatter + markdown prompt body safely."""
-    meta: dict[str, str] = {}
+    meta: dict[str, Any] = {}
     body = text
     lines = text.splitlines()
     if lines and lines[0].strip() == "---":
@@ -256,14 +368,72 @@ def _parse_agent_markdown(text: str, fallback_name: str) -> dict[str, Any]:
             for fm_line in lines[1:end_idx]:
                 if ":" in fm_line:
                     k, v = fm_line.split(":", 1)
-                    meta[k.strip()] = v.strip().strip('"').strip("'")
+                    meta[k.strip()] = _parse_frontmatter_scalar(v)
             body = "\n".join(lines[end_idx + 1 :]).lstrip("\n")
 
+    def _str_meta(key: str, default: str = "") -> str:
+        val = meta.get(key)
+        if val is None or isinstance(val, (list, bool)):
+            return default
+        return str(val).strip()
+
+    def _list_meta(key: str) -> list[str]:
+        val = meta.get(key)
+        if isinstance(val, list):
+            return [str(x).strip() for x in val if str(x).strip()]
+        if isinstance(val, str) and val.strip():
+            return [p.strip() for p in val.split(",") if p.strip()]
+        return []
+
+    raw_icon = _str_meta("icon", "robot").lower()
+    raw_color = _str_meta("color", "cyan").lower()
+    raw_scope = _str_meta("scope", "personal").lower()
+    raw_thought = _str_meta("default_thought_level", "").lower() or None
+    if raw_thought not in THOUGHT_LEVELS:
+        raw_thought = None
+
     return {
-        "name": meta.get("name") or fallback_name,
-        "description": meta.get("description") or "",
+        "name": _str_meta("name") or fallback_name,
+        "display_name": _str_meta("display_name") or _str_meta("displayName"),
+        "description": _str_meta("description"),
+        "goal": _str_meta("goal"),
+        "icon": raw_icon if raw_icon in AGENT_ICONS else "robot",
+        "color": raw_color if raw_color in AGENT_COLORS else "cyan",
+        "scope": raw_scope if raw_scope in AGENT_SCOPES else "personal",
+        "workspace": _str_meta("workspace") or None,
+        "extra_dirs": _list_meta("extra_dirs"),
+        "skills": _list_meta("skills"),
+        "rules": _list_meta("rules"),
+        "mcp_servers": _list_meta("mcp_servers"),
+        "default_model": _str_meta("default_model") or None,
+        "default_thought_level": raw_thought,
+        "default_sandbox": bool(meta.get("default_sandbox", False))
+        if isinstance(meta.get("default_sandbox"), bool)
+        else False,
         "prompt": body,
     }
+
+
+def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
+    """Extract the first valid JSON object from plain or Markdown-fenced model output."""
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        return None
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    candidates = [fenced.group(1)] if fenced else []
+    candidates.append(cleaned)
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace >= 0 and last_brace > first_brace:
+        candidates.append(cleaned[first_brace : last_brace + 1])
+    for cand in candidates:
+        try:
+            parsed = json.loads(cand)
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            continue
+    return None
 
 
 def _atomic_write_text(path: Path, content: str, mode: int = 0o600) -> None:
@@ -392,9 +562,17 @@ class EcosystemManager:
 
     # ── Agents ───────────────────────────────────────────────────────────────
 
-    def _scan_agents_dir(self, directory: Path, source: str, editable: bool) -> dict[str, dict[str, Any]]:
-        found: dict[str, dict[str, Any]] = {}
-        if not directory.is_dir():
+    def _scan_agents_dir(
+        self,
+        directory: Path,
+        source: str,
+        editable: bool,
+        *,
+        scope: str = "personal",
+        project_path: str | None = None,
+    ) -> dict[tuple[str, str, str], dict[str, Any]]:
+        found: dict[tuple[str, str, str], dict[str, Any]] = {}
+        if not directory.is_dir() or os.path.islink(directory):
             return found
         real_dir = os.path.realpath(directory)
         for entry in sorted(os.listdir(real_dir)):
@@ -414,17 +592,76 @@ class EcosystemManager:
             except OSError:
                 continue
             parsed = _parse_agent_markdown(raw, slug)
-            found[parsed["name"]] = {
-                "name": parsed["name"],
+            agent_name = parsed["name"]
+            effective_scope = "team" if project_path else scope
+            effective_workspace = parsed["workspace"] or project_path
+            key = (effective_scope, project_path or "", agent_name)
+            found[key] = {
+                "name": agent_name,
                 "slug": slug,
+                "display_name": parsed["display_name"] or agent_name,
                 "description": parsed["description"],
+                "goal": parsed["goal"],
+                "icon": parsed["icon"],
+                "color": parsed["color"],
+                "scope": effective_scope,
+                "project_path": project_path,
+                "workspace": effective_workspace,
+                "extra_dirs": parsed["extra_dirs"],
+                "skills": parsed["skills"],
+                "rules": parsed["rules"],
+                "mcp_servers": parsed["mcp_servers"],
+                "default_model": parsed["default_model"],
+                "default_thought_level": parsed["default_thought_level"],
+                "default_sandbox": parsed["default_sandbox"],
                 "prompt": parsed["prompt"],
                 "source": source,
                 "editable": editable,
             }
         return found
 
-    async def list_agents(self) -> dict[str, Any]:
+    def _collect_team_agent_roots(self, workspace: str | None = None) -> list[str]:
+        roots: list[str] = []
+        seen_real: set[str] = set()
+
+        def _maybe_add(raw_path: str | None) -> None:
+            if not raw_path or not raw_path.strip():
+                return
+            try:
+                validated = validate_workspace_dir(raw_path, self._config)
+            except GatewayError:
+                return
+            real = os.path.realpath(validated)
+            if real in seen_real:
+                return
+            seen_real.add(real)
+            roots.append(validated)
+
+        if workspace:
+            _maybe_add(workspace)
+        for proj in self.list_projects().get("items") or []:
+            if isinstance(proj, dict):
+                _maybe_add(str(proj.get("path") or ""))
+        _maybe_add(str(self._config.default_cwd))
+        return roots
+
+    def _resolve_team_agents_dir(self, project_path: str, *, create: bool = False) -> tuple[str, Path]:
+        logical_project = validate_workspace_dir(project_path, self._config)
+        real_project = os.path.realpath(logical_project)
+        dot_agents = Path(real_project) / ".agents"
+        if os.path.islink(dot_agents):
+            raise GatewayError(403, "forbidden", "Project .agents directory must not be a symlink.")
+        agents_dir = dot_agents / "agents"
+        if os.path.islink(agents_dir):
+            raise GatewayError(403, "forbidden", "Project .agents/agents directory must not be a symlink.")
+        if create:
+            agents_dir.mkdir(parents=True, exist_ok=True)
+        real_agents = os.path.realpath(agents_dir) if agents_dir.exists() else os.path.normpath(str(agents_dir))
+        if not is_subpath(real_agents, real_project) or real_agents == real_project:
+            raise GatewayError(403, "forbidden", "Project agents directory escapes workspace root.")
+        return logical_project, Path(real_agents)
+
+    async def list_agents(self, *, workspace: str | None = None) -> dict[str, Any]:
         rc, stdout, _stderr = await self._run_agy(["agent"])
         cli_names: list[str] = []
         if rc == 0:
@@ -433,30 +670,186 @@ class EcosystemManager:
                 if val:
                     cli_names.append(val)
 
-        merged: dict[str, dict[str, Any]] = {}
-        merged.update(self._scan_agents_dir(self._config.gemini_dir / "agents", "gemini", False))
-        merged.update(self._scan_agents_dir(self._config.agy_cli_dir / "agents", "antigravity-cli", True))
+        merged: dict[tuple[str, str, str], dict[str, Any]] = {}
+        merged.update(
+            self._scan_agents_dir(
+                self._config.gemini_dir / "agents",
+                "gemini",
+                False,
+                scope="personal",
+            )
+        )
+        merged.update(
+            self._scan_agents_dir(
+                self._config.agy_cli_dir / "agents",
+                "antigravity-cli",
+                True,
+                scope="personal",
+            )
+        )
+        for team_root in self._collect_team_agent_roots(workspace):
+            try:
+                logical_root, team_dir = self._resolve_team_agents_dir(team_root, create=False)
+            except GatewayError:
+                continue
+            merged.update(
+                self._scan_agents_dir(
+                    team_dir,
+                    "project",
+                    True,
+                    scope="team",
+                    project_path=logical_root,
+                )
+            )
         for name in cli_names:
-            if name not in merged:
-                merged[name] = {
+            key = ("personal", "", name)
+            if key not in merged:
+                merged[key] = {
                     "name": name,
                     "slug": name,
+                    "display_name": name,
                     "description": "",
+                    "goal": "",
+                    "icon": "robot",
+                    "color": "cyan",
+                    "scope": "personal",
+                    "project_path": None,
+                    "workspace": None,
+                    "extra_dirs": [],
+                    "skills": [],
+                    "rules": [],
+                    "mcp_servers": [],
+                    "default_model": None,
+                    "default_thought_level": None,
+                    "default_sandbox": False,
                     "prompt": "",
                     "source": "cli",
                     "editable": False,
                 }
-        items = sorted(merged.values(), key=lambda x: str(x["name"]))
+        items = sorted(
+            merged.values(),
+            key=lambda x: (x["scope"] != "personal", str(x["name"]), str(x.get("project_path") or "")),
+        )
         return {"items": items}
 
-    def upsert_agent(self, *, name: str, description: str, prompt: str) -> dict[str, Any]:
+    def upsert_agent(
+        self,
+        *,
+        name: str,
+        description: str,
+        prompt: str,
+        display_name: str = "",
+        goal: str = "",
+        icon: str = "robot",
+        color: str = "cyan",
+        scope: str = "personal",
+        project_path: str | None = None,
+        workspace: str | None = None,
+        extra_dirs: list[str] | None = None,
+        skills: list[str] | None = None,
+        rules: list[str] | None = None,
+        mcp_servers: list[str] | None = None,
+        default_model: str | None = None,
+        default_thought_level: str | None = None,
+        default_sandbox: bool = False,
+    ) -> dict[str, Any]:
         slug = _validate_flag_safe_name(name, pattern=AGENT_SLUG_RE, label="agent name")
         if not isinstance(prompt, str) or not prompt.strip():
             raise GatewayError(422, "validation_error", "Agent prompt must be non-empty.")
-        clean_desc = (description or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()
 
-        agents_dir = self._config.agy_cli_dir / "agents"
-        agents_dir.mkdir(parents=True, exist_ok=True)
+        clean_scope = (scope or "personal").strip().lower()
+        if clean_scope not in AGENT_SCOPES:
+            raise GatewayError(
+                422,
+                "validation_error",
+                f"Agent scope must be one of {sorted(AGENT_SCOPES)}.",
+            )
+
+        clean_icon = (icon or "robot").strip().lower()
+        if clean_icon not in AGENT_ICONS:
+            raise GatewayError(
+                422,
+                "validation_error",
+                f"Unsupported agent icon: {icon!r}.",
+            )
+
+        clean_color = (color or "cyan").strip().lower()
+        if clean_color not in AGENT_COLORS:
+            raise GatewayError(
+                422,
+                "validation_error",
+                f"Unsupported agent color: {color!r}.",
+            )
+
+        clean_display = (display_name or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()[:80]
+        clean_desc = (description or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()[:240]
+        clean_goal = (goal or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()[:500]
+        if not clean_desc and clean_goal:
+            clean_desc = clean_goal[:240]
+
+        clean_workspace: str | None = None
+        if workspace and workspace.strip():
+            clean_workspace = validate_workspace_dir(workspace.strip(), self._config)
+
+        clean_extra_dirs: list[str] = []
+        for raw_dir in (extra_dirs or [])[:12]:
+            if isinstance(raw_dir, str) and raw_dir.strip():
+                validated_extra = validate_workspace_dir(raw_dir.strip(), self._config)
+                if validated_extra not in clean_extra_dirs:
+                    clean_extra_dirs.append(validated_extra)
+
+        def _clean_ref_list(raw_items: list[str] | None, *, pattern: re.Pattern[str], label: str) -> list[str]:
+            out: list[str] = []
+            for item in (raw_items or [])[:24]:
+                if not isinstance(item, str) or not item.strip():
+                    continue
+                safe_item = _validate_flag_safe_name(item.strip(), pattern=pattern, label=label)
+                if safe_item not in out:
+                    out.append(safe_item)
+            return out
+
+        clean_skills = _clean_ref_list(skills, pattern=SKILL_RULE_SLUG_RE, label="skill slug")
+        clean_rules = _clean_ref_list(rules, pattern=SKILL_RULE_SLUG_RE, label="rule slug")
+        clean_mcps = _clean_ref_list(mcp_servers, pattern=MCP_NAME_RE, label="MCP server name")
+
+        clean_model: str | None = None
+        if default_model and default_model.strip():
+            cand_model = default_model.strip()
+            if cand_model.startswith("-") or any(c in cand_model for c in ("\x00", "\n", "\r")):
+                raise GatewayError(422, "validation_error", "Invalid default_model value.")
+            clean_model = cand_model[:128]
+
+        clean_thought: str | None = None
+        if default_thought_level and default_thought_level.strip():
+            cand_thought = default_thought_level.strip().lower()
+            if cand_thought not in THOUGHT_LEVELS:
+                raise GatewayError(
+                    422,
+                    "validation_error",
+                    f"default_thought_level must be one of {sorted(THOUGHT_LEVELS)}.",
+                )
+            clean_thought = cand_thought
+
+        logical_project: str | None = None
+        if clean_scope == "team":
+            target_proj = (project_path or "").strip() or (clean_workspace or "")
+            if not target_proj:
+                raise GatewayError(
+                    422,
+                    "validation_error",
+                    "Team agents require a project_path (or workspace) directory.",
+                )
+            logical_project, agents_dir = self._resolve_team_agents_dir(target_proj, create=True)
+            if clean_workspace is None:
+                clean_workspace = logical_project
+            file_mode = 0o644
+            source_label = "project"
+        else:
+            agents_dir = self._config.agy_cli_dir / "agents"
+            agents_dir.mkdir(parents=True, exist_ok=True)
+            file_mode = 0o600
+            source_label = "antigravity-cli"
+
         real_dir = os.path.realpath(agents_dir)
         target = Path(real_dir) / f"{slug}.md"
         if os.path.islink(target):
@@ -465,21 +858,86 @@ class EcosystemManager:
         if not is_subpath(real_target, real_dir) or real_target == real_dir:
             raise GatewayError(403, "forbidden", "Agent path escapes agents directory.")
 
+        fm_lines = [
+            "---",
+            f"name: {slug}",
+            f"description: {_format_frontmatter_scalar(clean_desc)}",
+        ]
+        if clean_display and clean_display != slug:
+            fm_lines.append(f"display_name: {_format_frontmatter_scalar(clean_display)}")
+        if clean_icon != "robot":
+            fm_lines.append(f"icon: {clean_icon}")
+        if clean_color != "cyan":
+            fm_lines.append(f"color: {clean_color}")
+        if clean_goal:
+            fm_lines.append(f"goal: {_format_frontmatter_scalar(clean_goal)}")
+        if clean_scope != "personal":
+            fm_lines.append(f"scope: {clean_scope}")
+        if clean_workspace:
+            fm_lines.append(f"workspace: {_format_frontmatter_scalar(clean_workspace)}")
+        if clean_extra_dirs:
+            fm_lines.append(f"extra_dirs: {json.dumps(clean_extra_dirs)}")
+        if clean_skills:
+            fm_lines.append(f"skills: {json.dumps(clean_skills)}")
+        if clean_rules:
+            fm_lines.append(f"rules: {json.dumps(clean_rules)}")
+        if clean_mcps:
+            fm_lines.append(f"mcp_servers: {json.dumps(clean_mcps)}")
+        if clean_model:
+            fm_lines.append(f"default_model: {_format_frontmatter_scalar(clean_model)}")
+        if clean_thought:
+            fm_lines.append(f"default_thought_level: {clean_thought}")
+        if default_sandbox:
+            fm_lines.append("default_sandbox: true")
+        fm_lines.append("---")
+
         body = prompt.rstrip() + "\n"
-        content = f"---\nname: {slug}\ndescription: {clean_desc}\n---\n{body}"
-        _atomic_write_text(Path(real_target), content, mode=0o600)
+        content = "\n".join(fm_lines) + "\n" + body
+        _atomic_write_text(Path(real_target), content, mode=file_mode)
         return {
             "name": slug,
             "slug": slug,
+            "display_name": clean_display or slug,
             "description": clean_desc,
+            "goal": clean_goal,
+            "icon": clean_icon,
+            "color": clean_color,
+            "scope": clean_scope,
+            "project_path": logical_project,
+            "workspace": clean_workspace,
+            "extra_dirs": clean_extra_dirs,
+            "skills": clean_skills,
+            "rules": clean_rules,
+            "mcp_servers": clean_mcps,
+            "default_model": clean_model,
+            "default_thought_level": clean_thought,
+            "default_sandbox": bool(default_sandbox),
             "prompt": body.rstrip("\n"),
-            "source": "antigravity-cli",
+            "source": source_label,
             "editable": True,
         }
 
-    def delete_agent(self, name: str) -> dict[str, Any]:
+    def delete_agent(
+        self,
+        name: str,
+        *,
+        scope: str = "personal",
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
         slug = _validate_flag_safe_name(name, pattern=AGENT_SLUG_RE, label="agent name")
-        agents_dir = self._config.agy_cli_dir / "agents"
+        clean_scope = (scope or "personal").strip().lower()
+        if clean_scope not in AGENT_SCOPES:
+            raise GatewayError(422, "validation_error", f"Agent scope must be one of {sorted(AGENT_SCOPES)}.")
+
+        if clean_scope == "team":
+            if not project_path or not project_path.strip():
+                raise GatewayError(422, "validation_error", "Deleting a team agent requires project_path.")
+            _logical_proj, agents_dir = self._resolve_team_agents_dir(project_path.strip(), create=False)
+        else:
+            agents_dir = self._config.agy_cli_dir / "agents"
+
+        if not agents_dir.is_dir():
+            raise GatewayError(404, "not_found", f"Agent not found: {slug}")
         real_dir = os.path.realpath(agents_dir)
         target = Path(real_dir) / f"{slug}.md"
         if os.path.islink(target):
@@ -490,7 +948,123 @@ class EcosystemManager:
         if not os.path.isfile(real_target):
             raise GatewayError(404, "not_found", f"Agent not found: {slug}")
         os.unlink(real_target)
-        return {"deleted": True, "name": slug}
+        return {"deleted": True, "name": slug, "scope": clean_scope}
+
+    async def generate_agent_draft(self, req: GenerateAgentRequest) -> dict[str, Any]:
+        """Use a fast, read-only sandboxed `agy -p` turn to draft a custom agent from a plain-English goal."""
+        clean_goal = (req.goal or "").strip()
+        if not clean_goal:
+            raise GatewayError(422, "validation_error", "Please describe what this agent should accomplish.")
+        if len(clean_goal) > 2000:
+            raise GatewayError(422, "validation_error", "Goal description must be 2000 characters or fewer.")
+
+        clean_scope = (req.scope or "personal").strip().lower()
+        if clean_scope not in AGENT_SCOPES:
+            raise GatewayError(422, "validation_error", f"Agent scope must be one of {sorted(AGENT_SCOPES)}.")
+
+        validated_cwd: str | None = None
+        if req.workspace and req.workspace.strip():
+            validated_cwd = validate_workspace_dir(req.workspace.strip(), self._config)
+
+        clean_model = (req.model or DEFAULT_AGENT_DRAFT_MODEL).strip()
+        if not clean_model or clean_model.startswith("-") or any(c in clean_model for c in ("\x00", "\n", "\r")):
+            raise GatewayError(422, "validation_error", "Invalid model name for agent drafting.")
+
+        clean_hint_name = (req.display_name or "").replace("\r", " ").replace("\n", " ").strip()[:80]
+        clean_skills = [s.strip() for s in (req.skills or [])[:16] if isinstance(s, str) and s.strip()]
+        clean_rules = [r.strip() for r in (req.rules or [])[:16] if isinstance(r, str) and r.strip()]
+        clean_mcps = [m.strip() for m in (req.mcp_servers or [])[:16] if isinstance(m, str) and m.strip()]
+
+        resource_lines: list[str] = []
+        if validated_cwd:
+            resource_lines.append(f"- Primary workspace: {Path(validated_cwd).name}")
+        if clean_skills:
+            resource_lines.append(f"- Attached skills: {', '.join(clean_skills)}")
+        if clean_rules:
+            resource_lines.append(f"- Attached rules: {', '.join(clean_rules)}")
+        if clean_mcps:
+            resource_lines.append(f"- Attached MCP servers: {', '.join(clean_mcps)}")
+        resources_block = "\n".join(resource_lines) if resource_lines else "- None specified"
+
+        meta_prompt = (
+            "You are designing a custom Antigravity AI agent configuration.\n"
+            "Do NOT edit files, do NOT run shell commands, and do NOT call tools.\n"
+            "Return ONLY a single valid JSON object (no surrounding prose) with these exact keys:\n"
+            '- "display_name": short, friendly 2-4 word title (e.g. "Release Helper")\n'
+            '- "slug": lowercase slug matching ^[a-z0-9][a-z0-9_-]{0,63}$\n'
+            f'- "icon": one of {sorted(AGENT_ICONS)}\n'
+            f'- "color": one of {sorted(AGENT_COLORS)}\n'
+            '- "description": crisp one-sentence summary (under 140 chars)\n'
+            '- "prompt": clear, actionable Markdown system instructions tailored to the goal and attached resources\n\n'
+            f"Scope: {'Shared team agent (checked into project repo)' if clean_scope == 'team' else 'Personal agent (for me)'}\n"
+            f"Preferred name (optional): {clean_hint_name or '(pick a great one)'}\n"
+            f"Goal: {clean_goal}\n"
+            f"Attached resources:\n{resources_block}\n"
+        )
+
+        args = [
+            "-p",
+            meta_prompt,
+            "--mode",
+            "plan",
+            "--output-format",
+            "text",
+            "--disable-slash-commands",
+            "--sandbox",
+            "--effort",
+            "low",
+            "--print-timeout",
+            "45s",
+            "--model",
+            clean_model,
+        ]
+
+        async with _get_agent_draft_semaphore():
+            rc, stdout, stderr = await run_agy_cli(
+                self._config,
+                args,
+                cwd=validated_cwd,
+                timeout=50.0,
+            )
+
+        raw_out = redact_text(stdout.strip())
+        if rc != 0 and not raw_out:
+            detail = redact_text(stderr.strip()) or f"agy -p exited with code {rc}"
+            raise GatewayError(502, "acp_upstream_error", detail)
+
+        parsed = _extract_json_object(raw_out)
+        if parsed:
+            gen_display = str(parsed.get("display_name") or clean_hint_name or "Custom Agent").strip()[:80]
+            gen_slug = _slugify_agent_name(str(parsed.get("slug") or gen_display))
+            gen_icon = str(parsed.get("icon") or "robot").strip().lower()
+            if gen_icon not in AGENT_ICONS:
+                gen_icon = "robot"
+            gen_color = str(parsed.get("color") or "cyan").strip().lower()
+            if gen_color not in AGENT_COLORS:
+                gen_color = "cyan"
+            gen_desc = str(parsed.get("description") or clean_goal[:140]).replace("\n", " ").strip()[:240]
+            gen_prompt = str(parsed.get("prompt") or "").strip()
+        else:
+            gen_display = clean_hint_name or "Custom Agent"
+            gen_slug = _slugify_agent_name(gen_display)
+            gen_icon = "sparkles"
+            gen_color = "cyan"
+            gen_desc = clean_goal[:140]
+            gen_prompt = raw_out
+
+        if not gen_prompt:
+            gen_prompt = f"You are {gen_display}.\n\n## Goal\n{clean_goal}\n"
+
+        return {
+            "display_name": gen_display,
+            "slug": gen_slug,
+            "icon": gen_icon,
+            "color": gen_color,
+            "description": gen_desc,
+            "goal": clean_goal,
+            "prompt": gen_prompt,
+            "model_used": clean_model,
+        }
 
     # ── MCP Servers ──────────────────────────────────────────────────────────
 
@@ -1348,9 +1922,9 @@ def create_ecosystem_router() -> APIRouter:
         return eco.set_default_model(model=body.model, thought_level=body.thought_level)
 
     @router.get("/agents")
-    async def list_agents(request: Request) -> dict[str, Any]:
+    async def list_agents(request: Request, workspace: str | None = None) -> dict[str, Any]:
         eco: EcosystemManager = request.app.state.ecosystem
-        return await eco.list_agents()
+        return await eco.list_agents(workspace=workspace)
 
     @router.post("/agents", status_code=201)
     async def upsert_agent(
@@ -1358,12 +1932,43 @@ def create_ecosystem_router() -> APIRouter:
         body: CreateAgentRequest,
     ) -> dict[str, Any]:
         eco: EcosystemManager = request.app.state.ecosystem
-        return eco.upsert_agent(name=body.name, description=body.description, prompt=body.prompt)
+        return eco.upsert_agent(
+            name=body.name,
+            display_name=body.display_name,
+            description=body.description,
+            goal=body.goal,
+            prompt=body.prompt,
+            icon=body.icon,
+            color=body.color,
+            scope=body.scope,
+            project_path=body.project_path,
+            workspace=body.workspace,
+            extra_dirs=body.extra_dirs,
+            skills=body.skills,
+            rules=body.rules,
+            mcp_servers=body.mcp_servers,
+            default_model=body.default_model,
+            default_thought_level=body.default_thought_level,
+            default_sandbox=body.default_sandbox,
+        )
+
+    @router.post("/agents/generate")
+    async def generate_agent_draft(
+        request: Request,
+        body: GenerateAgentRequest,
+    ) -> dict[str, Any]:
+        eco: EcosystemManager = request.app.state.ecosystem
+        return await eco.generate_agent_draft(body)
 
     @router.delete("/agents/{name}")
-    async def delete_agent(request: Request, name: str) -> dict[str, Any]:
+    async def delete_agent(
+        request: Request,
+        name: str,
+        scope: str = "personal",
+        project_path: str | None = None,
+    ) -> dict[str, Any]:
         eco: EcosystemManager = request.app.state.ecosystem
-        return eco.delete_agent(name=name)
+        return eco.delete_agent(name=name, scope=scope, project_path=project_path)
 
     @router.get("/mcp")
     async def list_mcp_servers(request: Request) -> dict[str, Any]:
