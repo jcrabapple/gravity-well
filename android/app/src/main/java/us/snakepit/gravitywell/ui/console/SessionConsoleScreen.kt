@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -643,7 +644,40 @@ fun SessionConsoleScreen(
                         }
                     }
                     item(key = LEDGER_BOTTOM_ANCHOR_KEY) {
-                        Spacer(modifier = Modifier.fillMaxWidth().height(1.dp))
+                        val lastItem = state.session.ledger.lastOrNull()
+                        val lastToolActive = lastItem is LedgerItem.ToolCallBlock &&
+                            lastItem.status.lowercase() in setOf("pending", "in_progress", "running")
+                        val showInlinePending =
+                            state.session.status == "running" && !isStreamingTail && !lastToolActive
+                        if (showInlinePending) {
+                            val activeCmd = (lastItem as? LedgerItem.UserTurn)
+                                ?.let { ConsoleStreamReducer.parseLeadingSlashCommand(it.text) }
+                            val label = when {
+                                activeCmd == "compact" -> "Compacting conversation…"
+                                activeCmd != null -> "Running /$activeCmd…"
+                                else -> "Working…"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.xl, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.signalCyan,
+                                )
+                                Text(
+                                    text = label,
+                                    style = type.monoMicro,
+                                    color = colors.signalCyan,
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.fillMaxWidth().height(1.dp))
+                        }
                     }
                 }
             }

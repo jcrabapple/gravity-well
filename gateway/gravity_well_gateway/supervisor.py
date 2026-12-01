@@ -10,6 +10,7 @@ import re
 import secrets
 import shlex
 import subprocess
+import time
 from typing import Any, Awaitable, Callable, Sequence
 
 from .acp_client import AcpClient, AcpRpcError, AcpUpstreamError
@@ -138,6 +139,83 @@ def _normalize_available_models(raw_models: Any) -> list[dict[str, Any]]:
 
 
 AGENT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+SLASH_COMMAND_RE = re.compile(r"^/([A-Za-z][A-Za-z0-9_-]{0,63})(?:\s|$)")
+
+
+def _parse_slash_command(text: str) -> str | None:
+    """Return lowercase slash command name if `text` starts with `/command` (not a path like `/home/foo`)."""
+    stripped = text.strip()
+    if not stripped.startswith("/"):
+        return None
+    m = SLASH_COMMAND_RE.match(stripped)
+    return m.group(1).lower() if m else None
+
+
+def _format_token_count(tokens: int) -> str:
+    if tokens >= 1_000_000:
+        return f"{tokens / 1_000_000:.1f}M"
+    if tokens >= 1_000:
+        return f"{tokens / 1_000:.1f}k"
+    return str(tokens)
+
+
+def _build_silent_command_notice(
+    command: str,
+    *,
+    stop_reason: str = "end_turn",
+    elapsed_seconds: float | None = None,
+    usage_before: dict[str, int] | None = None,
+    usage_after: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Build a structured `system_notice` payload when a `/` command completes without agent prose."""
+    cmd = command.lower()
+    label = "COMPACT" if cmd == "compact" else "SLASH COMMAND"
+
+    if stop_reason == "cancelled":
+        msg = "Compaction cancelled." if cmd == "compact" else f"/{cmd} was cancelled."
+        return {
+            "label": label,
+            "message": msg,
+            "command": cmd,
+            "tone": "warning",
+            "stop_reason": stop_reason,
+        }
+
+    if stop_reason != "end_turn":
+        msg = f"/{cmd} finished ({stop_reason})."
+        return {
+            "label": label,
+            "message": msg,
+            "command": cmd,
+            "tone": "warning",
+            "stop_reason": stop_reason,
+        }
+
+    if cmd == "compact":
+        before_used = int((usage_before or {}).get("used") or 0)
+        after_used = int((usage_after or {}).get("used") or 0)
+        details: list[str] = []
+        if before_used > 0 and after_used > 0 and after_used < before_used:
+            details.append(
+                f"{_format_token_count(before_used)} -> {_format_token_count(after_used)} tokens"
+            )
+        if elapsed_seconds is not None and elapsed_seconds >= 0.5:
+            details.append(f"{elapsed_seconds:.1f}s")
+        suffix = f" ({', '.join(details)})" if details else ""
+        msg = f"Conversation compacted{suffix}."
+    else:
+        if elapsed_seconds is not None and elapsed_seconds >= 0.5:
+            msg = f"/{cmd} completed ({elapsed_seconds:.1f}s)."
+        else:
+            msg = f"/{cmd} completed."
+
+    return {
+        "label": label,
+        "message": msg,
+        "command": cmd,
+        "tone": "info",
+        "stop_reason": stop_reason,
+    }
 
 COMMAND_EXEC_TOOL_KINDS: frozenset[str] = frozenset(
     {"execute", "bash", "shell", "command", "terminal", "run"}
@@ -301,6 +379,10 @@ class LiveSession:
     action_stop_override: str | None = None
     on_permission_requested: Callable[[dict[str, Any]], Awaitable[None]] | None = None
     message_collector: list[str] | None = None
+    turn_emitted_agent_text: bool = False
+    turn_emitted_tool: bool = False
+    replaying_history: bool = False
+    pending_replay_slash_command: str | None = None
     updated_at: str = field(default_factory=utc_now_iso)
 
     def renumber_queue(self) -> None:
@@ -527,6 +609,24 @@ class SessionSupervisor:
                 text = str(content.get("text") or "")
             elif isinstance(update.get("text"), str):
                 text = str(update["text"])
+
+            if kind == "user_message_chunk":
+                if session.replaying_history and text.strip():
+                    if session.pending_replay_slash_command is not None:
+                        self._emit_session_event(
+                            session,
+                            "system_notice",
+                            _build_silent_command_notice(session.pending_replay_slash_command),
+                        )
+                        session.pending_replay_slash_command = None
+                    replay_cmd = _parse_slash_command(text)
+                    if replay_cmd is not None:
+                        session.pending_replay_slash_command = replay_cmd
+            elif kind == "agent_message_chunk" and text.strip():
+                session.turn_emitted_agent_text = True
+                if session.replaying_history:
+                    session.pending_replay_slash_command = None
+
             if text and kind in ("user_message_chunk", "agent_message_chunk"):
                 session.preview = (session.preview + text)[-200:].strip() if kind == "agent_message_chunk" else text[:200]
             if text and kind == "agent_message_chunk" and session.message_collector is not None:
@@ -535,6 +635,9 @@ class SessionSupervisor:
 
         elif kind == "tool_call":
             session.tool_call_count += 1
+            session.turn_emitted_tool = True
+            if session.replaying_history:
+                session.pending_replay_slash_command = None
             payload = {
                 "tool_call_id": str(update.get("toolCallId") or ""),
                 "title": str(update.get("title") or ""),
@@ -553,6 +656,9 @@ class SessionSupervisor:
                 asyncio.create_task(self._safe_cancel_for_policy(session))
 
         elif kind == "tool_call_update":
+            session.turn_emitted_tool = True
+            if session.replaying_history:
+                session.pending_replay_slash_command = None
             payload = {
                 "tool_call_id": str(update.get("toolCallId") or ""),
                 "status": str(update.get("status") or ""),
@@ -1264,7 +1370,19 @@ class SessionSupervisor:
         try:
             await acp.start()
             await self._initialize_acp(acp)
-            res = await acp.request(acp_method, acp_params, timeout=60.0)
+            if load_history:
+                live.replaying_history = True
+                live.pending_replay_slash_command = None
+            try:
+                res = await acp.request(acp_method, acp_params, timeout=60.0)
+                if load_history and live.pending_replay_slash_command is not None:
+                    notice = _build_silent_command_notice(live.pending_replay_slash_command)
+                    live.preview = str(notice["message"])[:200]
+                    self._emit_session_event(live, "system_notice", notice)
+            finally:
+                if load_history:
+                    live.pending_replay_slash_command = None
+                    live.replaying_history = False
             self._apply_acp_session_metadata(live, res)
             if meta and meta.get("archived"):
                 self._storage.update_session_meta(session_id, archived=False, cwd=real_cwd)
@@ -1897,6 +2015,12 @@ class SessionSupervisor:
                 if display_text:
                     live.preview = display_text[:200]
 
+                slash_cmd = _parse_slash_command(display_text)
+                usage_before = dict(live.usage)
+                live.turn_emitted_agent_text = False
+                live.turn_emitted_tool = False
+                turn_started_mono = time.monotonic()
+
                 self._emit_session_event(live, "session_status", {"status": "running"})
                 user_payload: dict[str, Any] = {"text": display_text}
                 if parts:
@@ -1944,15 +2068,30 @@ class SessionSupervisor:
                     else "end_turn"
                 )
                 turn_usage = res.get("usage") if isinstance(res, dict) and isinstance(res.get("usage"), dict) else {}
-                self._emit_session_event(
-                    live,
-                    "turn_completed",
-                    {
-                        "turn_id": turn_id,
-                        "stop_reason": stop_reason,
-                        "usage": turn_usage,
-                    },
-                )
+
+                silent_notice: dict[str, Any] | None = None
+                if slash_cmd is not None and not live.turn_emitted_agent_text and not live.turn_emitted_tool:
+                    elapsed_s = max(0.0, time.monotonic() - turn_started_mono)
+                    silent_notice = _build_silent_command_notice(
+                        slash_cmd,
+                        stop_reason=stop_reason,
+                        elapsed_seconds=elapsed_s,
+                        usage_before=usage_before,
+                        usage_after=dict(live.usage),
+                    )
+                    live.preview = str(silent_notice["message"])[:200]
+                    self._emit_session_event(live, "system_notice", silent_notice)
+
+                turn_completed_payload: dict[str, Any] = {
+                    "turn_id": turn_id,
+                    "stop_reason": stop_reason,
+                    "usage": turn_usage,
+                }
+                if slash_cmd is not None:
+                    turn_completed_payload["command"] = slash_cmd
+                if silent_notice is not None:
+                    turn_completed_payload["notice"] = silent_notice
+                self._emit_session_event(live, "turn_completed", turn_completed_payload)
 
                 # Priority 1: `send-now` item explicitly marked `dispatch_on_settle`
                 if live.queue and live.queue[0].dispatch_on_settle:

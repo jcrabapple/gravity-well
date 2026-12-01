@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { GatewayApiError, GatewayClient } from '../api/client';
 import type { GatewayEvent } from '../api/types';
-import { reduceEventsToTimeline } from '../components/ChatConsole';
+import { ChatConsole, parseLeadingSlashCommand, reduceEventsToTimeline } from '../components/ChatConsole';
 import { DiffView } from '../components/DiffView';
 import { DockedApprovals } from '../components/DockedApprovals';
 
@@ -74,6 +74,193 @@ describe('reduceEventsToTimeline', () => {
       diff: '@@ -1 +1 @@\n-old\n+new',
     });
     expect(timeline[3]).toMatchObject({ kind: 'agent', text: 'Done!' });
+  });
+
+  it('renders system_notice for silent /compact without duplicating on turn_completed and supports fallback', () => {
+    expect(parseLeadingSlashCommand('/compact')).toBe('compact');
+    expect(parseLeadingSlashCommand('/compact focus on auth')).toBe('compact');
+    expect(parseLeadingSlashCommand('/home/jason/file.ts')).toBeNull();
+    expect(parseLeadingSlashCommand('run /compact')).toBeNull();
+
+    // Case 1: Gateway emits system_notice before turn_completed -> single notice entry
+    const withNotice: GatewayEvent[] = [
+      {
+        cursor: 1,
+        seq: 1,
+        session_id: 's1',
+        type: 'user_message_chunk',
+        ts: '2026-12-01T14:00:00Z',
+        payload: { text: '/compact' },
+      },
+      {
+        cursor: 2,
+        seq: 2,
+        session_id: 's1',
+        type: 'system_notice',
+        ts: '2026-12-01T14:00:04Z',
+        payload: {
+          label: 'COMPACT',
+          message: 'Conversation compacted (4.2s).',
+          command: 'compact',
+          tone: 'info',
+        },
+      },
+      {
+        cursor: 3,
+        seq: 3,
+        session_id: 's1',
+        type: 'turn_completed',
+        ts: '2026-12-01T14:00:04Z',
+        payload: { turn_id: 't1', stop_reason: 'end_turn', command: 'compact' },
+      },
+    ];
+    const timeline1 = reduceEventsToTimeline(withNotice);
+    expect(timeline1).toHaveLength(2);
+    expect(timeline1[1]).toMatchObject({
+      kind: 'notice',
+      noticeLabel: 'COMPACT',
+      noticeCommand: 'compact',
+      noticeTone: 'info',
+      text: 'Conversation compacted (4.2s).',
+    });
+
+    // Case 2: Older gateway sends only turn_completed after silent /compact -> fallback notice
+    const fallbackOnly: GatewayEvent[] = [
+      {
+        cursor: 10,
+        seq: 10,
+        session_id: 's1',
+        type: 'user_message_chunk',
+        ts: '2026-12-01T14:01:00Z',
+        payload: { text: '/compact' },
+      },
+      {
+        cursor: 11,
+        seq: 11,
+        session_id: 's1',
+        type: 'turn_completed',
+        ts: '2026-12-01T14:01:03Z',
+        payload: { turn_id: 't2', stop_reason: 'end_turn' },
+      },
+    ];
+    const timeline2 = reduceEventsToTimeline(fallbackOnly);
+    expect(timeline2).toHaveLength(2);
+    expect(timeline2[1]).toMatchObject({
+      kind: 'notice',
+      noticeLabel: 'COMPACT',
+      text: 'Conversation compacted.',
+    });
+
+    // Case 3: Slash command with normal agent reply -> no redundant notice
+    const withAgentReply: GatewayEvent[] = [
+      {
+        cursor: 20,
+        seq: 20,
+        session_id: 's1',
+        type: 'user_message_chunk',
+        ts: '2026-12-01T14:02:00Z',
+        payload: { text: '/plan' },
+      },
+      {
+        cursor: 21,
+        seq: 21,
+        session_id: 's1',
+        type: 'agent_message_chunk',
+        ts: '2026-12-01T14:02:01Z',
+        payload: { text: 'Planning mode is active.' },
+      },
+      {
+        cursor: 22,
+        seq: 22,
+        session_id: 's1',
+        type: 'turn_completed',
+        ts: '2026-12-01T14:02:01Z',
+        payload: { turn_id: 't3', stop_reason: 'end_turn' },
+      },
+    ];
+    const timeline3 = reduceEventsToTimeline(withAgentReply);
+    expect(timeline3).toHaveLength(2);
+    expect(timeline3[1]).toMatchObject({ kind: 'agent', text: 'Planning mode is active.' });
+  });
+
+  it('ChatConsole displays compacting progress while /compact runs and notice when finished', () => {
+    const client = new GatewayClient('tok');
+    const baseSession = {
+      session_id: 's-compact',
+      title: 'Test Session',
+      cwd: '/tmp/repo',
+      status: 'running' as const,
+      is_live: true,
+      config_options: [],
+      available_models: [],
+      available_commands: [{ name: 'compact', description: 'Compact conversation' }],
+      usage: { used: 12000, size: 1048576 },
+      pending_permissions: [],
+      pending_questions: [],
+      queued_followups: [],
+      updated_at: '2026-12-01T14:00:00Z',
+    };
+    const runningEvents: GatewayEvent[] = [
+      {
+        cursor: 1,
+        seq: 1,
+        session_id: 's-compact',
+        type: 'user_message_chunk',
+        ts: '2026-12-01T14:00:00Z',
+        payload: { text: '/compact' },
+      },
+    ];
+
+    const { rerender } = render(
+      <ChatConsole
+        client={client}
+        session={baseSession}
+        events={runningEvents}
+        streamState="live"
+        latestCursor={1}
+        onSessionUpdated={() => {}}
+        onRefreshEvents={() => {}}
+      />
+    );
+    expect(screen.getByText('Compacting conversation…')).toBeInTheDocument();
+
+    rerender(
+      <ChatConsole
+        client={client}
+        session={{ ...baseSession, status: 'idle' }}
+        events={[
+          ...runningEvents,
+          {
+            cursor: 2,
+            seq: 2,
+            session_id: 's-compact',
+            type: 'system_notice',
+            ts: '2026-12-01T14:00:03Z',
+            payload: {
+              label: 'COMPACT',
+              message: 'Conversation compacted (3.1s).',
+              command: 'compact',
+              tone: 'info',
+            },
+          },
+          {
+            cursor: 3,
+            seq: 3,
+            session_id: 's-compact',
+            type: 'turn_completed',
+            ts: '2026-12-01T14:00:03Z',
+            payload: { turn_id: 't1', stop_reason: 'end_turn', command: 'compact' },
+          },
+        ]}
+        streamState="live"
+        latestCursor={3}
+        onSessionUpdated={() => {}}
+        onRefreshEvents={() => {}}
+      />
+    );
+    expect(screen.queryByText('Compacting conversation…')).toBeNull();
+    expect(screen.getByText('COMPACT')).toBeInTheDocument();
+    expect(screen.getByText('Conversation compacted (3.1s).')).toBeInTheDocument();
   });
 });
 

@@ -322,6 +322,41 @@ class FakeAcpServer:
                     )
                     await asyncio.sleep(0.01)
                 reply_text = f"LOOP_DONE:{count}"
+            elif full_text.strip() == "/compact" or full_text.strip().startswith("/compact ") or full_text.strip() == "/silent-cmd":
+                if "[CANCEL_SILENT]" in full_text:
+                    for _ in range(100):
+                        if cancel_ev.is_set():
+                            await self.send(
+                                {
+                                    "jsonrpc": "2.0",
+                                    "id": rpc_id,
+                                    "result": {
+                                        "stopReason": "cancelled",
+                                        "usage": {"inputTokens": 10, "outputTokens": 0, "totalTokens": 10},
+                                    },
+                                }
+                            )
+                            return
+                        await asyncio.sleep(0.01)
+                await self.send_update(
+                    sid,
+                    {"sessionUpdate": "usage_update", "used": 256, "size": 1048576},
+                )
+                store = _load_sessions_store()
+                entry = store.setdefault(sid, {"cwd": os.getcwd(), "turns": []})
+                entry["turns"].append({"user": full_text, "assistant": None})
+                _save_sessions_store(store)
+                await self.send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rpc_id,
+                        "result": {
+                            "stopReason": "end_turn",
+                            "usage": {"inputTokens": 200, "outputTokens": 56, "totalTokens": 256},
+                        },
+                    }
+                )
+                return
             elif "[EMIT:" in full_text:
                 m_emit = re.search(r"\[EMIT:(.*)\]", full_text, flags=re.DOTALL)
                 reply_text = m_emit.group(1) if m_emit else ""
@@ -471,13 +506,14 @@ class FakeAcpServer:
                             "content": {"type": "text", "text": turn["user"]},
                         },
                     )
-                    await self.send_update(
-                        sid,
-                        {
-                            "sessionUpdate": "agent_message_chunk",
-                            "content": {"type": "text", "text": turn["assistant"]},
-                        },
-                    )
+                    if turn.get("assistant") is not None:
+                        await self.send_update(
+                            sid,
+                            {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": {"type": "text", "text": turn["assistant"]},
+                            },
+                        )
                 await self.send(
                     {
                         "jsonrpc": "2.0",

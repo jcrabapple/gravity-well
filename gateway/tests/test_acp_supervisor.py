@@ -672,3 +672,106 @@ async def test_supervisor_redacts_acp_errors_and_closes_acp_on_cancelled_handsha
     finally:
         sup._initialize_acp = orig_init  # type: ignore[method-assign]
         await sup.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_silent_slash_commands_emit_system_notice_and_replay(sandbox: SandboxEnv) -> None:
+    import asyncio
+    from gravity_well_gateway.config import GatewayConfig
+    from gravity_well_gateway.replay import ReplayHub
+    from gravity_well_gateway.storage import StorageManager
+    from gravity_well_gateway.supervisor import SessionSupervisor, _parse_slash_command
+
+    assert _parse_slash_command("/compact") == "compact"
+    assert _parse_slash_command("/compact focus on tests") == "compact"
+    assert _parse_slash_command("/grill-me") == "grill-me"
+    assert _parse_slash_command("/home/jason/file.py") is None
+    assert _parse_slash_command("hello /compact") is None
+
+    cfg = GatewayConfig.from_env()
+    replay = ReplayHub()
+    storage = StorageManager(cfg)
+    sup = SessionSupervisor(cfg, replay, storage)
+    try:
+        snap = await sup.create_session(cwd=str(sandbox.workspace))
+        sid = snap["session_id"]
+        live = sup.get_live_session(sid)
+        assert live is not None
+
+        # Turn 1: normal prompt sets usage to 512
+        await sup.submit_prompt(sid, text="Hello world")
+        assert live.turn_task is not None
+        await live.turn_task
+        assert live.usage["used"] == 512
+
+        # Turn 2: /compact finishes silently in ACP (only usage_update -> 256)
+        await sup.submit_prompt(sid, text="/compact")
+        assert live.turn_task is not None
+        await live.turn_task
+
+        evs = replay.get_session_events_http(sid, after=0, limit=200)["events"]
+        notices = [e for e in evs if e["type"] == "system_notice"]
+        assert len(notices) == 1
+        assert notices[0]["payload"]["label"] == "COMPACT"
+        assert notices[0]["payload"]["command"] == "compact"
+        assert notices[0]["payload"]["tone"] == "info"
+        assert "Conversation compacted" in notices[0]["payload"]["message"]
+        assert "512 -> 256 tokens" in notices[0]["payload"]["message"]
+        assert "Conversation compacted" in live.preview
+
+        turn_completed = [e for e in evs if e["type"] == "turn_completed"]
+        assert turn_completed[-1]["payload"]["command"] == "compact"
+        assert turn_completed[-1]["payload"]["notice"]["label"] == "COMPACT"
+
+        # Turn 3: generic silent slash command
+        await sup.submit_prompt(sid, text="/silent-cmd")
+        assert live.turn_task is not None
+        await live.turn_task
+
+        evs = replay.get_session_events_http(sid, after=0, limit=200)["events"]
+        notices = [e for e in evs if e["type"] == "system_notice"]
+        assert len(notices) == 2
+        assert notices[-1]["payload"]["label"] == "SLASH COMMAND"
+        assert notices[-1]["payload"]["command"] == "silent-cmd"
+        assert "/silent-cmd completed" in notices[-1]["payload"]["message"]
+
+        # Turn 4: slash command that DOES emit agent prose (/plan -> fake_agy echoes it)
+        await sup.submit_prompt(sid, text="/plan")
+        assert live.turn_task is not None
+        await live.turn_task
+
+        evs = replay.get_session_events_http(sid, after=0, limit=200)["events"]
+        notices = [e for e in evs if e["type"] == "system_notice"]
+        assert len(notices) == 2  # No redundant notice when agent emitted prose
+
+        # Turn 5: cancelled /compact emits warning notice
+        await sup.submit_prompt(sid, text="/compact [CANCEL_SILENT]")
+        await asyncio.sleep(0.05)
+        await sup.cancel_turn(sid)
+        assert live.turn_task is not None
+        await live.turn_task
+
+        evs = replay.get_session_events_http(sid, after=0, limit=200)["events"]
+        notices = [e for e in evs if e["type"] == "system_notice"]
+        assert len(notices) == 3
+        assert notices[-1]["payload"]["tone"] == "warning"
+        assert notices[-1]["payload"]["message"] == "Compaction cancelled."
+
+        await sup.close_session(sid)
+
+        # Cold session/load replay must synthesize system_notice for historical silent /compact & /silent-cmd
+        replay2 = ReplayHub()
+        sup2 = SessionSupervisor(cfg, replay2, storage)
+        try:
+            await sup2.resume_session(sid, cwd=str(sandbox.workspace), load_history=True)
+            replayed = replay2.get_session_events_http(sid, after=0, limit=200)["events"]
+            replayed_notices = [e for e in replayed if e["type"] == "system_notice"]
+            assert len(replayed_notices) == 2
+            assert replayed_notices[0]["payload"]["command"] == "compact"
+            assert replayed_notices[0]["payload"]["label"] == "COMPACT"
+            assert replayed_notices[1]["payload"]["command"] == "silent-cmd"
+            assert replayed_notices[1]["payload"]["label"] == "SLASH COMMAND"
+        finally:
+            await sup2.shutdown()
+    finally:
+        await sup.shutdown()

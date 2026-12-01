@@ -79,12 +79,23 @@ export interface TimelineEntry {
   rawInput?: unknown;
   rawOutput?: unknown;
   diff?: string;
+  noticeLabel?: string;
+  noticeCommand?: string;
   noticeTone?: 'info' | 'warning' | 'error';
 }
 
 export interface PlanStepItem {
   title: string;
   status: 'pending' | 'in_progress' | 'done' | 'skipped' | 'failed' | string;
+}
+
+const LEADING_SLASH_COMMAND_RE = /^\/([A-Za-z][A-Za-z0-9_-]{0,63})(?:\s|$)/;
+
+export function parseLeadingSlashCommand(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('/')) return null;
+  const match = LEADING_SLASH_COMMAND_RE.exec(trimmed);
+  return match ? match[1].toLowerCase() : null;
 }
 
 export function reduceEventsToTimeline(events: GatewayEvent[]): TimelineEntry[] {
@@ -95,7 +106,60 @@ export function reduceEventsToTimeline(events: GatewayEvent[]): TimelineEntry[] 
   for (const ev of events) {
     const p = ev.payload || {};
 
+    if (ev.type === 'system_notice') {
+      const msg = String(p.message || p.text || '').trim();
+      if (msg) {
+        const rawTone = String(p.tone || 'info').toLowerCase();
+        const noticeTone: TimelineEntry['noticeTone'] =
+          rawTone === 'error' ? 'error' : rawTone === 'warning' ? 'warning' : 'info';
+        entries.push({
+          id: `sn-${ev.cursor}-${ev.seq}`,
+          kind: 'notice',
+          text: msg,
+          ts: ev.ts,
+          noticeLabel: typeof p.label === 'string' && p.label.trim() ? p.label.trim() : undefined,
+          noticeCommand:
+            typeof p.command === 'string' && p.command.trim() ? p.command.trim().toLowerCase() : undefined,
+          noticeTone,
+        });
+      }
+      breakNext = true;
+      continue;
+    }
     if (ev.type === 'turn_completed') {
+      const last = entries[entries.length - 1];
+      const slashCmd = last && last.kind === 'user' ? parseLeadingSlashCommand(last.text) : null;
+      if (slashCmd) {
+        const embedded =
+          p.notice && typeof p.notice === 'object' ? (p.notice as Record<string, unknown>) : null;
+        const stopReason = String(p.stop_reason || 'end_turn');
+        const msg =
+          (embedded && typeof embedded.message === 'string' && embedded.message.trim()) ||
+          (stopReason === 'cancelled'
+            ? slashCmd === 'compact'
+              ? 'Compaction cancelled.'
+              : `/${slashCmd} was cancelled.`
+            : slashCmd === 'compact'
+              ? 'Conversation compacted.'
+              : `/${slashCmd} completed.`);
+        const rawTone =
+          (embedded && typeof embedded.tone === 'string' ? embedded.tone.toLowerCase() : null) ||
+          (stopReason === 'end_turn' ? 'info' : 'warning');
+        const noticeTone: TimelineEntry['noticeTone'] =
+          rawTone === 'error' ? 'error' : rawTone === 'warning' ? 'warning' : 'info';
+        const label =
+          (embedded && typeof embedded.label === 'string' && embedded.label.trim()) ||
+          (slashCmd === 'compact' ? 'COMPACT' : 'SLASH COMMAND');
+        entries.push({
+          id: `tc-notice-${ev.cursor}-${ev.seq}`,
+          kind: 'notice',
+          text: msg,
+          ts: ev.ts,
+          noticeLabel: label,
+          noticeCommand: slashCmd,
+          noticeTone,
+        });
+      }
       breakNext = true;
       continue;
     }
@@ -1270,7 +1334,11 @@ export function ChatConsole({
               disabled={!session.is_live || sending}
               onClick={() => {
                 setConfigOpen(false);
-                void sendTextPrompt('/compact');
+                setErrorBanner(null);
+                stickToBottomRef.current = true;
+                void sendTextPrompt('/compact').catch((err) => {
+                  setErrorBanner(err instanceof Error ? err.message : 'Failed to run /compact');
+                });
               }}
               className="h-7 px-3 rounded-full bg-signal-cyan-dim text-signal-cyan hover:bg-signal-cyan hover:text-ink-inverse transition-colors disabled:opacity-40"
             >
@@ -1511,16 +1579,38 @@ export function ChatConsole({
             timeline.map((entry, idx) => {
               const isLast = idx === timeline.length - 1;
               if (entry.kind === 'notice') {
+                const isCommandNotice = Boolean(entry.noticeCommand || entry.noticeLabel);
+                const toneClass =
+                  entry.noticeTone === 'error'
+                    ? 'bg-signal-crimson-dim/50 border-signal-crimson/40 text-signal-crimson'
+                    : entry.noticeTone === 'warning'
+                      ? 'bg-signal-amber-dim/40 border-signal-amber/40 text-signal-amber'
+                      : isCommandNotice
+                        ? 'bg-signal-emerald-dim/40 border-signal-emerald/35 text-ink-primary'
+                        : 'bg-stratum-base border-hairline text-ink-secondary';
                 return (
                   <div
                     key={entry.id}
-                    className={`rounded-lg px-3 py-1.5 text-[11.5px] font-mono border inline-flex items-center gap-1.5 ${
-                      entry.noticeTone === 'error'
-                        ? 'bg-signal-crimson-dim/50 border-signal-crimson/40 text-signal-crimson'
-                        : 'bg-stratum-base border-hairline text-ink-secondary'
-                    }`}
+                    className={`rounded-lg px-3 py-1.5 text-[11.5px] font-mono border inline-flex items-center gap-2 ${toneClass}`}
                   >
-                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    {entry.noticeTone === 'error' || entry.noticeTone === 'warning' || !isCommandNotice ? (
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-signal-emerald" />
+                    )}
+                    {entry.noticeLabel && (
+                      <span
+                        className={`text-[10px] uppercase tracking-wider font-semibold ${
+                          entry.noticeTone === 'error'
+                            ? 'text-signal-crimson'
+                            : entry.noticeTone === 'warning'
+                              ? 'text-signal-amber'
+                              : 'text-signal-emerald'
+                        }`}
+                      >
+                        {entry.noticeLabel}
+                      </span>
+                    )}
                     <span>{entry.text}</span>
                   </div>
                 );
@@ -1610,12 +1700,25 @@ export function ChatConsole({
             })
           )}
 
-          {isRunning && (
-            <div className="inline-flex items-center gap-2 text-xs font-mono text-signal-cyan">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Streaming response…
-            </div>
-          )}
+          {isRunning && (() => {
+            const lastEntry = timeline[timeline.length - 1];
+            const activeCmd =
+              lastEntry && lastEntry.kind === 'user'
+                ? parseLeadingSlashCommand(lastEntry.text)
+                : null;
+            const statusText =
+              activeCmd === 'compact'
+                ? 'Compacting conversation…'
+                : activeCmd
+                  ? `Running /${activeCmd}…`
+                  : 'Streaming response…';
+            return (
+              <div className="inline-flex items-center gap-2 text-xs font-mono text-signal-cyan">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                {statusText}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Floating Jump-to-Latest Button */}

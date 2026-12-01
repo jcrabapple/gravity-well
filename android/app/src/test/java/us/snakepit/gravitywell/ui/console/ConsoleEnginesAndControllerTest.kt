@@ -12,8 +12,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -1474,6 +1476,80 @@ class ConsoleEnginesAndControllerTest {
         ctrl.updateDraft("Follow-up message")
         ctrl.submitComposerPrompt()
         awaitCondition { ctrl.state.value.scrollToBottomToken > tokenBeforePrompt }
+    }
+
+    @Test
+    fun `reducer handles system_notice for silent slash commands and avoids duplicate on turn_completed`() {
+        assertEquals("compact", ConsoleStreamReducer.parseLeadingSlashCommand("/compact"))
+        assertEquals("compact", ConsoleStreamReducer.parseLeadingSlashCommand("/compact focus on tests"))
+        assertNull(ConsoleStreamReducer.parseLeadingSlashCommand("/home/jason/file.kt"))
+        assertNull(ConsoleStreamReducer.parseLeadingSlashCommand("please /compact"))
+
+        var state = ReducedSessionState(sessionId = "s_cmd")
+        state = ConsoleStreamReducer.applyEvent(
+            state = state,
+            seq = 1L,
+            cursor = 1L,
+            type = "user_message_chunk",
+            ts = "2026-12-01T14:00:00Z",
+            payload = buildJsonObject { put("text", "/compact") },
+        )
+        state = ConsoleStreamReducer.applyEvent(
+            state = state,
+            seq = 2L,
+            cursor = 2L,
+            type = "system_notice",
+            ts = "2026-12-01T14:00:04Z",
+            payload = buildJsonObject {
+                put("label", "COMPACT")
+                put("message", "Conversation compacted (4.1s).")
+                put("command", "compact")
+                put("tone", "info")
+            },
+        )
+        state = ConsoleStreamReducer.applyEvent(
+            state = state,
+            seq = 3L,
+            cursor = 3L,
+            type = "turn_completed",
+            ts = "2026-12-01T14:00:04Z",
+            payload = buildJsonObject {
+                put("turn_id", "t1")
+                put("stop_reason", "end_turn")
+            },
+        )
+
+        assertEquals(2, state.ledger.size)
+        val notice = state.ledger[1] as LedgerItem.SystemNotice
+        assertEquals("COMPACT", notice.label)
+        assertEquals("Conversation compacted (4.1s).", notice.message)
+        assertFalse(notice.isError)
+
+        // Fallback when older gateway emits only turn_completed after silent /compact
+        var legacy = ReducedSessionState(sessionId = "s_legacy")
+        legacy = ConsoleStreamReducer.applyEvent(
+            state = legacy,
+            seq = 1L,
+            cursor = 1L,
+            type = "user_message_chunk",
+            ts = "2026-12-01T14:01:00Z",
+            payload = buildJsonObject { put("text", "/compact") },
+        )
+        legacy = ConsoleStreamReducer.applyEvent(
+            state = legacy,
+            seq = 2L,
+            cursor = 2L,
+            type = "turn_completed",
+            ts = "2026-12-01T14:01:02Z",
+            payload = buildJsonObject {
+                put("turn_id", "t2")
+                put("stop_reason", "end_turn")
+            },
+        )
+        assertEquals(2, legacy.ledger.size)
+        val fallbackNotice = legacy.ledger[1] as LedgerItem.SystemNotice
+        assertEquals("COMPACT", fallbackNotice.label)
+        assertEquals("Conversation compacted.", fallbackNotice.message)
     }
 
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {

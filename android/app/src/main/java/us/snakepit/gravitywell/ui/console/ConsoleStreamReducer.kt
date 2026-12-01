@@ -32,6 +32,13 @@ import us.snakepit.gravitywell.net.WsServerFrame
 object ConsoleStreamReducer {
 
     private val swarmKeywords = listOf("swarm", "subagent", "delegate", "spawn_agent", "worker", "agent_task")
+    private val leadingSlashCommandRegex = Regex("^/([A-Za-z][A-Za-z0-9_-]{0,63})(?:\\s|$)")
+
+    fun parseLeadingSlashCommand(text: String): String? {
+        val trimmed = text.trim()
+        if (!trimmed.startsWith("/")) return null
+        return leadingSlashCommandRegex.find(trimmed)?.groupValues?.getOrNull(1)?.lowercase()
+    }
 
     fun fromCachedSession(
         cached: CachedSession,
@@ -499,6 +506,29 @@ object ConsoleStreamReducer {
                 )
             }
 
+            "system_notice" -> {
+                val settled = settleStreamingItems(base.ledger)
+                val message = payload["message"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: payload["text"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: ""
+                if (message.isBlank()) {
+                    base.copy(ledger = settled)
+                } else {
+                    val label = payload["label"]?.jsonPrimitive?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: "NOTICE"
+                    val tone = payload["tone"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
+                    val notice = LedgerItem.SystemNotice(
+                        id = "notice_$nextSeq",
+                        seq = nextSeq,
+                        ts = ts,
+                        label = label,
+                        message = message,
+                        isError = tone == "error",
+                    )
+                    base.copy(ledger = settled + notice)
+                }
+            }
+
             "turn_completed" -> {
                 val usageObj = payload["usage"] as? JsonObject
                 val used = usageObj?.get("used")?.jsonPrimitive?.longOrNull
@@ -508,8 +538,41 @@ object ConsoleStreamReducer {
                 } else {
                     base.usage
                 }
+                val settled = settleStreamingItems(base.ledger)
+                val lastItem = settled.lastOrNull()
+                val silentCmd = if (lastItem is LedgerItem.UserTurn) {
+                    parseLeadingSlashCommand(lastItem.text)
+                } else {
+                    null
+                }
+                val updatedLedger = if (silentCmd != null) {
+                    val embedded = payload["notice"] as? JsonObject
+                    val stopReason = payload["stop_reason"]?.jsonPrimitive?.contentOrNull ?: "end_turn"
+                    val msg = embedded?.get("message")?.jsonPrimitive?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: when {
+                            stopReason == "cancelled" && silentCmd == "compact" -> "Compaction cancelled."
+                            stopReason == "cancelled" -> "/$silentCmd was cancelled."
+                            silentCmd == "compact" -> "Conversation compacted."
+                            else -> "/$silentCmd completed."
+                        }
+                    val label = embedded?.get("label")?.jsonPrimitive?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: if (silentCmd == "compact") "COMPACT" else "SLASH COMMAND"
+                    val tone = embedded?.get("tone")?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
+                    settled + LedgerItem.SystemNotice(
+                        id = "turn_notice_$nextSeq",
+                        seq = nextSeq,
+                        ts = ts,
+                        label = label,
+                        message = msg,
+                        isError = tone == "error",
+                    )
+                } else {
+                    settled
+                }
                 base.copy(
-                    ledger = settleStreamingItems(base.ledger),
+                    ledger = updatedLedger,
                     usage = nextUsage,
                 )
             }

@@ -451,7 +451,8 @@ If `after > 0` and `after < (min_cursor_retained - 1)`, sets `"truncated": true`
 | `question_requested` | ACP `elicitation/create` | `request_id`, `mode`, `message`, `requested_schema` |
 | `question_resolved` | Broker | `request_id`, `action`, `answers` |
 | `queue_updated` | Queue Manager | `items`, `paused` |
-| `turn_completed` | ACP `session/prompt` result | `turn_id`, `stop_reason`, `usage` |
+| `system_notice` | Supervisor (silent `/` commands) | `label`, `message`, `command?`, `tone` (`"info" \| "warning" \| "error"`), `stop_reason?` |
+| `turn_completed` | ACP `session/prompt` result | `turn_id`, `stop_reason`, `usage`, `command?`, `notice?` |
 | `session_closed` | Supervisor | `exit_code`, `reason` |
 | `presence_update` | Observatory (on `/api/ws`) | `external_sessions`, `active_count` |
 
