@@ -875,6 +875,19 @@ class ShellController(
         }
     }
 
+    fun handleIncomingPairingUri(rawUri: String) {
+        val onboarding = createOnboardingController(null)
+        _onboardingController.value = onboarding
+        _state.update {
+            it.copy(
+                showHostSwitcherSheet = false,
+                showAddHostModal = true,
+                reverifyHostTarget = null,
+            )
+        }
+        onboarding.redeemPairingUri(rawUri)
+    }
+
     fun openReverifyHostModal(host: CachedHost) {
         _onboardingController.value = createOnboardingController(host)
         _state.update {

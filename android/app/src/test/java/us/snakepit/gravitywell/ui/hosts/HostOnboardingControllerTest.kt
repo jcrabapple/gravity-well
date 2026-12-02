@@ -221,4 +221,77 @@ class HostOnboardingControllerTest {
         val sqliteBytes = dbFile.readBytes().decodeToString()
         assertFalse("SQLite cache must never contain bearer token", sqliteBytes.contains(rawSecret))
     }
+
+    @Test
+    fun `redeemPairingUri exchanges one-time code and auto-runs 3-leg verification`() = runBlocking {
+        val verifier = HostVerifier(NetworkModule.createOkHttpClient(), wsHelloTimeoutMs = 3_000L)
+        val ctrl = HostOnboardingController(
+            verifier = verifier,
+            cacheStore = cacheStore,
+            tokenVault = tokenVault,
+            scope = controllerScope,
+            isDebugBuild = true,
+        )
+
+        val base = server.url("/").toString().trimEnd('/')
+        val encodedUrl = java.net.URLEncoder.encode(base, "UTF-8")
+        val pairingUri = "gravitywell://pair?url=$encodedUrl&code=gwp_once123&name=aurora"
+
+        // 1. POST /api/pair/redeem -> returns bearer token
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body("""{"token":"gw_paired_token_77","hostname":"aurora","gateway_version":"0.1.0","default_cwd":"/home/jason"}""")
+                .build(),
+        )
+        // 2-4. Auto-triggered 3-leg preflight
+        server.enqueue(MockResponse.Builder().code(200).body("""{"status":"ok","agy_version":"1.5.15","protocol_version":1}""").build())
+        server.enqueue(MockResponse.Builder().code(200).body("""{"hostname":"aurora","default_cwd":"/home/jason","agy_version":"1.5.15","capabilities":{"fork":false}}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"ticket":"gwt_pair_1","ttl_seconds":30}""").build())
+        server.enqueue(
+            MockResponse.Builder()
+                .webSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                            webSocket.send("""{"frame":"hello","latest_cursor":99,"capabilities":{"fork":false}}""")
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                )
+                .build(),
+        )
+
+        val done = CompletableDeferred<HostVerificationReport?>()
+        ctrl.redeemPairingUri(pairingUri) { done.complete(it) }
+        val report = withTimeout(5_000L) { done.await() }
+        assertNotNull(report)
+        assertTrue(report!!.isAllVerified)
+        assertEquals("gw_paired_token_77", ctrl.state.value.bearerToken)
+        assertEquals("aurora", ctrl.state.value.label)
+        assertTrue(ctrl.state.value.canSaveVerifiedHost)
+        assertNull(ctrl.state.value.pairingError)
+
+        // Verify expired/replayed code surfaces friendly 401 message without touching token
+        val ctrl2 = HostOnboardingController(
+            verifier = verifier,
+            cacheStore = cacheStore,
+            tokenVault = tokenVault,
+            scope = controllerScope,
+            isDebugBuild = true,
+        )
+        server.enqueue(
+            MockResponse.Builder()
+                .code(401)
+                .body("""{"error":{"code":"unauthorized","message":"Pairing code is invalid or expired.","status":401,"details":{}}}""")
+                .build(),
+        )
+        val doneErr = CompletableDeferred<HostVerificationReport?>()
+        ctrl2.redeemPairingUri(pairingUri) { doneErr.complete(it) }
+        val errReport = withTimeout(5_000L) { doneErr.await() }
+        assertNull(errReport)
+        assertEquals("", ctrl2.state.value.bearerToken)
+        assertTrue(ctrl2.state.value.pairingError?.contains("expired or already used") == true)
+    }
 }

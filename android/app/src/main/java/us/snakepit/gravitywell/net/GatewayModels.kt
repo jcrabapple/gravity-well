@@ -73,6 +73,19 @@ data class WsTicketResponse(
 )
 
 @Serializable
+data class RedeemPairingRequest(
+    val code: String,
+)
+
+@Serializable
+data class RedeemPairingResponse(
+    val token: String,
+    val hostname: String = "",
+    @SerialName("gateway_version") val gatewayVersion: String = "",
+    @SerialName("default_cwd") val defaultCwd: String = "",
+)
+
+@Serializable
 data class AvailableModelDto(
     @SerialName("model_id") val modelId: String,
     val name: String = "",

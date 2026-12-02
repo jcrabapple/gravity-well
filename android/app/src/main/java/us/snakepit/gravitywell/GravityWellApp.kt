@@ -88,6 +88,8 @@ fun GravityWellApp(
     onQuickNoteConsumed: () -> Unit = {},
     pendingShare: PendingSharePayload? = null,
     onShareConsumed: () -> Unit = {},
+    pendingPairingUri: String? = null,
+    onPairingUriConsumed: () -> Unit = {},
     explicitController: ShellController? = null,
 ) {
     val context = LocalContext.current
@@ -130,6 +132,13 @@ fun GravityWellApp(
         if (pendingShare != null) {
             controller.receiveSharedPayload(pendingShare)
             onShareConsumed()
+        }
+    }
+
+    LaunchedEffect(pendingPairingUri) {
+        if (!pendingPairingUri.isNullOrBlank()) {
+            controller.handleIncomingPairingUri(pendingPairingUri)
+            onPairingUriConsumed()
         }
     }
 

@@ -1,7 +1,11 @@
 package us.snakepit.gravitywell.ui.deck
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import java.io.File
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
@@ -36,16 +41,19 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -58,6 +66,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +78,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import us.snakepit.gravitywell.BuildConfig
 import us.snakepit.gravitywell.cache.CachedHost
+import us.snakepit.gravitywell.service.AppUpdateCheckResult
+import us.snakepit.gravitywell.service.AppUpdateInstallResult
+import us.snakepit.gravitywell.service.AppUpdateManager
+import us.snakepit.gravitywell.service.AvailableAppUpdate
 import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
@@ -1941,15 +1955,20 @@ private fun SystemSettingsTabContent(
                     onToggleAllowlistedSetting = onToggleSetting,
                     modifier = Modifier.weight(1f),
                 )
-                HostManagerPanel(
-                    hosts = hosts,
-                    activeHost = activeHost,
-                    onSelectHost = onSelectHost,
-                    onReverifyHost = onReverifyHost,
-                    onAddNewHost = onAddNewHost,
-                    onRequestDeleteHost = onRequestDeleteHost,
+                Column(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    HostManagerPanel(
+                        hosts = hosts,
+                        activeHost = activeHost,
+                        onSelectHost = onSelectHost,
+                        onReverifyHost = onReverifyHost,
+                        onAddNewHost = onAddNewHost,
+                        onRequestDeleteHost = onRequestDeleteHost,
+                    )
+                    AppUpdatesPanel()
+                }
             }
         }
     } else {
@@ -1992,6 +2011,7 @@ private fun SystemSettingsTabContent(
                 onAddNewHost = onAddNewHost,
                 onRequestDeleteHost = onRequestDeleteHost,
             )
+            AppUpdatesPanel()
         }
     }
 }
@@ -2433,5 +2453,303 @@ private fun HostManagerPanel(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppUpdatesPanel(
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val updater = remember { AppUpdateManager() }
+
+    var isChecking by remember { mutableStateOf(false) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var availableUpdate by remember { mutableStateOf<AvailableAppUpdate?>(null) }
+    var verifiedApkFile by remember { mutableStateOf<File?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isStatusError by remember { mutableStateOf(false) }
+    var isUpToDate by remember { mutableStateOf(false) }
+
+    fun triggerInstall(apk: File) {
+        when (val res = updater.launchApkInstaller(context, apk)) {
+            is AppUpdateInstallResult.LaunchedInstaller -> {
+                statusMessage = "SHA-256 verified. Follow Android's installer prompt to finish updating."
+                isStatusError = false
+            }
+            is AppUpdateInstallResult.NeedsUnknownSourcesPermission -> {
+                statusMessage = "Enable \"Allow from this source\" for Gravity Well, then tap Install verified APK."
+                isStatusError = false
+            }
+            is AppUpdateInstallResult.Error -> {
+                statusMessage = res.message
+                isStatusError = true
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shapes.md)
+            .background(colors.stratumBase)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+            .padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("App updates", style = type.titleBar, color = colors.inkPrimary)
+                Text(
+                    text = "Installed v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    style = type.monoMicro,
+                    color = colors.inkSecondary,
+                )
+            }
+            if (isUpToDate) {
+                Box(
+                    modifier = Modifier
+                        .clip(shapes.pill)
+                        .background(colors.signalEmeraldDim)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text("Up to date", style = type.labelSmallUi, color = colors.signalEmerald)
+                }
+            }
+        }
+
+        Text(
+            text = "Checks GitHub Releases and verifies the published SHA-256 checksum before launching the Android package installer.",
+            style = type.bodyCompact,
+            color = colors.inkSecondary,
+        )
+
+        val update = availableUpdate
+        if (update != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shapes.sm)
+                    .background(colors.signalCyanDim)
+                    .border(spacing.hairlineWidth, colors.signalCyan, shapes.sm)
+                    .padding(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                val sizeLabel = AppUpdateManager.formatMegabytes(update.apkSizeBytes)
+                Text(
+                    text = buildString {
+                        append("Update available: ")
+                        append(update.tagName)
+                        if (sizeLabel.isNotBlank()) {
+                            append(" · ")
+                            append(sizeLabel)
+                        }
+                    },
+                    style = type.labelUi,
+                    color = colors.signalCyan,
+                )
+                if (update.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = update.releaseNotes,
+                        style = type.bodyCompact,
+                        color = colors.inkPrimary,
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (isDownloading) {
+                    val progress = downloadProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.signalCyan,
+                            trackColor = colors.stratumRaised,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.signalCyan,
+                            trackColor = colors.stratumRaised,
+                        )
+                    }
+                }
+
+                val readyFile = verifiedApkFile?.takeIf { it.isFile }
+                Button(
+                    onClick = {
+                        if (readyFile != null) {
+                            triggerInstall(readyFile)
+                        } else {
+                            scope.launch {
+                                isDownloading = true
+                                downloadProgress = 0f
+                                statusMessage = "Downloading APK and verifying SHA-256 checksum..."
+                                isStatusError = false
+                                val res = updater.downloadAndVerifyApk(
+                                    cacheDir = context.cacheDir,
+                                    update = update,
+                                    onProgress = { pct -> downloadProgress = pct },
+                                )
+                                isDownloading = false
+                                res.fold(
+                                    onSuccess = { file ->
+                                        verifiedApkFile = file
+                                        triggerInstall(file)
+                                    },
+                                    onFailure = { err ->
+                                        verifiedApkFile = null
+                                        statusMessage = err.message ?: "Download or SHA-256 verification failed."
+                                        isStatusError = true
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    enabled = !isDownloading && !isChecking,
+                    shape = shapes.pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.signalCyan,
+                        contentColor = colors.inkInverse,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = spacing.touchFloor),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Text(
+                        text = when {
+                            isDownloading -> "Downloading & verifying..."
+                            readyFile != null -> "Install verified APK"
+                            else -> "Download & install ${update.tagName}"
+                        },
+                        style = type.labelUi,
+                    )
+                }
+            }
+        }
+
+        if (statusMessage != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shapes.sm)
+                    .background(if (isStatusError) colors.signalCrimsonDim else colors.stratumRaised)
+                    .border(
+                        spacing.hairlineWidth,
+                        if (isStatusError) colors.signalCrimson else colors.hairline,
+                        shapes.sm,
+                    )
+                    .padding(spacing.sm),
+            ) {
+                Text(
+                    text = statusMessage.orEmpty(),
+                    style = type.bodyCompact,
+                    color = if (isStatusError) colors.signalCrimson else colors.inkPrimary,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        isChecking = true
+                        isUpToDate = false
+                        statusMessage = null
+                        isStatusError = false
+                        verifiedApkFile = null
+                        when (val result = updater.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                            is AppUpdateCheckResult.UpdateAvailable -> {
+                                availableUpdate = result.update
+                            }
+                            is AppUpdateCheckResult.UpToDate -> {
+                                availableUpdate = null
+                                isUpToDate = true
+                                statusMessage = "You're on the latest release (v${result.latestVersion})."
+                            }
+                            is AppUpdateCheckResult.Error -> {
+                                statusMessage = result.message
+                                isStatusError = true
+                            }
+                        }
+                        isChecking = false
+                    }
+                },
+                enabled = !isChecking && !isDownloading,
+                shape = shapes.pill,
+                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = spacing.touchFloor),
+            ) {
+                if (isChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.signalCyan,
+                    )
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Text("Checking...", style = type.labelUi, color = colors.signalCyan)
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = colors.signalCyan,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Text("Check for updates", style = type.labelUi, color = colors.signalCyan)
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse(AppUpdateManager.GITHUB_RELEASES_PAGE_URL),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                },
+                shape = shapes.pill,
+                border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "Open GitHub Releases",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        Text(
+            text = "Also works with Obtainium: track github.com/jcrabapple/gravity-well for automatic sideload updates.",
+            style = type.labelSmallUi,
+            color = colors.inkMuted,
+        )
     }
 }

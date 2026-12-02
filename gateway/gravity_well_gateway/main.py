@@ -11,7 +11,7 @@ import socket
 import time
 from typing import Any, MutableMapping
 
-from fastapi import Depends, FastAPI, File, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, File, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -469,6 +469,59 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
     async def create_ws_ticket(request: Request) -> dict[str, Any]:
         auth_mgr: AuthManager = request.app.state.auth
         return auth_mgr.mint_ws_ticket()
+
+    @fastapi_app.post("/api/pair/issue", status_code=201, dependencies=[Depends(require_auth)])
+    async def issue_pairing_code(
+        request: Request,
+        body: dict[str, Any] = Body(default_factory=dict),
+    ) -> dict[str, Any]:
+        from .pairing import build_pairing_uri
+
+        auth_mgr: AuthManager = request.app.state.auth
+        ttl_raw = body.get("ttl_seconds", 300) if isinstance(body, dict) else 300
+        try:
+            ttl_seconds = int(ttl_raw)
+        except (TypeError, ValueError):
+            ttl_seconds = 300
+        minted = auth_mgr.mint_pairing_code(ttl_seconds=ttl_seconds)
+        host_name = (
+            str(body.get("host_name") or "").strip()
+            if isinstance(body, dict)
+            else ""
+        ) or socket.gethostname()
+        base_url = (
+            str(body.get("base_url") or "").strip()
+            if isinstance(body, dict)
+            else ""
+        )
+        if not base_url:
+            base_url = str(request.base_url).rstrip("/")
+        uri = build_pairing_uri(base_url, str(minted["code"]), host_name)
+        return {
+            **minted,
+            "hostname": host_name,
+            "host_name": host_name,
+            "base_url": base_url.rstrip("/"),
+            "uri": uri,
+            "pairing_uri": uri,
+        }
+
+    @fastapi_app.post("/api/pair/redeem")
+    async def redeem_pairing_code(
+        request: Request,
+        body: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        auth_mgr: AuthManager = request.app.state.auth
+        cfg: GatewayConfig = request.app.state.config
+        client_host = request.client.host if request.client else None
+        raw_code = str(body.get("code") or "") if isinstance(body, dict) else ""
+        token = auth_mgr.redeem_pairing_code(raw_code, client_key=client_host)
+        return {
+            "token": token,
+            "hostname": socket.gethostname(),
+            "gateway_version": GATEWAY_VERSION,
+            "default_cwd": str(cfg.default_cwd),
+        }
 
     # ── 3. Sessions & ACP Supervisor ─────────────────────────────────────────
 

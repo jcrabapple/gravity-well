@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     private val pendingActionRunId = MutableStateFlow<String?>(null)
     private val pendingQuickNoteId = MutableStateFlow<String?>(null)
     private val pendingShare = MutableStateFlow<PendingSharePayload?>(null)
+    private val pendingPairingUri = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
             val requestedActionRunId by pendingActionRunId.collectAsState()
             val requestedQuickNoteId by pendingQuickNoteId.collectAsState()
             val incomingShare by pendingShare.collectAsState()
+            val incomingPairingUri by pendingPairingUri.collectAsState()
             GravityWellApp(
                 pendingDeepLink = headDeepLink,
                 onDeepLinkConsumed = {
@@ -59,6 +61,8 @@ class MainActivity : ComponentActivity() {
                 onQuickNoteConsumed = { pendingQuickNoteId.value = null },
                 pendingShare = incomingShare,
                 onShareConsumed = { pendingShare.value = null },
+                pendingPairingUri = incomingPairingUri,
+                onPairingUriConsumed = { pendingPairingUri.value = null },
             )
         }
     }
@@ -105,6 +109,10 @@ class MainActivity : ComponentActivity() {
                     if (sid.isNotEmpty()) {
                         targetIntent.putExtra(EXTRA_SESSION_ID, sid)
                     }
+                    targetIntent.data = null
+                }
+                "pair" -> {
+                    pendingPairingUri.value = uri.toString()
                     targetIntent.data = null
                 }
             }

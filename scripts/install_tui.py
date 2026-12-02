@@ -1435,12 +1435,35 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-service", action="store_true", help="Skip systemd/launchd service installation.")
     parser.add_argument("--tailscale", action="store_true", help="Configure Tailscale Serve HTTPS proxy.")
     parser.add_argument("--show-token", action="store_true", help="Print the full access token in the summary card.")
+    parser.add_argument(
+        "--pair",
+        action="store_true",
+        help="Mint and print a 5-minute single-use pairing QR code for an already-running gateway.",
+    )
+    parser.add_argument(
+        "--pair-url",
+        default=None,
+        help="Public HTTPS URL to encode in the pairing QR code (used with --pair).",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    if args.pair:
+        repo_root = Path(__file__).resolve().parents[1]
+        venv_python = repo_root / "gateway" / ".venv" / "bin" / "python"
+        py_bin = str(venv_python) if venv_python.is_file() else sys.executable
+        cmd = [py_bin, "-m", "gravity_well_gateway.pairing"]
+        if args.port:
+            cmd += ["--local-url", f"http://127.0.0.1:{args.port}"]
+        if args.pair_url:
+            cmd += ["--public-url", args.pair_url]
+        env = dict(os.environ)
+        gw_dir = str(repo_root / "gateway")
+        env["PYTHONPATH"] = f"{gw_dir}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else gw_dir
+        return subprocess.run(cmd, env=env, check=False).returncode
     return run_wizard(args)
 
 

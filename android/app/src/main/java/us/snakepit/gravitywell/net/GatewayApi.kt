@@ -23,6 +23,11 @@ interface GatewayApi {
         @Header("Authorization") authorization: String? = null,
     ): WsTicketResponse
 
+    @POST("api/pair/redeem")
+    suspend fun redeemPairingCode(
+        @Body body: RedeemPairingRequest,
+    ): RedeemPairingResponse
+
     @GET("api/sessions")
     suspend fun listSessions(
         @Query("status") status: String = "all",

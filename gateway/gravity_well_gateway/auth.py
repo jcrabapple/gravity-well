@@ -24,6 +24,8 @@ FORBIDDEN_QUERY_KEYS: frozenset[str] = frozenset(
 
 WS_TICKET_TTL_SECONDS = 30
 WS_TICKET_MAX_ACTIVE = 1024
+PAIRING_CODE_TTL_SECONDS = 300
+PAIRING_CODE_MAX_ACTIVE = 64
 AUTH_FAIL_WINDOW_SECONDS = 60.0
 AUTH_FAIL_MAX_ATTEMPTS = 25
 
@@ -102,6 +104,7 @@ class AuthManager:
         self._fail_max_attempts = fail_max_attempts
         self._failed_attempts: dict[str, list[float]] = {}
         self._tickets: dict[str, _TicketEntry] = {}
+        self._pairing_codes: dict[str, _TicketEntry] = {}
         self._token = self._load_or_mint_token(os.environ if env is None else env)
 
     def _check_auth_rate_limit(self, client_key: str | None) -> None:
@@ -168,6 +171,70 @@ class AuthManager:
         expired = [k for k, v in self._tickets.items() if now >= v.expires_mono]
         for k in expired:
             self._tickets.pop(k, None)
+
+    def _prune_expired_pairing_codes(self, now_mono: float | None = None) -> None:
+        now = time.monotonic() if now_mono is None else now_mono
+        expired = [k for k, v in self._pairing_codes.items() if now >= v.expires_mono]
+        for k in expired:
+            self._pairing_codes.pop(k, None)
+
+    def mint_pairing_code(self, ttl_seconds: int = PAIRING_CODE_TTL_SECONDS) -> dict[str, Any]:
+        """Mint a single-use short-lived pairing code for QR onboarding."""
+        clamped_ttl = max(30, min(600, int(ttl_seconds)))
+        now_mono = time.monotonic()
+        self._prune_expired_pairing_codes(now_mono)
+        while len(self._pairing_codes) >= PAIRING_CODE_MAX_ACTIVE:
+            self._pairing_codes.pop(next(iter(self._pairing_codes)), None)
+        code = f"gwp_{secrets.token_urlsafe(24)}"
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(seconds=clamped_ttl)
+        ).isoformat().replace("+00:00", "Z")
+        self._pairing_codes[code] = _TicketEntry(
+            ticket=code,
+            expires_mono=now_mono + clamped_ttl,
+            expires_at=expires_at,
+        )
+        return {
+            "code": code,
+            "expires_at": expires_at,
+            "ttl_seconds": clamped_ttl,
+        }
+
+    def redeem_pairing_code(
+        self,
+        code: str | None,
+        *,
+        client_key: str | None = None,
+    ) -> str:
+        """Redeem a single-use pairing code for the gateway bearer token."""
+        self._check_auth_rate_limit(client_key)
+        candidate = (code or "").strip()
+        now_mono = time.monotonic()
+        self._prune_expired_pairing_codes(now_mono)
+        matched_key: str | None = None
+        if candidate:
+            cand_bytes = candidate.encode("utf-8")
+            for stored_code in list(self._pairing_codes.keys()):
+                if hmac.compare_digest(stored_code.encode("utf-8"), cand_bytes):
+                    matched_key = stored_code
+                    break
+        if matched_key is None:
+            self._record_auth_failure(client_key)
+            raise GatewayError(
+                401,
+                "unauthorized",
+                "Invalid, expired, or already-used pairing code.",
+            )
+        entry = self._pairing_codes.pop(matched_key, None)
+        if entry is None or now_mono >= entry.expires_mono:
+            self._record_auth_failure(client_key)
+            raise GatewayError(
+                401,
+                "unauthorized",
+                "Invalid, expired, or already-used pairing code.",
+            )
+        self._clear_auth_failures(client_key)
+        return self._token
 
     def mint_ws_ticket(self) -> dict[str, Any]:
         """Mint a 30s single-use WS upgrade ticket, pruning expired and capping store at 1024."""

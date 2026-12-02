@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import us.snakepit.gravitywell.BuildConfig
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.cache.OfflineCacheStore
+import us.snakepit.gravitywell.net.GatewayHttpException
 import us.snakepit.gravitywell.net.HostVerificationReport
 import us.snakepit.gravitywell.net.HostVerifier
 import us.snakepit.gravitywell.net.NetworkModule
@@ -22,6 +23,7 @@ import us.snakepit.gravitywell.net.VerificationLegId
 import us.snakepit.gravitywell.net.VerificationLegState
 import us.snakepit.gravitywell.net.VerificationLegStatus
 import us.snakepit.gravitywell.security.TokenVault
+import us.snakepit.gravitywell.service.PairingUriParser
 
 @Immutable
 data class HostOnboardingUiState(
@@ -33,6 +35,9 @@ data class HostOnboardingUiState(
     val isDebugBuild: Boolean = BuildConfig.DEBUG,
     val urlValidationError: String? = null,
     val showDebugCleartextWarning: Boolean = false,
+    val isRedeemingPairing: Boolean = false,
+    val pairingStatusMessage: String? = null,
+    val pairingError: String? = null,
     val isRunningPreflight: Boolean = false,
     val legs: Map<VerificationLegId, VerificationLegState> = defaultLegMap(),
     val lastReport: HostVerificationReport? = null,
@@ -45,6 +50,7 @@ data class HostOnboardingUiState(
 
     val canSaveVerifiedHost: Boolean
         get() = !isRunningPreflight &&
+            !isRedeemingPairing &&
             urlValidationError == null &&
             isAllLegsVerified &&
             lastReport?.isAllVerified == true &&
@@ -122,6 +128,123 @@ class HostOnboardingController(
 
     fun resetForHost(host: CachedHost? = null) {
         _state.value = buildInitialState(host, tokenVault, isDebugBuild)
+    }
+
+    fun setPairingError(message: String?) {
+        _state.update {
+            it.copy(
+                pairingError = message,
+                pairingStatusMessage = if (message != null) null else it.pairingStatusMessage,
+            )
+        }
+    }
+
+    /**
+     * Parses a `gravitywell://pair?url=...&code=...&name=...` URI, redeems the one-time
+     * pairing code via `POST /api/pair/redeem`, populates the gateway URL + token, and
+     * automatically runs the 3-leg pre-flight check so the user can save with one tap.
+     */
+    fun redeemPairingUri(
+        rawUri: String,
+        onFinished: (HostVerificationReport?) -> Unit = {},
+    ) {
+        if (_state.value.isRedeemingPairing || _state.value.isRunningPreflight) return
+        val parsed = PairingUriParser.parse(rawUri)
+        if (parsed == null) {
+            _state.update {
+                it.copy(
+                    pairingError = "Invalid pairing QR/link. Expected gravitywell://pair?url=...&code=...",
+                    pairingStatusMessage = null,
+                )
+            }
+            onFinished(null)
+            return
+        }
+
+        val validation = UrlSecurityPolicy.validateBaseUrl(parsed.baseUrl, isDebug = isDebugBuild)
+        val validated = validation.getOrElse { err ->
+            val msg = err.message ?: "Invalid gateway URL in pairing code"
+            _state.update {
+                it.copy(
+                    baseUrl = parsed.baseUrl,
+                    label = parsed.hostName ?: it.label,
+                    urlValidationError = msg,
+                    showDebugCleartextWarning = false,
+                    pairingError = msg,
+                    pairingStatusMessage = null,
+                )
+            }
+            onFinished(null)
+            return
+        }
+
+        _state.update { prev ->
+            prev.copy(
+                baseUrl = parsed.baseUrl,
+                label = parsed.hostName?.takeIf { it.isNotBlank() } ?: prev.label,
+                urlValidationError = null,
+                showDebugCleartextWarning = validated.isCleartext && isDebugBuild,
+                isRedeemingPairing = true,
+                pairingError = null,
+                pairingStatusMessage = "Redeeming one-time pairing code...",
+                legs = HostOnboardingUiState.defaultLegMap(),
+                lastReport = null,
+                verifiedSignature = null,
+                saveError = null,
+            )
+        }
+
+        scope.launch {
+            val redeemed = runCatching {
+                verifier.redeemPairingCode(validated.httpUrl, parsed.code)
+            }
+            redeemed.fold(
+                onSuccess = { resp ->
+                    val cleanToken = resp.token.trim()
+                    if (cleanToken.isEmpty()) {
+                        _state.update {
+                            it.copy(
+                                isRedeemingPairing = false,
+                                pairingStatusMessage = null,
+                                pairingError = "Gateway returned an empty token from pairing redemption.",
+                            )
+                        }
+                        onFinished(null)
+                        return@fold
+                    }
+                    _state.update { prev ->
+                        val resolvedLabel = prev.label.trim()
+                            .ifEmpty { parsed.hostName?.trim().orEmpty() }
+                            .ifEmpty { resp.hostname.trim() }
+                        prev.copy(
+                            label = resolvedLabel,
+                            bearerToken = cleanToken,
+                            isRedeemingPairing = false,
+                            pairingError = null,
+                            pairingStatusMessage = "Paired with ${resolvedLabel.ifBlank { validated.httpUrl.host }}. Verifying connection...",
+                        )
+                    }
+                    runPreflightCheck(onFinished = onFinished)
+                },
+                onFailure = { err ->
+                    val friendly = when {
+                        err is GatewayHttpException && err.status == 401 ->
+                            "Pairing code expired or already used. Run pairing again on your host."
+                        err is GatewayHttpException && err.status == 429 ->
+                            "Too many pairing attempts. Wait a minute and try again."
+                        else -> err.message?.ifBlank { null } ?: "Failed to redeem pairing code."
+                    }
+                    _state.update {
+                        it.copy(
+                            isRedeemingPairing = false,
+                            pairingStatusMessage = null,
+                            pairingError = friendly,
+                        )
+                    }
+                    onFinished(null)
+                },
+            )
+        }
     }
 
     fun runPreflightCheck(onFinished: (HostVerificationReport?) -> Unit = {}) {

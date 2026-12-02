@@ -30,9 +30,12 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,7 +48,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,11 +83,15 @@ fun HostOnboardingScreen(
     onSaveVerifiedHost: () -> Unit,
     modifier: Modifier = Modifier,
     onCancel: (() -> Unit)? = null,
+    onScanPairingQr: (() -> Unit)? = null,
+    onSubmitPairingUri: ((String) -> Unit)? = null,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    var showPastePairingDialog by remember { mutableStateOf(false) }
+    var pairingUriDraft by remember { mutableStateOf("") }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.stratumBase,
@@ -154,10 +166,163 @@ fun HostOnboardingScreen(
         }
 
         Text(
-            text = "Enter your gateway address and token. We'll run a quick 3-step check before storing your token securely in Android Keystore.",
+            text = "Scan a one-time pairing QR from your host, or enter your gateway address and token manually. We'll run a quick 3-step check before storing your token securely in Android Keystore.",
             style = type.bodyCompact,
             color = colors.inkSecondary,
         )
+
+        if (onScanPairingQr != null || onSubmitPairingUri != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shapes.md)
+                    .background(colors.stratumBase)
+                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+                    .padding(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Text(
+                    text = "Quick Pair",
+                    style = type.labelUi,
+                    color = colors.inkPrimary,
+                )
+                Text(
+                    text = "Run `python -m gravity_well_gateway.pairing` (or `install_tui.py --pair`) on your host to show a 5-minute single-use QR code.",
+                    style = type.bodyCompact,
+                    color = colors.inkSecondary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
+                    if (onScanPairingQr != null) {
+                        Button(
+                            onClick = onScanPairingQr,
+                            enabled = !state.isRedeemingPairing && !state.isRunningPreflight,
+                            shape = shapes.pill,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.signalCyan,
+                                contentColor = colors.inkInverse,
+                                disabledContainerColor = colors.stratumRaised,
+                                disabledContentColor = colors.inkMuted,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = spacing.touchFloor),
+                        ) {
+                            if (state.isRedeemingPairing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.inkInverse,
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xs))
+                                Text("Pairing...", style = type.labelUi)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCodeScanner,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xs))
+                                Text("Scan QR", style = type.labelUi)
+                            }
+                        }
+                    }
+                    if (onSubmitPairingUri != null) {
+                        OutlinedButton(
+                            onClick = {
+                                pairingUriDraft = ""
+                                showPastePairingDialog = true
+                            },
+                            enabled = !state.isRedeemingPairing && !state.isRunningPreflight,
+                            shape = shapes.pill,
+                            border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = null,
+                                tint = colors.signalCyan,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xs))
+                            Text("Paste link", style = type.labelUi, color = colors.inkPrimary)
+                        }
+                    }
+                }
+                if (state.pairingStatusMessage != null) {
+                    DiagnosticNoticeBanner(
+                        text = state.pairingStatusMessage,
+                        bgColor = colors.signalCyanDim,
+                        borderColor = colors.signalCyan,
+                        inkColor = colors.signalCyan,
+                    )
+                }
+                if (state.pairingError != null) {
+                    DiagnosticNoticeBanner(
+                        text = state.pairingError,
+                        bgColor = colors.signalCrimsonDim,
+                        borderColor = colors.signalCrimson,
+                        inkColor = colors.signalCrimson,
+                    )
+                }
+            }
+        }
+
+        if (showPastePairingDialog && onSubmitPairingUri != null) {
+            AlertDialog(
+                onDismissRequest = { showPastePairingDialog = false },
+                containerColor = colors.stratumRaised,
+                title = {
+                    Text("Paste pairing link", style = type.titleBar, color = colors.inkPrimary)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        Text(
+                            text = "Paste the gravitywell://pair?... URI printed below the QR code in your terminal.",
+                            style = type.bodyCompact,
+                            color = colors.inkSecondary,
+                        )
+                        OutlinedTextField(
+                            value = pairingUriDraft,
+                            onValueChange = { pairingUriDraft = it },
+                            placeholder = {
+                                Text(
+                                    text = "gravitywell://pair?url=...&code=gwp_...",
+                                    style = type.monoMicro,
+                                    color = colors.inkMuted,
+                                )
+                            },
+                            textStyle = type.monoCode,
+                            maxLines = 4,
+                            shape = shapes.sm,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = pairingUriDraft.isNotBlank(),
+                        onClick = {
+                            val uri = pairingUriDraft.trim()
+                            showPastePairingDialog = false
+                            onSubmitPairingUri(uri)
+                        },
+                    ) {
+                        Text("Pair", style = type.labelUi, color = colors.signalCyan)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showPastePairingDialog = false }) {
+                        Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    }
+                },
+            )
+        }
 
         OutlinedTextField(
             value = state.label,

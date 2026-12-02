@@ -59,6 +59,18 @@ class HostVerifier(
     private val clockNanos: () -> Long = { System.nanoTime() },
 ) {
 
+    suspend fun redeemPairingCode(
+        baseUrl: HttpUrl,
+        code: String,
+    ): RedeemPairingResponse = withContext(Dispatchers.IO) {
+        val cleanCode = code.trim()
+        if (cleanCode.isEmpty()) {
+            throw GatewayHttpException(400, "bad_request", "Pairing code must not be empty.")
+        }
+        val api = NetworkModule.createGatewayApi(baseUrl, okHttpClient, json)
+        api.redeemPairingCode(RedeemPairingRequest(code = cleanCode))
+    }
+
     suspend fun verify(
         baseUrl: HttpUrl,
         bearerToken: String,

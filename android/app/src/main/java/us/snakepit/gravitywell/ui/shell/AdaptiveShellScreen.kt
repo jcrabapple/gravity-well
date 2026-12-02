@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.net.WsConnectionState
 import us.snakepit.gravitywell.service.GravityWellNotifications
+import us.snakepit.gravitywell.service.PairingQrScanner
 import us.snakepit.gravitywell.service.QuickNoteReminderScheduler
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.actions.ActionsController
@@ -551,6 +552,7 @@ private fun BoundHostOnboardingPane(
     onSaved: (CachedHost) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val context = LocalContext.current
     val st by controller.state.collectAsState()
     HostOnboardingScreen(
         state = st,
@@ -561,6 +563,14 @@ private fun BoundHostOnboardingPane(
         onRunPreflight = { controller.runPreflightCheck() },
         onSaveVerifiedHost = { controller.saveVerifiedHost(onSaved = onSaved) },
         onCancel = if (canCancel) onCancel else null,
+        onScanPairingQr = {
+            PairingQrScanner.scanQrCode(
+                context = context,
+                onScanned = { scanned -> controller.redeemPairingUri(scanned) },
+                onUnavailableOrError = { errMsg -> controller.setPairingError(errMsg) },
+            )
+        },
+        onSubmitPairingUri = { uri -> controller.redeemPairingUri(uri) },
     )
 }
 
