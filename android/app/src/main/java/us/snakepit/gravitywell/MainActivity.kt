@@ -13,6 +13,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.snakepit.gravitywell.service.AppForegroundTracker
 import us.snakepit.gravitywell.service.DeepLinkIntentQueue
+import us.snakepit.gravitywell.service.PendingSharePayload
+import us.snakepit.gravitywell.service.ShareIntentParser
 import us.snakepit.gravitywell.ui.shell.PendingDeepLink
 import us.snakepit.gravitywell.ui.shell.TopLevelDestination
 
@@ -22,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private val pendingDestination = MutableStateFlow<TopLevelDestination?>(null)
     private val pendingActionRunId = MutableStateFlow<String?>(null)
     private val pendingQuickNoteId = MutableStateFlow<String?>(null)
+    private val pendingShare = MutableStateFlow<PendingSharePayload?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -39,6 +42,7 @@ class MainActivity : ComponentActivity() {
             val requestedDestination by pendingDestination.collectAsState()
             val requestedActionRunId by pendingActionRunId.collectAsState()
             val requestedQuickNoteId by pendingQuickNoteId.collectAsState()
+            val incomingShare by pendingShare.collectAsState()
             GravityWellApp(
                 pendingDeepLink = headDeepLink,
                 onDeepLinkConsumed = {
@@ -53,6 +57,8 @@ class MainActivity : ComponentActivity() {
                 onActionRunConsumed = { pendingActionRunId.value = null },
                 requestedQuickNoteId = requestedQuickNoteId,
                 onQuickNoteConsumed = { pendingQuickNoteId.value = null },
+                pendingShare = incomingShare,
+                onShareConsumed = { pendingShare.value = null },
             )
         }
     }
@@ -126,6 +132,15 @@ class MainActivity : ComponentActivity() {
             pendingDestination.value = TopLevelDestination.SESSIONS
             pendingQuickNoteId.value = quickNoteId
             targetIntent.removeExtra(EXTRA_QUICK_NOTE_ID)
+        }
+        val shared = ShareIntentParser.extract(targetIntent)
+        if (shared != null) {
+            pendingShare.value = shared
+            targetIntent.action = Intent.ACTION_MAIN
+            targetIntent.removeExtra(Intent.EXTRA_TEXT)
+            targetIntent.removeExtra(Intent.EXTRA_SUBJECT)
+            targetIntent.removeExtra(Intent.EXTRA_STREAM)
+            targetIntent.clipData = null
         }
     }
 

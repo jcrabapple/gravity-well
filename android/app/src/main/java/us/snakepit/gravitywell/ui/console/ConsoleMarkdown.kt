@@ -440,17 +440,23 @@ fun MarkdownStratumContent(
                     }
 
                     is MarkdownBlock.CodeFence -> {
-                        var copied by remember(block.code) { mutableStateOf(false) }
-                        var wrapLines by remember(block.code) { mutableStateOf(false) }
-                        val codeScrollState = rememberScrollState()
-                        Column(
-                            modifier = Modifier
-                                .padding(horizontal = horizontalMargin)
-                                .fillMaxWidth()
-                                .clip(shapes.md)
-                                .background(colors.stratumWell)
-                                .border(spacing.hairlineWidth, colors.hairline, shapes.md),
-                        ) {
+                        if (block.language.trim().equals("mermaid", ignoreCase = true) && block.isClosed && block.code.isNotBlank()) {
+                            MermaidDiagramCard(
+                                code = block.code,
+                                horizontalMargin = horizontalMargin,
+                            )
+                        } else {
+                            var copied by remember(block.code) { mutableStateOf(false) }
+                            var wrapLines by remember(block.code) { mutableStateOf(false) }
+                            val codeScrollState = rememberScrollState()
+                            Column(
+                                modifier = Modifier
+                                    .padding(horizontal = horizontalMargin)
+                                    .fillMaxWidth()
+                                    .clip(shapes.md)
+                                    .background(colors.stratumWell)
+                                    .border(spacing.hairlineWidth, colors.hairline, shapes.md),
+                            ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -545,6 +551,7 @@ fun MarkdownStratumContent(
                                     }
                                 }
                             }
+                        }
                         }
                     }
 

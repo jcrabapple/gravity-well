@@ -160,6 +160,7 @@ fun ConsoleTopBar(
     onOpenSwarmBoard: () -> Unit = {},
     onOpenArtifacts: () -> Unit,
     onOpenWorkspaceRules: () -> Unit,
+    onExportMarkdown: () -> Unit = {},
     onCloseSession: () -> Unit,
 ) {
     val colors = GravityWellTheme.colors
@@ -503,6 +504,13 @@ fun ConsoleTopBar(
                         onClick = {
                             menuExpanded = false
                             onOpenWorkspaceRules()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Export Markdown", style = type.bodyCompact, color = colors.inkPrimary) },
+                        onClick = {
+                            menuExpanded = false
+                            onExportMarkdown()
                         },
                     )
                     HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)

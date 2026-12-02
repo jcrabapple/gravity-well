@@ -80,6 +80,7 @@ fun GravityWellAdaptiveShell(
 
     val shellState by controller.state.collectAsState()
     val keepaliveEnabled by controller.keepaliveEnabled.collectAsState()
+    val pendingShare by controller.pendingShare.collectAsState()
     val chatListDensity by controller.chatListDensity.collectAsState()
     val onboardingCtrl by controller.onboardingController.collectAsState()
     val browserCtrl by controller.sessionBrowserController.collectAsState()
@@ -318,6 +319,21 @@ fun GravityWellAdaptiveShell(
             onDeleteHost = controller::deleteHost,
             onAddNewHost = controller::openAddHostModal,
             onDismiss = { controller.setShowHostSwitcher(false) },
+        )
+    }
+
+    val activeShare = pendingShare
+    if (activeShare != null && shellState.activeHost != null) {
+        val liveSessions = browserCtrl?.state?.collectAsState()?.value?.sessions
+            ?.filter { it.isLive && it.status != "closed" && it.status != "archived" }
+            .orEmpty()
+        ShareTargetSheet(
+            payload = activeShare,
+            attachedSessionId = shellState.attachedSessionId,
+            liveSessions = liveSessions,
+            onSendToSession = { sid -> controller.routePendingShareToSession(appContext, sid) },
+            onStartNewChat = controller::routePendingShareToNewChat,
+            onDismiss = controller::dismissPendingShare,
         )
     }
 }

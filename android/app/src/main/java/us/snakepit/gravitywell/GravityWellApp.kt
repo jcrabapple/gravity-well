@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import us.snakepit.gravitywell.cache.GravityWellDbHelper
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.security.TokenVault
+import us.snakepit.gravitywell.service.PendingSharePayload
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.shell.GravityWellAdaptiveShell
 import us.snakepit.gravitywell.ui.shell.PendingDeepLink
@@ -85,6 +86,8 @@ fun GravityWellApp(
     onActionRunConsumed: () -> Unit = {},
     requestedQuickNoteId: String? = null,
     onQuickNoteConsumed: () -> Unit = {},
+    pendingShare: PendingSharePayload? = null,
+    onShareConsumed: () -> Unit = {},
     explicitController: ShellController? = null,
 ) {
     val context = LocalContext.current
@@ -120,6 +123,13 @@ fun GravityWellApp(
         if (!requestedQuickNoteId.isNullOrBlank()) {
             controller.openQuickNoteReminder(requestedQuickNoteId)
             onQuickNoteConsumed()
+        }
+    }
+
+    LaunchedEffect(pendingShare) {
+        if (pendingShare != null) {
+            controller.receiveSharedPayload(pendingShare)
+            onShareConsumed()
         }
     }
 

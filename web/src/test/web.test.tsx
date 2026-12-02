@@ -3,8 +3,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { GatewayApiError, GatewayClient } from '../api/client';
 import type { GatewayEvent } from '../api/types';
 import {
+  buildExportFilename,
   ChatConsole,
   evaluateContextRescue,
+  exportSessionToMarkdown,
   extractActiveStallMessage,
   extractTurnOutline,
   parseLeadingSlashCommand,
@@ -12,6 +14,7 @@ import {
 } from '../components/ChatConsole';
 import { DiffView } from '../components/DiffView';
 import { DockedApprovals } from '../components/DockedApprovals';
+import { MarkdownMessage } from '../components/MarkdownMessage';
 
 describe('reduceEventsToTimeline', () => {
   it('merges adjacent chunks and updates tool calls by tool_call_id', () => {
@@ -463,6 +466,58 @@ describe('reduceEventsToTimeline', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel stalled turn' }));
     expect(cancelSpy).toHaveBeenCalledWith('s-stall');
     cancelSpy.mockRestore();
+  });
+
+  it('Group 3: exports session to Markdown and renders mermaid fence block safely', () => {
+    expect(buildExportFilename('Auth Flow & Fixes!', 'deadbeef-1234')).toBe('auth-flow-fixes-deadbeef.md');
+
+    const md = exportSessionToMarkdown(
+      {
+        session_id: 'deadbeef-1234',
+        title: 'Auth Flow & Fixes!',
+        cwd: '/home/jason/repo',
+        status: 'idle',
+        is_live: true,
+        config_options: [{ id: 'model', name: 'Model', currentValue: 'gemini-4-neon', options: [] }],
+        available_models: [],
+        available_commands: [],
+        usage: { used: 1000, size: 100000 },
+        pending_permissions: [],
+        pending_questions: [],
+        queued_followups: [],
+        updated_at: '2026-12-02T06:00:00Z',
+      },
+      [
+        {
+          id: 'u1',
+          kind: 'user',
+          text: 'Show architecture',
+          ts: '2026-12-02T06:00:00Z',
+          attachments: [{ attachment_id: 'a1', filename: 'spec.md', mime_type: 'text/markdown' }],
+        },
+        { id: 'th1', kind: 'thought', text: 'Designing diagram', ts: '2026-12-02T06:00:01Z' },
+        {
+          id: 'tc1',
+          kind: 'tool',
+          text: 'read spec.md',
+          toolTitle: 'read_file',
+          toolStatus: 'completed',
+          ts: '2026-12-02T06:00:02Z',
+        },
+        { id: 'a1', kind: 'agent', text: 'Here is the diagram.', ts: '2026-12-02T06:00:03Z' },
+        { id: 'n1', kind: 'notice', text: 'Conversation compacted.', noticeLabel: 'COMPACT', ts: '2026-12-02T06:01:00Z' },
+      ]
+    );
+    expect(md).toContain('# Auth Flow & Fixes!');
+    expect(md).toContain('_Attachments: `spec.md`_');
+    expect(md).toContain('<summary>Thinking</summary>');
+    expect(md).toContain('<summary>Tool: read_file (completed)</summary>');
+    expect(md).toContain('## Antigravity');
+    expect(md).toContain('> **[COMPACT]** Conversation compacted.');
+
+    render(<MarkdownMessage content={'```mermaid\nflowchart TD\n  A[Start] --> B[Done]\n```'} />);
+    expect(screen.getByText('mermaid')).toBeInTheDocument();
+    expect(screen.getByText(/flowchart TD/)).toBeInTheDocument();
   });
 });
 

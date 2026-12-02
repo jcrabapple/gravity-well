@@ -542,6 +542,7 @@ fun SessionConsoleScreen(
             onOpenSwarmBoard = onOpenSwarmBoard,
             onOpenArtifacts = onOpenArtifacts,
             onOpenWorkspaceRules = onOpenWorkspaceRules,
+            onExportMarkdown = { SessionMarkdownExporter.shareExport(context, state.session) },
             onCloseSession = onCloseSession,
         )
         HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
@@ -1309,7 +1310,7 @@ fun ConsoleQuickAttachBay(
     }
 }
 
-private suspend fun readPickedUriBounded(
+internal suspend fun readPickedUriBounded(
     context: Context,
     uri: Uri,
     onValidRead: (filename: String, declaredMime: String?, bytes: ByteArray) -> Unit,

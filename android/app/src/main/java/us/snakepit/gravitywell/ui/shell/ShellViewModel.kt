@@ -1,6 +1,7 @@
 package us.snakepit.gravitywell.ui.shell
 
 import android.content.Context
+import android.net.Uri
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
@@ -38,10 +39,12 @@ import us.snakepit.gravitywell.service.ActionsSyncJobService
 import us.snakepit.gravitywell.service.AppForegroundTracker
 import us.snakepit.gravitywell.service.KeepaliveCoordinator
 import us.snakepit.gravitywell.service.KeepalivePreferences
+import us.snakepit.gravitywell.service.PendingSharePayload
 import us.snakepit.gravitywell.ui.actions.ActionsApi
 import us.snakepit.gravitywell.ui.actions.ActionsController
 import us.snakepit.gravitywell.ui.actions.ActionsSubTab
 import us.snakepit.gravitywell.ui.console.SessionConsoleController
+import us.snakepit.gravitywell.ui.console.readPickedUriBounded
 import us.snakepit.gravitywell.ui.deck.AgentItemDto
 import us.snakepit.gravitywell.ui.deck.ControlDeckController
 import us.snakepit.gravitywell.ui.deck.EcosystemApi
@@ -96,6 +99,11 @@ class ShellController(
 
     private val _keepaliveEnabled = MutableStateFlow(keepalivePrefs.isKeepaliveEnabled)
     val keepaliveEnabled: StateFlow<Boolean> = _keepaliveEnabled.asStateFlow()
+
+    private val _pendingShare = MutableStateFlow<PendingSharePayload?>(null)
+    val pendingShare: StateFlow<PendingSharePayload?> = _pendingShare.asStateFlow()
+
+    private var deferredNewChatShareUris: List<Uri> = emptyList()
 
     private val _chatListDensity = MutableStateFlow(chatListPrefs.currentDensity)
     val chatListDensity: StateFlow<ChatListDensity> = _chatListDensity.asStateFlow()
@@ -690,6 +698,70 @@ class ShellController(
         _actionsController.value?.selectSubTab(ActionsSubTab.BUNDLES)
     }
 
+    fun receiveSharedPayload(payload: PendingSharePayload) {
+        if (!payload.hasContent) return
+        _pendingShare.value = payload
+    }
+
+    fun dismissPendingShare() {
+        _pendingShare.value = null
+        deferredNewChatShareUris = emptyList()
+    }
+
+    fun routePendingShareToSession(context: Context, sessionId: String) {
+        val payload = _pendingShare.value ?: return
+        _pendingShare.value = null
+        deferredNewChatShareUris = emptyList()
+        openSessionInConsole(sessionId)
+        val consoleCtrl = _sessionConsoleController.value ?: return
+        val formatted = payload.formattedDraftText()
+        if (formatted.isNotBlank()) {
+            val existing = consoleCtrl.state.value.draftText
+            val merged = if (existing.isBlank()) formatted else "${existing.trimEnd()}\n\n$formatted"
+            consoleCtrl.updateDraft(merged, merged.length)
+        }
+        if (payload.uris.isNotEmpty()) {
+            attachSharedUrisToConsole(context, consoleCtrl, payload.uris)
+        }
+    }
+
+    fun routePendingShareToNewChat() {
+        val payload = _pendingShare.value ?: return
+        _pendingShare.value = null
+        deferredNewChatShareUris = payload.uris
+        _state.update { it.copy(destination = TopLevelDestination.SESSIONS) }
+        _sessionBrowserController.value?.openNewSessionWithPrompt(payload.formattedDraftText())
+    }
+
+    private fun attachSharedUrisToConsole(
+        context: Context,
+        consoleCtrl: SessionConsoleController,
+        uris: List<Uri>,
+    ) {
+        val appCtx = context.applicationContext
+        scope.launch {
+            for (uri in uris) {
+                runCatching {
+                    readPickedUriBounded(
+                        context = appCtx,
+                        uri = uri,
+                        onValidRead = { filename, declaredMime, bytes ->
+                            consoleCtrl.attachFileBytes(filename, declaredMime, bytes)
+                        },
+                        onOversized = { filename, sizeBytes ->
+                            consoleCtrl.attachFileBytes(
+                                filename = filename,
+                                declaredContentType = "application/octet-stream",
+                                bytes = ByteArray(0),
+                            )
+                            val _ignored = sizeBytes
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     fun openSessionInConsole(sessionId: String) {
         val host = _state.value.activeHost ?: return
         _state.update {
@@ -702,6 +774,15 @@ class ShellController(
             )
         }
         bindConsoleForSession(host, sessionId)
+        val deferredUris = deferredNewChatShareUris
+        if (deferredUris.isNotEmpty()) {
+            deferredNewChatShareUris = emptyList()
+            val ctx = boundAppContext
+            val consoleCtrl = _sessionConsoleController.value
+            if (ctx != null && consoleCtrl != null) {
+                attachSharedUrisToConsole(ctx, consoleCtrl, deferredUris)
+            }
+        }
         keepaliveCoordinator.syncServiceState(
             context = boundAppContext,
             host = host,

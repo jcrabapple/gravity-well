@@ -1665,6 +1665,98 @@ class ConsoleEnginesAndControllerTest {
         assertNull(state.stalledMessage)
     }
 
+    @Test
+    fun `Group 3 SessionMarkdownExporter MermaidHtmlBuilder and ShareIntentParser`() {
+        // 1. Markdown Export
+        val session = ReducedSessionState(
+            sessionId = "abc12345-6789-0000-0000-000000000000",
+            title = "Refactor Auth & Tests!",
+            cwd = "/home/jason/repo",
+            ledger = listOf(
+                LedgerItem.UserTurn(
+                    id = "u1",
+                    seq = 1,
+                    ts = "2026-12-02T06:00:00Z",
+                    text = "Check the login flow",
+                    attachmentLabels = listOf("trace.log"),
+                ),
+                LedgerItem.ThoughtBlock(
+                    id = "th1",
+                    seq = 2,
+                    ts = "2026-12-02T06:00:01Z",
+                    text = "Inspecting auth middleware",
+                    isStreaming = false,
+                ),
+                LedgerItem.ToolCallBlock(
+                    id = "tc1",
+                    seq = 3,
+                    ts = "2026-12-02T06:00:02Z",
+                    toolCallId = "call_1",
+                    title = "read_file",
+                    kind = "read",
+                    status = "completed",
+                    rawInputSummary = "auth.py",
+                    rawOutputSummary = "ok",
+                ),
+                LedgerItem.AgentProse(
+                    id = "a1",
+                    seq = 4,
+                    ts = "2026-12-02T06:00:03Z",
+                    text = "Found and fixed the token bug.",
+                    isStreaming = false,
+                ),
+                LedgerItem.SystemNotice(
+                    id = "n1",
+                    seq = 5,
+                    ts = "2026-12-02T06:01:00Z",
+                    label = "COMPACT",
+                    message = "Conversation compacted (2.1s).",
+                ),
+            ),
+        )
+        assertEquals("refactor-auth-tests-abc12345.md", SessionMarkdownExporter.buildExportFilename(session.title, session.sessionId))
+        val md = SessionMarkdownExporter.export(session, exportedAtIso = "2026-12-02T06:05:00Z")
+        assertTrue(md.contains("# Refactor Auth & Tests!"))
+        assertTrue(md.contains("_Attachments: `trace.log`_"))
+        assertTrue(md.contains("<summary>Thinking</summary>"))
+        assertTrue(md.contains("<summary>Tool: read_file (completed)</summary>"))
+        assertTrue(md.contains("## Antigravity"))
+        assertTrue(md.contains("> **[COMPACT]** Conversation compacted (2.1s)."))
+
+        // 2. Mermaid offline HTML escapes script breakout safely
+        val html = MermaidHtmlBuilder.buildOfflineHtml("flowchart TD\nA[\"</script><img src=x>\"] --> B")
+        assertTrue(html.contains(MermaidHtmlBuilder.MERMAID_ASSET_URL))
+        assertTrue(html.contains("securityLevel: 'strict'"))
+        assertFalse("Raw </script> tag must be escaped inside JS string", html.contains("\"</script>"))
+
+        // 3. ShareIntentParser handles ACTION_SEND text/subject/stream and ACTION_SEND_MULTIPLE
+        assertNull(us.snakepit.gravitywell.service.ShareIntentParser.extract(android.content.Intent(android.content.Intent.ACTION_MAIN)))
+
+        val textIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "Crash log")
+            putExtra(android.content.Intent.EXTRA_TEXT, "NullPointerException at line 42")
+        }
+        val parsedText = us.snakepit.gravitywell.service.ShareIntentParser.extract(textIntent)
+        assertNotNull(parsedText)
+        assertEquals("Crash log\n\nNullPointerException at line 42", parsedText!!.formattedDraftText())
+        assertTrue(parsedText.uris.isEmpty())
+
+        val multiIntent = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/*"
+            putParcelableArrayListExtra(
+                android.content.Intent.EXTRA_STREAM,
+                arrayListOf(
+                    android.net.Uri.parse("content://example/img1.png"),
+                    android.net.Uri.parse("content://example/img2.png"),
+                ),
+            )
+        }
+        val parsedMulti = us.snakepit.gravitywell.service.ShareIntentParser.extract(multiIntent)
+        assertNotNull(parsedMulti)
+        assertEquals(2, parsedMulti!!.uris.size)
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

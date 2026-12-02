@@ -795,6 +795,27 @@ class SessionBrowserController(
 
     // ── New Session Sheet ───────────────────────────────────────────────────
 
+    fun openNewSessionWithPrompt(initialPrompt: String) {
+        val defaultCwd = _state.value.selectedWorkspaceCwd
+            ?: host.defaultCwd
+            ?: _state.value.availableWorkspaces.firstOrNull()
+            ?: ""
+        _state.update {
+            it.copy(
+                showNewSessionSheet = true,
+                newSessionForm = NewSessionFormState(
+                    cwd = defaultCwd,
+                    initialPrompt = initialPrompt,
+                    sendInitialPromptImmediately = false,
+                ),
+            )
+        }
+        if (_state.value.availableModels.isEmpty()) {
+            scope.launch { refreshAvailableModelsInternal() }
+        }
+        scope.launch { refreshAvailableAgentsInternal() }
+    }
+
     fun openNewSessionSheet() {
         val defaultCwd = _state.value.selectedWorkspaceCwd
             ?: host.defaultCwd

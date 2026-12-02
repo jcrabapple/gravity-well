@@ -13,6 +13,7 @@ import {
   ChevronUp,
   Circle,
   Copy,
+  Download,
   Edit3,
   GitBranch,
   GitFork,
@@ -163,6 +164,89 @@ export function extractTurnOutline(timeline: TimelineEntry[]): TurnOutlineItem[]
     });
   }
   return turns;
+}
+
+export function buildExportFilename(title: string, sessionId: string): string {
+  const slug = (title || 'gravity-well-chat')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  const shortId = (sessionId || 'session').slice(0, 8);
+  return `${slug || 'gravity-well-chat'}-${shortId}.md`;
+}
+
+export function exportSessionToMarkdown(
+  session: SessionSnapshot,
+  timeline: TimelineEntry[]
+): string {
+  const lines: string[] = [];
+  const title = (session.title || 'Untitled Session').trim();
+  const modelOpt = (session.config_options || []).find((c) => c.id === 'model');
+  lines.push(`# ${title}`);
+  lines.push('');
+  lines.push(`- **Session ID:** \`${session.session_id}\``);
+  if (session.cwd) lines.push(`- **Workspace:** \`${session.cwd}\``);
+  if (modelOpt?.currentValue) lines.push(`- **Model:** \`${modelOpt.currentValue}\``);
+  lines.push(`- **Exported:** ${new Date().toISOString()}`);
+  lines.push('');
+  lines.push('---');
+  lines.push('');
+
+  for (const entry of timeline) {
+    if (entry.kind === 'user') {
+      lines.push('## You');
+      lines.push('');
+      if (entry.attachments && entry.attachments.length > 0) {
+        lines.push(
+          `_Attachments: ${entry.attachments.map((a) => `\`${a.filename}\``).join(', ')}_`
+        );
+        lines.push('');
+      }
+      if (entry.text.trim()) {
+        lines.push(entry.text.trim());
+        lines.push('');
+      }
+    } else if (entry.kind === 'agent') {
+      lines.push('## Antigravity');
+      lines.push('');
+      lines.push(entry.text.trim());
+      lines.push('');
+    } else if (entry.kind === 'thought' && entry.text.trim()) {
+      lines.push('<details>');
+      lines.push('<summary>Thinking</summary>');
+      lines.push('');
+      lines.push(entry.text.trim());
+      lines.push('');
+      lines.push('</details>');
+      lines.push('');
+    } else if (entry.kind === 'tool') {
+      const label = entry.toolTitle || entry.toolKind || 'Tool call';
+      const status = entry.toolStatus ? ` (${entry.toolStatus})` : '';
+      lines.push('<details>');
+      lines.push(`<summary>Tool: ${label}${status}</summary>`);
+      lines.push('');
+      if (entry.text.trim()) {
+        lines.push('```text');
+        lines.push(entry.text.trim());
+        lines.push('```');
+        lines.push('');
+      }
+      if (entry.diff) {
+        lines.push('```diff');
+        lines.push(entry.diff.trim());
+        lines.push('```');
+        lines.push('');
+      }
+      lines.push('</details>');
+      lines.push('');
+    } else if (entry.kind === 'notice' && entry.text.trim()) {
+      const prefix = entry.noticeLabel ? `**[${entry.noticeLabel}]** ` : '';
+      lines.push(`> ${prefix}${entry.text.trim()}`);
+      lines.push('');
+    }
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
 }
 
 export function extractActiveStallMessage(
@@ -1376,6 +1460,30 @@ export function ChatConsole({
                 onMouseLeave={() => setHeaderMenuOpen(false)}
                 className="absolute right-0 top-9 z-30 w-48 rounded-xl bg-stratum-raised border border-hairline-strong py-1 text-xs"
               >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    const md = exportSessionToMarkdown(session, timeline);
+                    const filename = buildExportFilename(session.title, session.session_id);
+                    try {
+                      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = filename;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    } catch {
+                      void navigator.clipboard?.writeText(md);
+                    }
+                  }}
+                  className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                >
+                  <Download className="w-3.5 h-3.5 text-signal-cyan" /> Export Markdown
+                </button>
                 <button
                   type="button"
                   onClick={() => {
