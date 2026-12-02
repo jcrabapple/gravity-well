@@ -85,6 +85,8 @@ fun HostOnboardingScreen(
     onCancel: (() -> Unit)? = null,
     onScanPairingQr: (() -> Unit)? = null,
     onSubmitPairingUri: ((String) -> Unit)? = null,
+    onConfirmExternalPairing: (() -> Unit)? = null,
+    onDismissExternalPairing: (() -> Unit)? = null,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -270,6 +272,58 @@ fun HostOnboardingScreen(
                     )
                 }
             }
+        }
+
+        val pendingExternal = state.pendingExternalPairing
+        if (pendingExternal != null && onConfirmExternalPairing != null && onDismissExternalPairing != null) {
+            AlertDialog(
+                onDismissRequest = onDismissExternalPairing,
+                containerColor = colors.stratumRaised,
+                title = {
+                    Text("Confirm pairing link", style = type.titleBar, color = colors.inkPrimary)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        Text(
+                            text = "This pairing link was opened from outside Gravity Well. Only continue if you recognize and trust this gateway:",
+                            style = type.bodyCompact,
+                            color = colors.inkSecondary,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.sm)
+                                .background(colors.stratumWell)
+                                .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
+                                .padding(spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (!pendingExternal.hostName.isNullOrBlank()) {
+                                Text(
+                                    text = pendingExternal.hostName,
+                                    style = type.labelUi,
+                                    color = colors.inkPrimary,
+                                )
+                            }
+                            Text(
+                                text = pendingExternal.baseUrl,
+                                style = type.monoCode,
+                                color = colors.signalCyan,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onConfirmExternalPairing) {
+                        Text("Pair with host", style = type.labelUi, color = colors.signalCyan)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissExternalPairing) {
+                        Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    }
+                },
+            )
         }
 
         if (showPastePairingDialog && onSubmitPairingUri != null) {

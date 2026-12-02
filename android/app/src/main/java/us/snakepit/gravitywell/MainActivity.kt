@@ -36,7 +36,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         deepLinkQueue.restoreFromBundle(savedInstanceState)
-        enqueueAndClearDeepLinkExtras(intent)
+        val launchedFromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        enqueueAndClearDeepLinkExtras(
+            targetIntent = intent,
+            allowOneShotIntents = savedInstanceState == null && !launchedFromHistory,
+        )
 
         setContent {
             val headDeepLink by deepLinkQueue.head.collectAsState()
@@ -88,7 +92,10 @@ class MainActivity : ComponentActivity() {
         deepLinkQueue.saveToBundle(outState)
     }
 
-    private fun enqueueAndClearDeepLinkExtras(targetIntent: Intent?) {
+    private fun enqueueAndClearDeepLinkExtras(
+        targetIntent: Intent?,
+        allowOneShotIntents: Boolean = true,
+    ) {
         if (targetIntent == null) return
         // Handle custom URI deep links from ntfy notifications:
         // gravitywell://actions/run/<run_id>, gravitywell://actions/inbox, gravitywell://session/<session_id>
@@ -112,7 +119,9 @@ class MainActivity : ComponentActivity() {
                     targetIntent.data = null
                 }
                 "pair" -> {
-                    pendingPairingUri.value = uri.toString()
+                    if (allowOneShotIntents) {
+                        pendingPairingUri.value = uri.toString()
+                    }
                     targetIntent.data = null
                 }
             }
@@ -141,14 +150,19 @@ class MainActivity : ComponentActivity() {
             pendingQuickNoteId.value = quickNoteId
             targetIntent.removeExtra(EXTRA_QUICK_NOTE_ID)
         }
-        val shared = ShareIntentParser.extract(targetIntent)
-        if (shared != null) {
-            pendingShare.value = shared
-            targetIntent.action = Intent.ACTION_MAIN
-            targetIntent.removeExtra(Intent.EXTRA_TEXT)
-            targetIntent.removeExtra(Intent.EXTRA_SUBJECT)
-            targetIntent.removeExtra(Intent.EXTRA_STREAM)
-            targetIntent.clipData = null
+        if (allowOneShotIntents) {
+            val shared = ShareIntentParser.extract(
+                intent = targetIntent,
+                ownAuthority = "$packageName.fileprovider",
+            )
+            if (shared != null) {
+                pendingShare.value = shared
+                targetIntent.action = Intent.ACTION_MAIN
+                targetIntent.removeExtra(Intent.EXTRA_TEXT)
+                targetIntent.removeExtra(Intent.EXTRA_SUBJECT)
+                targetIntent.removeExtra(Intent.EXTRA_STREAM)
+                targetIntent.clipData = null
+            }
         }
     }
 

@@ -1,5 +1,15 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from 'react';
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Code2, Copy, Eye, WrapText } from 'lucide-react';
 
@@ -8,7 +18,44 @@ interface MarkdownMessageProps {
   streaming?: boolean;
 }
 
+interface StreamingFenceState {
+  hasUnclosedFence: boolean;
+  contentLength: number;
+}
+
+const StreamingFenceContext = createContext<StreamingFenceState>({
+  hasUnclosedFence: false,
+  contentLength: 0,
+});
+
+const MAX_SVG_CACHE_ENTRIES = 64;
+const mermaidSvgCache = new Map<string, string>();
 let mermaidInitialized = false;
+
+function getCachedMermaidSvg(code: string): string | null {
+  const hit = mermaidSvgCache.get(code);
+  if (hit === undefined) return null;
+  // Refresh LRU order
+  mermaidSvgCache.delete(code);
+  mermaidSvgCache.set(code, hit);
+  return hit;
+}
+
+function setCachedMermaidSvg(code: string, svg: string): void {
+  if (mermaidSvgCache.has(code)) {
+    mermaidSvgCache.delete(code);
+  } else if (mermaidSvgCache.size >= MAX_SVG_CACHE_ENTRIES) {
+    const oldest = mermaidSvgCache.keys().next().value;
+    if (oldest !== undefined) mermaidSvgCache.delete(oldest);
+  }
+  mermaidSvgCache.set(code, svg);
+}
+
+/** @internal Exposed for unit tests only. */
+export function _resetMermaidCacheForTest(): void {
+  mermaidSvgCache.clear();
+  mermaidInitialized = false;
+}
 
 function MermaidDiagramBlock({
   code,
@@ -19,12 +66,18 @@ function MermaidDiagramBlock({
 }) {
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [showSource, setShowSource] = useState(false);
-  const [svg, setSvg] = useState<string | null>(null);
+  const [svg, setSvg] = useState<string | null>(() => getCachedMermaidSvg(code));
   const [renderError, setRenderError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (isStreaming || showSource || !code.trim()) return;
+    const cached = getCachedMermaidSvg(code);
+    if (cached) {
+      setSvg(cached);
+      setRenderError(null);
+      return;
+    }
     let cancelled = false;
     setRenderError(null);
     (async () => {
@@ -36,6 +89,7 @@ function MermaidDiagramBlock({
             startOnLoad: false,
             theme: 'dark',
             securityLevel: 'strict',
+            suppressErrorRendering: true,
             fontFamily: 'ui-sans-serif, system-ui, sans-serif',
             themeVariables: {
               darkMode: true,
@@ -53,6 +107,7 @@ function MermaidDiagramBlock({
         const renderId = `gw-mermaid-${reactId}-${Math.random().toString(36).slice(2, 7)}`;
         const result = await mermaid.render(renderId, code);
         if (!cancelled) {
+          setCachedMermaidSvg(code, result.svg);
           setSvg(result.svg);
           setRenderError(null);
         }
@@ -211,59 +266,83 @@ function CodeBlock({
   );
 }
 
-export function MarkdownMessage({ content, streaming = false }: MarkdownMessageProps) {
+function MarkdownCodeNode({
+  className,
+  children,
+  node,
+  ...props
+}: ComponentPropsWithoutRef<'code'> & ExtraProps) {
+  const { hasUnclosedFence, contentLength } = useContext(StreamingFenceContext);
+  const match = /language-([\w-]+)/.exec(className || '');
+  const text = String(children ?? '');
+  const isBlock = Boolean(match) || text.includes('\n');
+  if (isBlock) {
+    const lang = match?.[1];
+    const cleanCode = text.replace(/\n$/, '');
+    const endOffset = node?.position?.end?.offset;
+    const isThisBlockStreaming =
+      hasUnclosedFence && (endOffset === undefined || endOffset >= contentLength);
+    if (lang?.toLowerCase() === 'mermaid') {
+      return (
+        <MermaidDiagramBlock
+          code={cleanCode}
+          isStreaming={isThisBlockStreaming}
+        />
+      );
+    }
+    return (
+      <CodeBlock
+        language={lang}
+        code={cleanCode}
+        isStreaming={isThisBlockStreaming}
+      />
+    );
+  }
+  return (
+    <code className={className} {...props}>
+      {children as ReactNode}
+    </code>
+  );
+}
+
+const REMARK_PLUGINS = [remarkGfm];
+
+const MARKDOWN_COMPONENTS: Components = {
+  a({ href, children, ...props }) {
+    const safeHref = href && /^(https?:|mailto:)/i.test(href) ? href : undefined;
+    return (
+      <a href={safeHref} target="_blank" rel="noopener noreferrer" {...props}>
+        {children as ReactNode}
+      </a>
+    );
+  },
+  pre({ children }) {
+    return <>{children}</>;
+  },
+  code: MarkdownCodeNode,
+};
+
+export const MarkdownMessage = memo(function MarkdownMessage({
+  content,
+  streaming = false,
+}: MarkdownMessageProps) {
   const fenceCount = (content.match(/^```/gm) || []).length;
   const hasUnclosedFence = streaming && fenceCount % 2 === 1;
+  const fenceContext = useMemo<StreamingFenceState>(
+    () => ({ hasUnclosedFence, contentLength: content.length }),
+    [hasUnclosedFence, content.length],
+  );
 
   return (
     <div className="gw-prose">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a({ href, children, ...props }) {
-            const safeHref = href && /^(https?:|mailto:)/i.test(href) ? href : undefined;
-            return (
-              <a href={safeHref} target="_blank" rel="noopener noreferrer" {...props}>
-                {children as ReactNode}
-              </a>
-            );
-          },
-          pre({ children }) {
-            return <>{children}</>;
-          },
-          code({ className, children, ...props }) {
-            const match = /language-([\w-]+)/.exec(className || '');
-            const text = String(children ?? '');
-            const isBlock = Boolean(match) || text.includes('\n');
-            if (isBlock) {
-              const lang = match?.[1];
-              const cleanCode = text.replace(/\n$/, '');
-              if (lang?.toLowerCase() === 'mermaid') {
-                return (
-                  <MermaidDiagramBlock
-                    code={cleanCode}
-                    isStreaming={hasUnclosedFence}
-                  />
-                );
-              }
-              return (
-                <CodeBlock
-                  language={lang}
-                  code={cleanCode}
-                  isStreaming={hasUnclosedFence}
-                />
-              );
-            }
-            return (
-              <code className={className} {...props}>
-                {children as ReactNode}
-              </code>
-            );
-          },
-        }}
-      >
-        {content}
-      </ReactMarkdown>
+      <StreamingFenceContext.Provider value={fenceContext}>
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          components={MARKDOWN_COMPONENTS}
+        >
+          {content}
+        </ReactMarkdown>
+      </StreamingFenceContext.Provider>
     </div>
   );
-}
+});

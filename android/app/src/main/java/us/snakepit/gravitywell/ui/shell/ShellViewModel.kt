@@ -714,6 +714,7 @@ class ShellController(
         deferredNewChatShareUris = emptyList()
         openSessionInConsole(sessionId)
         val consoleCtrl = _sessionConsoleController.value ?: return
+        if (consoleCtrl.state.value.session.sessionId != sessionId) return
         val formatted = payload.formattedDraftText()
         if (formatted.isNotBlank()) {
             val existing = consoleCtrl.state.value.draftText
@@ -749,12 +750,7 @@ class ShellController(
                             consoleCtrl.attachFileBytes(filename, declaredMime, bytes)
                         },
                         onOversized = { filename, sizeBytes ->
-                            consoleCtrl.attachFileBytes(
-                                filename = filename,
-                                declaredContentType = "application/octet-stream",
-                                bytes = ByteArray(0),
-                            )
-                            val _ignored = sizeBytes
+                            consoleCtrl.rejectOversizedAttachment(filename, sizeBytes)
                         },
                     )
                 }
@@ -885,7 +881,7 @@ class ShellController(
                 reverifyHostTarget = null,
             )
         }
-        onboarding.redeemPairingUri(rawUri)
+        onboarding.stageExternalPairingUri(rawUri)
     }
 
     fun openReverifyHostModal(host: CachedHost) {
@@ -909,16 +905,19 @@ class ShellController(
     }
 
     fun onHostOnboardingSaved(saved: CachedHost) {
+        val activateSaved = saved.isActive || cacheStore.getActiveHost() == null
         _state.update {
             it.copy(
                 showAddHostModal = false,
                 reverifyHostTarget = null,
-                attachedSessionId = null,
-                destination = TopLevelDestination.SESSIONS,
+                attachedSessionId = if (activateSaved) null else it.attachedSessionId,
+                destination = if (activateSaved) TopLevelDestination.SESSIONS else it.destination,
             )
         }
-        cacheStore.setActiveHost(saved.hostId)
-        reloadHostsAndBindActive(forceRebind = true)
+        if (activateSaved) {
+            cacheStore.setActiveHost(saved.hostId)
+        }
+        reloadHostsAndBindActive(forceRebind = activateSaved)
     }
 
     fun deleteHost(hostId: String) {

@@ -571,6 +571,8 @@ private fun BoundHostOnboardingPane(
             )
         },
         onSubmitPairingUri = { uri -> controller.redeemPairingUri(uri) },
+        onConfirmExternalPairing = { controller.confirmExternalPairing() },
+        onDismissExternalPairing = controller::dismissExternalPairing,
     )
 }
 

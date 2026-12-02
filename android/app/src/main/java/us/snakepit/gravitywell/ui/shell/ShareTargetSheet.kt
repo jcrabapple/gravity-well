@@ -1,5 +1,8 @@
 package us.snakepit.gravitywell.ui.shell
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,9 +31,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.service.PendingSharePayload
@@ -53,7 +58,11 @@ fun ShareTargetSheet(
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
 
+    val context = LocalContext.current
     val previewText = payload.formattedDraftText()
+    val sharedFilenames = remember(payload.uris, context) {
+        payload.uris.map { resolveSharedDisplayName(context, it) }
+    }
     val currentSession = attachedSessionId?.let { sid -> liveSessions.firstOrNull { it.sessionId == sid } }
     val otherLive = liveSessions.filter { it.sessionId != attachedSessionId }.take(6)
 
@@ -116,6 +125,22 @@ fun ShareTargetSheet(
                             text = "${payload.uris.size} shared ${if (payload.uris.size == 1) "file" else "files"} (<= 10 MiB each)",
                             style = type.monoMicro,
                             color = colors.signalCyan,
+                        )
+                    }
+                    sharedFilenames.take(4).forEach { name ->
+                        Text(
+                            text = "• $name",
+                            style = type.monoMicro,
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (sharedFilenames.size > 4) {
+                        Text(
+                            text = "+${sharedFilenames.size - 4} more",
+                            style = type.monoMicro,
+                            color = colors.inkMuted,
                         )
                     }
                 }
@@ -256,4 +281,26 @@ private fun ShareDestinationRow(
             )
         }
     }
+}
+
+private fun resolveSharedDisplayName(context: Context, uri: Uri): String {
+    val queried = runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) {
+                cursor.getString(idx)?.trim()?.ifEmpty { null }
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+    if (!queried.isNullOrBlank()) return queried
+    val fallback = uri.lastPathSegment?.substringAfterLast('/')?.trim().orEmpty()
+    return fallback.ifBlank { "shared-file" }
 }

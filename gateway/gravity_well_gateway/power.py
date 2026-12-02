@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import sys
 from collections.abc import Awaitable, Callable, Sequence
@@ -51,9 +52,15 @@ class SleepInhibitor:
         self._release_task: asyncio.Task[None] | None = None
 
     def _resolve_backend(self) -> tuple[str | None, list[str] | None]:
+        pid = str(os.getpid())
         if self._platform.startswith("linux"):
             binary = self._which("systemd-inhibit")
             if binary:
+                tail_bin = self._which("tail")
+                if tail_bin:
+                    hold_cmd = [tail_bin, f"--pid={pid}", "-f", "/dev/null"]
+                else:
+                    hold_cmd = ["sleep", "infinity"]
                 return (
                     "systemd-inhibit",
                     [
@@ -61,14 +68,13 @@ class SleepInhibitor:
                         "--what=idle:sleep",
                         "--who=gravity-well-gateway",
                         "--why=Active ACP session turn",
-                        "sleep",
-                        "infinity",
+                        *hold_cmd,
                     ],
                 )
         elif self._platform == "darwin":
             binary = self._which("caffeinate")
             if binary:
-                return ("caffeinate", [binary, "-i"])
+                return ("caffeinate", [binary, "-i", "-w", pid])
         return (None, None)
 
     @property

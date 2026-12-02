@@ -294,4 +294,100 @@ class HostOnboardingControllerTest {
         assertEquals("", ctrl2.state.value.bearerToken)
         assertTrue(ctrl2.state.value.pairingError?.contains("expired or already used") == true)
     }
+
+    @Test
+    fun `external pairing link requires explicit confirmation and does not hijack active host`() = runBlocking {
+        // Seed an already-active host
+        cacheStore.upsertHost(
+            us.snakepit.gravitywell.cache.CachedHost(
+                hostId = "host_existing",
+                label = "primary",
+                baseUrl = "https://primary.tailnet.ts.net/",
+                isActive = true,
+                createdAt = "2026-12-01T00:00:00Z",
+                lastVerifiedAt = "2026-12-01T00:00:00Z",
+            ),
+        )
+
+        val verifier = HostVerifier(NetworkModule.createOkHttpClient(), wsHelloTimeoutMs = 3_000L)
+        val ctrl = HostOnboardingController(
+            verifier = verifier,
+            cacheStore = cacheStore,
+            tokenVault = tokenVault,
+            scope = controllerScope,
+            isDebugBuild = true,
+        )
+
+        val base = server.url("/").toString().trimEnd('/')
+        val encodedUrl = java.net.URLEncoder.encode(base, "UTF-8")
+        val pairingUri = "gravitywell://pair?url=$encodedUrl&code=gwp_ext999&name=secondary"
+
+        // Staging MUST NOT contact the server until user confirms
+        ctrl.stageExternalPairingUri(pairingUri)
+        assertNotNull(ctrl.state.value.pendingExternalPairing)
+        assertEquals(base, ctrl.state.value.pendingExternalPairing?.baseUrl)
+        assertEquals(0, server.requestCount)
+
+        // Confirming redeems and runs 3-leg verification
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body("""{"token":"gw_ext_tok","hostname":"secondary","gateway_version":"0.1.0","default_cwd":"/tmp"}""")
+                .build(),
+        )
+        server.enqueue(MockResponse.Builder().code(200).body("""{"status":"ok","agy_version":"1.5.15","protocol_version":1}""").build())
+        server.enqueue(MockResponse.Builder().code(200).body("""{"hostname":"secondary","default_cwd":"/tmp","agy_version":"1.5.15","capabilities":{"fork":false}}""").build())
+        server.enqueue(MockResponse.Builder().code(201).body("""{"ticket":"gwt_ext_1","ttl_seconds":30}""").build())
+        server.enqueue(
+            MockResponse.Builder()
+                .webSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                            webSocket.send("""{"frame":"hello","latest_cursor":10,"capabilities":{"fork":false}}""")
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                )
+                .build(),
+        )
+
+        val done = CompletableDeferred<HostVerificationReport?>()
+        ctrl.confirmExternalPairing { done.complete(it) }
+        val report = withTimeout(5_000L) { done.await() }
+        assertNotNull(report)
+        assertTrue(report!!.isAllVerified)
+        assertNull(ctrl.state.value.pendingExternalPairing)
+
+        val saved = ctrl.saveVerifiedHost()
+        assertNotNull(saved)
+        assertFalse(
+            "External pairing must not hijack existing active host",
+            saved!!.isActive,
+        )
+    }
+
+    @Test
+    fun `ShareIntentParser accepts external content URIs and rejects file and own FileProvider URIs`() {
+        val externalContent = android.net.Uri.parse("content://com.example.gallery/media/42")
+        val privateFile = android.net.Uri.parse("file:///data/data/us.snakepit.gravitywell/databases/gw.db")
+        val ownProvider = android.net.Uri.parse("content://us.snakepit.gravitywell.fileprovider/exports/chat.md")
+        val ownDebugProvider = android.net.Uri.parse("content://us.snakepit.gravitywell.debug.fileprovider/exports/chat.md")
+
+        val multiIntent = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+            putParcelableArrayListExtra(
+                android.content.Intent.EXTRA_STREAM,
+                arrayListOf(externalContent, privateFile, ownProvider, ownDebugProvider),
+            )
+        }
+        val extracted = us.snakepit.gravitywell.service.ShareIntentParser.extract(multiIntent)
+        assertNotNull(extracted)
+        assertEquals(listOf(externalContent), extracted!!.uris)
+
+        val onlyMalicious = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            putExtra(android.content.Intent.EXTRA_STREAM, privateFile)
+        }
+        assertNull(us.snakepit.gravitywell.service.ShareIntentParser.extract(onlyMalicious))
+    }
 }

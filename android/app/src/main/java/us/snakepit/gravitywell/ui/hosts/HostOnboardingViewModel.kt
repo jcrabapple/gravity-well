@@ -24,6 +24,7 @@ import us.snakepit.gravitywell.net.VerificationLegState
 import us.snakepit.gravitywell.net.VerificationLegStatus
 import us.snakepit.gravitywell.security.TokenVault
 import us.snakepit.gravitywell.service.PairingUriParser
+import us.snakepit.gravitywell.service.PendingPairingUri
 
 @Immutable
 data class HostOnboardingUiState(
@@ -35,6 +36,8 @@ data class HostOnboardingUiState(
     val isDebugBuild: Boolean = BuildConfig.DEBUG,
     val urlValidationError: String? = null,
     val showDebugCleartextWarning: Boolean = false,
+    val pendingExternalPairing: PendingPairingUri? = null,
+    val pairedViaExternalIntent: Boolean = false,
     val isRedeemingPairing: Boolean = false,
     val pairingStatusMessage: String? = null,
     val pairingError: String? = null,
@@ -140,6 +143,60 @@ class HostOnboardingController(
     }
 
     /**
+     * Stages a `gravitywell://pair?...` URI received from an external app or browser
+     * without making any network requests until the user explicitly confirms the target URL.
+     */
+    fun stageExternalPairingUri(rawUri: String) {
+        val parsed = PairingUriParser.parse(rawUri)
+        if (parsed == null) {
+            _state.update {
+                it.copy(
+                    pendingExternalPairing = null,
+                    pairingError = "Invalid pairing QR/link. Expected gravitywell://pair?url=...&code=...",
+                    pairingStatusMessage = null,
+                )
+            }
+            return
+        }
+        val validation = UrlSecurityPolicy.validateBaseUrl(parsed.baseUrl, isDebug = isDebugBuild)
+        validation.onFailure { err ->
+            val msg = err.message ?: "Invalid gateway URL in pairing link"
+            _state.update {
+                it.copy(
+                    pendingExternalPairing = null,
+                    urlValidationError = msg,
+                    showDebugCleartextWarning = false,
+                    pairingError = msg,
+                    pairingStatusMessage = null,
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                pendingExternalPairing = parsed,
+                pairingError = null,
+                pairingStatusMessage = null,
+            )
+        }
+    }
+
+    fun confirmExternalPairing(onFinished: (HostVerificationReport?) -> Unit = {}) {
+        val pending = _state.value.pendingExternalPairing ?: return
+        _state.update {
+            it.copy(
+                pendingExternalPairing = null,
+                pairedViaExternalIntent = true,
+            )
+        }
+        redeemParsedPairing(pending, onFinished = onFinished)
+    }
+
+    fun dismissExternalPairing() {
+        _state.update { it.copy(pendingExternalPairing = null) }
+    }
+
+    /**
      * Parses a `gravitywell://pair?url=...&code=...&name=...` URI, redeems the one-time
      * pairing code via `POST /api/pair/redeem`, populates the gateway URL + token, and
      * automatically runs the 3-leg pre-flight check so the user can save with one tap.
@@ -160,6 +217,14 @@ class HostOnboardingController(
             onFinished(null)
             return
         }
+        redeemParsedPairing(parsed, onFinished = onFinished)
+    }
+
+    private fun redeemParsedPairing(
+        parsed: PendingPairingUri,
+        onFinished: (HostVerificationReport?) -> Unit = {},
+    ) {
+        if (_state.value.isRedeemingPairing || _state.value.isRunningPreflight) return
 
         val validation = UrlSecurityPolicy.validateBaseUrl(parsed.baseUrl, isDebug = isDebugBuild)
         val validated = validation.getOrElse { err ->
@@ -343,6 +408,7 @@ class HostOnboardingController(
             ?: report.hello?.agyVersion?.ifBlank { null }
         val now = nowIso()
 
+        val shouldActivate = !snap.pairedViaExternalIntent || cacheStore.listHosts().isEmpty()
         return try {
             tokenVault.putToken(hostId, cleanToken)
             val cached = CachedHost(
@@ -354,7 +420,7 @@ class HostOnboardingController(
                 agyVersion = agyVer,
                 capabilitiesJson = capabilitiesJson,
                 lastCursor = report.hello?.latestCursor ?: existing?.lastCursor ?: 0L,
-                isActive = true,
+                isActive = shouldActivate,
                 createdAt = existing?.createdAt ?: now,
                 lastVerifiedAt = now,
             )

@@ -1,5 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const { mermaidInitMock, mermaidRenderMock } = vi.hoisted(() => ({
+  mermaidInitMock: vi.fn(),
+  mermaidRenderMock: vi.fn(async (_id: string, code: string) => ({
+    svg: `<svg data-testid="rendered-mermaid"><text>${code.split('\n')[0]}</text></svg>`,
+  })),
+}));
+
+vi.mock('mermaid', () => ({
+  default: {
+    initialize: mermaidInitMock,
+    render: mermaidRenderMock,
+  },
+}));
 import { GatewayApiError, GatewayClient } from '../api/client';
 import type { GatewayEvent } from '../api/types';
 import {
@@ -14,7 +28,7 @@ import {
 } from '../components/ChatConsole';
 import { DiffView } from '../components/DiffView';
 import { DockedApprovals } from '../components/DockedApprovals';
-import { MarkdownMessage } from '../components/MarkdownMessage';
+import { MarkdownMessage, _resetMermaidCacheForTest } from '../components/MarkdownMessage';
 
 describe('reduceEventsToTimeline', () => {
   it('merges adjacent chunks and updates tool calls by tool_call_id', () => {
@@ -468,7 +482,7 @@ describe('reduceEventsToTimeline', () => {
     cancelSpy.mockRestore();
   });
 
-  it('Group 3: exports session to Markdown and renders mermaid fence block safely', () => {
+  it('Group 3: exports session to Markdown and renders mermaid fence block safely', async () => {
     expect(buildExportFilename('Auth Flow & Fixes!', 'deadbeef-1234')).toBe('auth-flow-fixes-deadbeef.md');
 
     const md = exportSessionToMarkdown(
@@ -515,9 +529,32 @@ describe('reduceEventsToTimeline', () => {
     expect(md).toContain('## Antigravity');
     expect(md).toContain('> **[COMPACT]** Conversation compacted.');
 
-    render(<MarkdownMessage content={'```mermaid\nflowchart TD\n  A[Start] --> B[Done]\n```'} />);
+    _resetMermaidCacheForTest();
+    mermaidInitMock.mockClear();
+    mermaidRenderMock.mockClear();
+
+    const diagramMd = '```mermaid\nflowchart TD\n  A[Start] --> B[Done]\n```';
+    const { rerender } = render(<MarkdownMessage content={diagramMd} />);
     expect(screen.getByText('mermaid')).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('rendered-mermaid')).toBeInTheDocument();
+    });
+    expect(mermaidInitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        securityLevel: 'strict',
+        suppressErrorRendering: true,
+      })
+    );
+    expect(mermaidRenderMock).toHaveBeenCalledTimes(1);
+
+    // Toggle to Source and force parent re-renders — toggle and render count must survive
+    fireEvent.click(screen.getByRole('button', { name: /Source/i }));
     expect(screen.getByText(/flowchart TD/)).toBeInTheDocument();
+    rerender(<MarkdownMessage content={diagramMd} />);
+    rerender(<MarkdownMessage content={diagramMd} streaming={false} />);
+    expect(screen.getByRole('button', { name: /Diagram/i })).toBeInTheDocument();
+    expect(mermaidRenderMock).toHaveBeenCalledTimes(1);
   });
 });
 

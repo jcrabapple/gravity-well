@@ -139,6 +139,7 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SandboxEnv:
     monkeypatch.setenv("GRAVITY_WELL_AGY_BIN", str(fake_bin))
     monkeypatch.setenv("GRAVITY_WELL_DEFAULT_CWD", str(workspace))
     monkeypatch.setenv("GRAVITY_WELL_ALLOWED_ROOTS", str(home))
+    monkeypatch.setenv("GRAVITY_WELL_PREVENT_SLEEP", "0")
     monkeypatch.setenv(TOKEN_VAR_NAME, tok)
 
     # Inject canary host secrets into parent env to prove child env scrub strips them

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+import os
 
 import pytest
 
@@ -89,7 +90,35 @@ async def test_sleep_inhibitor_refcount_grace_reacquire_and_fail_open() -> None:
     assert inhibitor.is_active is False
     assert spawned[0].terminated is True
 
-    # macOS uses caffeinate -i
+    # Linux uses tail --pid=<pid> when tail is present so child exits if gateway crashes
+    tail_spawned: list[_FakeInhibitorProc] = []
+
+    async def tail_spawn(argv):
+        proc = _FakeInhibitorProc(list(argv))
+        tail_spawned.append(proc)
+        return proc
+
+    tail_inhibitor = SleepInhibitor(
+        enabled=True,
+        grace_seconds=0.0,
+        platform_name="linux",
+        which_fn=lambda name: f"/usr/bin/{name}" if name in ("systemd-inhibit", "tail") else None,
+        spawn_fn=tail_spawn,
+    )
+    await tail_inhibitor.acquire("t-pid")
+    assert tail_spawned[0].argv == [
+        "/usr/bin/systemd-inhibit",
+        "--what=idle:sleep",
+        "--who=gravity-well-gateway",
+        "--why=Active ACP session turn",
+        "/usr/bin/tail",
+        f"--pid={os.getpid()}",
+        "-f",
+        "/dev/null",
+    ]
+    await tail_inhibitor.close()
+
+    # macOS uses caffeinate -i -w <pid> so child exits if gateway crashes
     mac_spawned: list[_FakeInhibitorProc] = []
 
     async def mac_spawn(argv):
@@ -105,7 +134,7 @@ async def test_sleep_inhibitor_refcount_grace_reacquire_and_fail_open() -> None:
         spawn_fn=mac_spawn,
     )
     await mac_inhibitor.acquire("m1")
-    assert mac_spawned[0].argv == ["/usr/bin/caffeinate", "-i"]
+    assert mac_spawned[0].argv == ["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())]
     await mac_inhibitor.close()
     assert mac_spawned[0].terminated is True
 
