@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -365,13 +367,18 @@ class ShellController(
         }
 
         browserWatchJob = scope.launch {
-            browser.state.collect {
-                keepaliveCoordinator.syncServiceState(
-                    context = boundAppContext,
-                    host = host,
-                    attachedSessionId = _state.value.attachedSessionId,
-                )
-            }
+            browser.state
+                .map { st ->
+                    st.sessions.map { Triple(it.sessionId, it.isLive, it.status) }
+                }
+                .distinctUntilChanged()
+                .collect {
+                    keepaliveCoordinator.syncServiceState(
+                        context = boundAppContext,
+                        host = host,
+                        attachedSessionId = _state.value.attachedSessionId,
+                    )
+                }
         }
 
         val ws = GatewayWebSocketClient(
@@ -555,10 +562,10 @@ class ShellController(
         } else {
             existing?.pinnedAt
         }
-        val updatedArchived = if (frame.type == "session_info_update") {
-            frame.payload["archived"]?.jsonPrimitive?.booleanOrNull ?: existing?.isArchived ?: false
-        } else {
-            existing?.isArchived ?: false
+        val updatedArchived = when (frame.type) {
+            "session_started" -> false
+            "session_info_update" -> frame.payload["archived"]?.jsonPrimitive?.booleanOrNull ?: existing?.isArchived ?: false
+            else -> existing?.isArchived ?: false
         }
         cacheStore.upsertSession(
             (existing ?: CachedSession(

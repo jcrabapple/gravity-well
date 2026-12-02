@@ -908,6 +908,107 @@ class KeepaliveAndNotificationTest {
         )
     }
 
+    @Test
+    fun `stop while startForegroundService is in flight defers stop until onStartCommand promotes to foreground`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val shadowApp = shadowOf(app)
+        val dbHelper = GravityWellDbHelper(app, File(tempFolder.root, "fgs_race.db").absolutePath)
+        val cacheStore = OfflineCacheStore(dbHelper)
+        val tokenVault = TokenVault(File(tempFolder.root, "fgs_race_vault.json"), TestAesGcmEngine())
+        val prefs = KeepalivePreferences.get(app)
+        prefs.setKeepaliveEnabled(true)
+        GravityWellRuntime.setForTest(GravityWellRuntime(dbHelper, cacheStore, tokenVault))
+        GravityWellKeepaliveService.resetLifecycleStateForTest()
+        AppForegroundTracker.setShellStreamActive(true)
+
+        val host = CachedHost(
+            hostId = "h_race",
+            label = "aurora-race",
+            baseUrl = "https://aurora.example/",
+            defaultCwd = "/home/jason",
+            isActive = true,
+            createdAt = "2026-12-01T12:00:00Z",
+            lastVerifiedAt = "2026-12-01T12:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        cacheStore.upsertSession(
+            CachedSession(
+                hostId = "h_race",
+                sessionId = "s_resumed",
+                title = "Resumed Session",
+                cwd = "/home/jason",
+                status = "idle",
+                isLive = true,
+                updatedAt = "2026-12-01T12:00:00Z",
+            ),
+        )
+
+        val snap1 = KeepaliveWatchSnapshot(
+            hostId = "h_race",
+            hostLabel = "aurora-race",
+            attachedSessionId = null,
+            liveSessionCount = 1,
+            awaitingGateCount = 0,
+        )
+        val snap2 = snap1.copy(attachedSessionId = "s_resumed", liveSessionCount = 2)
+
+        try {
+            // Drain any prior service intents from earlier tests
+            while (shadowApp.nextStartedService != null) {
+                // drain
+            }
+            while (shadowApp.nextStoppedService != null) {
+                // drain
+            }
+
+            // 1. Rapid startOrUpdate burst coalesces into a single startForegroundService call
+            GravityWellKeepaliveService.startOrUpdate(app, snap1)
+            GravityWellKeepaliveService.startOrUpdate(app, snap2)
+            val startedIntent = shadowApp.nextStartedService
+            assertNotNull("Expected one startForegroundService intent", startedIntent)
+            assertNull("Second rapid startOrUpdate must coalesce instead of spamming FGS starts", shadowApp.nextStartedService)
+
+            // 2. stop() BEFORE onStartCommand runs must NOT call Context.stopService()
+            GravityWellKeepaliveService.stop(app)
+            assertNull(
+                "stop() while FGS start is in flight must not call stopService() (would trigger ForegroundServiceDidNotStartInTimeException)",
+                shadowApp.nextStoppedService,
+            )
+
+            // 3. When the queued onStartCommand finally runs, it MUST promote to foreground before stopSelf
+            val svc = Robolectric.buildService(GravityWellKeepaliveService::class.java).create().get()
+            svc.onStartCommand(startedIntent, 0, 1)
+            assertEquals("Deferred stop must still promote to foreground before stopSelf", 1, svc.foregroundPromotionsForTest)
+            assertTrue("Deferred stop must call stopSelf", shadowOf(svc).isStoppedBySelf)
+            assertFalse(GravityWellKeepaliveService.isRunning)
+            svc.onDestroy()
+
+            // 4. stop() when already stopped must not spam stopService()
+            GravityWellKeepaliveService.stop(app)
+            assertNull("stop() when already stopped should not issue stopService()", shadowApp.nextStoppedService)
+
+            // 5. Normal start -> promote -> stop() DOES issue stopService() cleanly
+            GravityWellKeepaliveService.startOrUpdate(app, snap1)
+            val normalIntent = shadowApp.nextStartedService
+            assertNotNull(normalIntent)
+            val runningSvc = Robolectric.buildService(GravityWellKeepaliveService::class.java).create().get()
+            runningSvc.onStartCommand(normalIntent, 0, 2)
+            assertTrue(GravityWellKeepaliveService.isRunning)
+            assertEquals(1, runningSvc.foregroundPromotionsForTest)
+
+            GravityWellKeepaliveService.stop(app)
+            assertNotNull("stop() after foreground promotion must call stopService()", shadowApp.nextStoppedService)
+            assertFalse(GravityWellKeepaliveService.isRunning)
+            runningSvc.onDestroy()
+        } finally {
+            GravityWellKeepaliveService.resetLifecycleStateForTest()
+            AppForegroundTracker.setShellStreamActive(false)
+            GravityWellRuntime.setForTest(null)
+            prefs.setKeepaliveEnabled(true)
+            dbHelper.close()
+        }
+    }
+
     private fun findAppDir(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").canonicalFile
         while (dir != null) {

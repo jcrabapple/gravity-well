@@ -52,33 +52,52 @@ class GravityWellKeepaliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         val prefs = KeepalivePreferences.get(applicationContext)
-        if (action == ACTION_STOP || !prefs.isKeepaliveEnabled) {
+        val (abortForPendingStop, queuedSnapshot) = synchronized(lifecycleLock) {
+            stopRequestedWhileStarting to latestSnapshot
+        }
+        if (action == ACTION_STOP || !prefs.isKeepaliveEnabled || abortForPendingStop) {
             ensureForegroundBeforeStop()
-            stopKeepaliveSelf()
+            synchronized(lifecycleLock) {
+                pendingFgsStarts = 0
+                stopRequestedWhileStarting = false
+                isForegroundRunning = false
+            }
+            stopKeepaliveSelf(startId)
             return START_NOT_STICKY
         }
 
         val runtime = GravityWellRuntime.get(applicationContext)
-        val hostId = intent?.getStringExtra(EXTRA_HOST_ID)?.ifBlank { null }
+        val hostId = queuedSnapshot?.hostId?.ifBlank { null }
+            ?: intent?.getStringExtra(EXTRA_HOST_ID)?.ifBlank { null }
             ?: runtime.cacheStore.getActiveHost()?.hostId
         val host = hostId?.let { runtime.cacheStore.getHost(it) } ?: runtime.cacheStore.getActiveHost()
         if (host == null) {
             ensureForegroundBeforeStop()
-            stopKeepaliveSelf()
+            synchronized(lifecycleLock) {
+                pendingFgsStarts = 0
+                stopRequestedWhileStarting = false
+                isForegroundRunning = false
+            }
+            stopKeepaliveSelf(startId)
             return START_NOT_STICKY
         }
 
-        val attachedSessionId = intent?.getStringExtra(EXTRA_ATTACHED_SESSION_ID)?.ifBlank { null }
+        val attachedSessionId = queuedSnapshot?.attachedSessionId?.ifBlank { null }
+            ?: intent?.getStringExtra(EXTRA_ATTACHED_SESSION_ID)?.ifBlank { null }
         val coordinator = KeepaliveCoordinator(
             cacheStore = runtime.cacheStore,
             preferences = prefs,
         )
         val computed = coordinator.computeWatchSnapshot(host, attachedSessionId)
-        val liveCount = intent?.getIntExtra(EXTRA_LIVE_COUNT, computed.liveSessionCount)
+        val liveCount = queuedSnapshot?.liveSessionCount
+            ?: intent?.getIntExtra(EXTRA_LIVE_COUNT, computed.liveSessionCount)
             ?: computed.liveSessionCount
-        val gateCount = intent?.getIntExtra(EXTRA_GATE_COUNT, computed.awaitingGateCount)
+        val gateCount = queuedSnapshot?.awaitingGateCount
+            ?: intent?.getIntExtra(EXTRA_GATE_COUNT, computed.awaitingGateCount)
             ?: computed.awaitingGateCount
-        val hostLabel = intent?.getStringExtra(EXTRA_HOST_LABEL)?.ifBlank { null } ?: host.label
+        val hostLabel = queuedSnapshot?.hostLabel?.ifBlank { null }
+            ?: intent?.getStringExtra(EXTRA_HOST_LABEL)?.ifBlank { null }
+            ?: host.label
 
         if (liveCount <= 0 && gateCount <= 0) {
             ensureForegroundBeforeStop(
@@ -88,7 +107,12 @@ class GravityWellKeepaliveService : Service() {
                 liveCount = 0,
                 gateCount = 0,
             )
-            stopKeepaliveSelf()
+            synchronized(lifecycleLock) {
+                pendingFgsStarts = 0
+                stopRequestedWhileStarting = false
+                isForegroundRunning = false
+            }
+            stopKeepaliveSelf(startId)
             return START_NOT_STICKY
         }
 
@@ -109,10 +133,31 @@ class GravityWellKeepaliveService : Service() {
 
         try {
             promoteToForeground(notification, fgsType)
-            runningFlag.set(true)
-            activeStartedHostId = host.hostId
         } catch (_: Exception) {
-            stopKeepaliveSelf()
+            synchronized(lifecycleLock) {
+                pendingFgsStarts = 0
+                stopRequestedWhileStarting = false
+                isForegroundRunning = false
+            }
+            stopKeepaliveSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        val stoppedConcurrently = synchronized(lifecycleLock) {
+            pendingFgsStarts = 0
+            if (stopRequestedWhileStarting) {
+                stopRequestedWhileStarting = false
+                isForegroundRunning = false
+                true
+            } else {
+                isForegroundRunning = true
+                runningFlag.set(true)
+                activeStartedHostId = host.hostId
+                false
+            }
+        }
+        if (stoppedConcurrently) {
+            stopKeepaliveSelf(startId)
             return START_NOT_STICKY
         }
 
@@ -278,9 +323,16 @@ class GravityWellKeepaliveService : Service() {
         fallbackBoundHostId = null
     }
 
-    private fun stopKeepaliveSelf() {
-        runningFlag.set(false)
-        activeStartedHostId = null
+    private fun stopKeepaliveSelf(startId: Int? = null) {
+        synchronized(lifecycleLock) {
+            isForegroundRunning = false
+            runningFlag.set(false)
+            activeStartedHostId = null
+            if (!desiredRunning) {
+                pendingFgsStarts = 0
+                stopRequestedWhileStarting = false
+            }
+        }
         activeHost = null
         activeRuntime = null
         synchronized(fallbackLock) {
@@ -292,12 +344,23 @@ class GravityWellKeepaliveService : Service() {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         }
         GravityWellNotifications.cancelOngoingNotification(this)
-        stopSelf()
+        if (startId != null) {
+            stopSelf(startId)
+        } else {
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
-        runningFlag.set(false)
-        activeStartedHostId = null
+        synchronized(lifecycleLock) {
+            isForegroundRunning = false
+            runningFlag.set(false)
+            activeStartedHostId = null
+            if (!desiredRunning) {
+                pendingFgsStarts = 0
+                stopRequestedWhileStarting = false
+            }
+        }
         activeHost = null
         activeRuntime = null
         synchronized(fallbackLock) {
@@ -319,11 +382,29 @@ class GravityWellKeepaliveService : Service() {
         const val EXTRA_LIVE_COUNT = "us.snakepit.gravitywell.extra.KEEPALIVE_LIVE_COUNT"
         const val EXTRA_GATE_COUNT = "us.snakepit.gravitywell.extra.KEEPALIVE_GATE_COUNT"
 
+        private val lifecycleLock = Any()
         private val runningFlag = AtomicBoolean(false)
         @Volatile private var activeStartedHostId: String? = null
+        private var isForegroundRunning: Boolean = false
+        private var pendingFgsStarts: Int = 0
+        private var desiredRunning: Boolean = false
+        private var stopRequestedWhileStarting: Boolean = false
+        private var latestSnapshot: KeepaliveWatchSnapshot? = null
 
         val isRunning: Boolean
             get() = runningFlag.get()
+
+        internal fun resetLifecycleStateForTest() {
+            synchronized(lifecycleLock) {
+                runningFlag.set(false)
+                activeStartedHostId = null
+                isForegroundRunning = false
+                pendingFgsStarts = 0
+                desiredRunning = false
+                stopRequestedWhileStarting = false
+                latestSnapshot = null
+            }
+        }
 
         fun startOrUpdate(context: Context, snapshot: KeepaliveWatchSnapshot) {
             val appCtx = context.applicationContext
@@ -331,6 +412,47 @@ class GravityWellKeepaliveService : Service() {
                 stop(appCtx)
                 return
             }
+
+            var alreadyForegroundSameHost = false
+            var alreadyForegroundDifferentHost = false
+            var startAlreadyInFlight = false
+            synchronized(lifecycleLock) {
+                desiredRunning = true
+                stopRequestedWhileStarting = false
+                latestSnapshot = snapshot
+                when {
+                    isForegroundRunning && activeStartedHostId == snapshot.hostId -> {
+                        alreadyForegroundSameHost = true
+                    }
+                    isForegroundRunning -> {
+                        alreadyForegroundDifferentHost = true
+                    }
+                    pendingFgsStarts > 0 -> {
+                        startAlreadyInFlight = true
+                    }
+                    else -> {
+                        pendingFgsStarts += 1
+                    }
+                }
+            }
+
+            if (alreadyForegroundSameHost) {
+                // Already in foreground: update ongoing notification directly
+                GravityWellNotifications.postOngoingNotification(
+                    context = appCtx,
+                    hostId = snapshot.hostId,
+                    hostLabel = snapshot.hostLabel,
+                    attachedSessionId = snapshot.attachedSessionId,
+                    liveSessionCount = snapshot.liveSessionCount,
+                    awaitingGateCount = snapshot.awaitingGateCount,
+                )
+                return
+            }
+            if (startAlreadyInFlight) {
+                // A startForegroundService() is already queued; onStartCommand() will read latestSnapshot.
+                return
+            }
+
             val intent = Intent(appCtx, GravityWellKeepaliveService::class.java).apply {
                 action = ACTION_START_OR_UPDATE
                 putExtra(EXTRA_HOST_ID, snapshot.hostId)
@@ -341,8 +463,8 @@ class GravityWellKeepaliveService : Service() {
                 putExtra(EXTRA_LIVE_COUNT, snapshot.liveSessionCount)
                 putExtra(EXTRA_GATE_COUNT, snapshot.awaitingGateCount)
             }
-            if (runningFlag.get()) {
-                // Already in foreground: update ongoing notification directly
+
+            if (alreadyForegroundDifferentHost) {
                 GravityWellNotifications.postOngoingNotification(
                     context = appCtx,
                     hostId = snapshot.hostId,
@@ -351,13 +473,23 @@ class GravityWellKeepaliveService : Service() {
                     liveSessionCount = snapshot.liveSessionCount,
                     awaitingGateCount = snapshot.awaitingGateCount,
                 )
-                if (activeStartedHostId == snapshot.hostId) {
-                    return
+                val updated = runCatching { appCtx.startService(intent) }.isSuccess
+                if (updated) return
+                synchronized(lifecycleLock) {
+                    if (!desiredRunning) return
+                    pendingFgsStarts += 1
                 }
             }
+
             try {
                 ContextCompat.startForegroundService(appCtx, intent)
             } catch (_: Exception) {
+                synchronized(lifecycleLock) {
+                    pendingFgsStarts = (pendingFgsStarts - 1).coerceAtLeast(0)
+                    if (pendingFgsStarts == 0) {
+                        stopRequestedWhileStarting = false
+                    }
+                }
                 // Android 12+ ForegroundServiceStartNotAllowedException when app is background-restricted:
                 // still update ongoing notification if permitted without crashing the app.
                 GravityWellNotifications.postOngoingNotification(
@@ -373,12 +505,36 @@ class GravityWellKeepaliveService : Service() {
 
         fun stop(context: Context) {
             val appCtx = context.applicationContext
-            runningFlag.set(false)
-            activeStartedHostId = null
-            runCatching {
-                appCtx.stopService(Intent(appCtx, GravityWellKeepaliveService::class.java))
+            val shouldCallStopService: Boolean
+            val deferStopUntilOnStart: Boolean
+            synchronized(lifecycleLock) {
+                desiredRunning = false
+                latestSnapshot = null
+                runningFlag.set(false)
+                activeStartedHostId = null
+                if (pendingFgsStarts > 0) {
+                    // Never call Context.stopService() while a startForegroundService() call is
+                    // still in flight; Android tears down the ServiceRecord before onStartCommand()
+                    // can invoke Service.startForeground() and throws ForegroundServiceDidNotStartInTimeException.
+                    // Instead, let onStartCommand() promote to foreground and immediately stopSelf(startId).
+                    stopRequestedWhileStarting = true
+                    deferStopUntilOnStart = true
+                    shouldCallStopService = false
+                } else {
+                    stopRequestedWhileStarting = false
+                    deferStopUntilOnStart = false
+                    shouldCallStopService = isForegroundRunning
+                    isForegroundRunning = false
+                }
             }
-            GravityWellNotifications.cancelOngoingNotification(appCtx)
+            if (shouldCallStopService) {
+                runCatching {
+                    appCtx.stopService(Intent(appCtx, GravityWellKeepaliveService::class.java))
+                }
+            }
+            if (!deferStopUntilOnStart) {
+                GravityWellNotifications.cancelOngoingNotification(appCtx)
+            }
         }
     }
 }
