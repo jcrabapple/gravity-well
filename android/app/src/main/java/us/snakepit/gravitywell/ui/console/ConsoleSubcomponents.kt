@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,7 +52,9 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -59,8 +64,11 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
@@ -103,6 +111,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -1872,6 +1882,7 @@ fun ThumbZoneComposerDock(
     onSelectAtMention: (AtMentionCandidate) -> Unit = {},
     onToggleDictation: () -> Unit = {},
     onToggleVoiceMode: () -> Unit = {},
+    onOpenFullscreenComposer: (() -> Unit)? = null,
     onSubmit: () -> Unit,
 ) {
     val colors = GravityWellTheme.colors
@@ -2119,6 +2130,15 @@ fun ThumbZoneComposerDock(
                         containerColor = if (slashCommands.isNotEmpty()) colors.signalCyan else colors.stratumRaised,
                         onClick = onToggleSlashBar,
                     )
+                    if (onOpenFullscreenComposer != null) {
+                        ComposerActionCircle(
+                            icon = Icons.Rounded.OpenInFull,
+                            contentDescription = "Expand fullscreen composer",
+                            tint = colors.inkSecondary,
+                            containerColor = colors.stratumRaised,
+                            onClick = onOpenFullscreenComposer,
+                        )
+                    }
                 }
 
                 Row(
@@ -2526,6 +2546,489 @@ internal fun formatTokenCompact(tokens: Long): String = when {
     tokens >= 1_000_000L -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0)
     tokens >= 1_000L -> String.format(Locale.US, "%.1fk", tokens / 1_000.0)
     else -> tokens.toString()
+}
+
+// ── Group 1 Ergonomics: Context Rescue Card, Prompt Stepper & Fullscreen Composer ──
+
+@Composable
+fun ContextRescueCard(
+    rescue: ContextRescueState,
+    onCompactNow: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    val accent = if (rescue.isCritical) colors.signalCrimson else colors.signalAmber
+    val bg = if (rescue.isCritical) colors.signalCrimsonDim else colors.signalAmberDim
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.md, vertical = spacing.xs)
+            .clip(shapes.md)
+            .background(bg)
+            .border(spacing.hairlineWidth, accent, shapes.md)
+            .padding(start = spacing.md, end = spacing.xs, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Compress,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(16.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (rescue.isCritical) {
+                    "Context nearly full · ${rescue.percent}%"
+                } else {
+                    "Context ${rescue.percent}% full"
+                },
+                style = type.labelSmallUi,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${ContextRescuePolicy.formatCompactTokens(rescue.usedTokens)} / ${ContextRescuePolicy.formatCompactTokens(rescue.contextSize)} tokens",
+                style = type.monoMicro,
+                color = colors.inkSecondary,
+                maxLines = 1,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(shapes.pill)
+                .background(accent)
+                .clickable(onClick = onCompactNow)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = "/compact",
+                style = type.monoMicro,
+                color = colors.inkInverse,
+            )
+        }
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Dismiss context warning",
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun PromptJumpStepperPill(
+    currentTurnNumber: Int,
+    totalTurns: Int,
+    canJumpPrev: Boolean,
+    canJumpNext: Boolean,
+    onJumpPrev: () -> Unit,
+    onJumpNext: () -> Unit,
+    onOpenOutline: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    Row(
+        modifier = modifier
+            .clip(shapes.pill)
+            .background(colors.stratumRaised.copy(alpha = 0.94f))
+            .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.pill)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(enabled = canJumpPrev, onClick = onJumpPrev),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = "Previous prompt",
+                tint = if (canJumpPrev) colors.inkPrimary else colors.inkMuted.copy(alpha = 0.4f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(shapes.pill)
+                .clickable(onClick = onOpenOutline)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "$currentTurnNumber/$totalTurns",
+                style = type.monoMicro,
+                color = colors.signalCyan,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(enabled = canJumpNext, onClick = onJumpNext),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Next prompt",
+                tint = if (canJumpNext) colors.inkPrimary else colors.inkMuted.copy(alpha = 0.4f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun FullscreenComposerDialog(
+    draftText: String,
+    draftCursorIndex: Int,
+    isTurnActive: Boolean,
+    isSubmitting: Boolean,
+    attachments: List<DraftAttachmentRecord>,
+    attachmentThumbnails: Map<String, ByteArray>,
+    atFileCandidates: List<WorkspaceFileItemDto>,
+    atMentionCandidates: List<AtMentionCandidate> = emptyList(),
+    slashCommands: List<AvailableCommandDto>,
+    isDictating: Boolean = false,
+    onDraftChange: (text: String, cursor: Int) -> Unit,
+    onPickAttachment: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    onToggleSlashBar: () -> Unit,
+    onSelectSlashCommand: (String) -> Unit,
+    onSelectAtFile: (WorkspaceFileItemDto) -> Unit,
+    onSelectAtMention: (AtMentionCandidate) -> Unit = {},
+    onToggleDictation: () -> Unit = {},
+    onSubmitAndClose: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    var fieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = draftText,
+                selection = TextRange(draftCursorIndex.coerceIn(0, draftText.length)),
+            ),
+        )
+    }
+
+    LaunchedEffect(draftText, draftCursorIndex) {
+        if (fieldValue.text != draftText) {
+            fieldValue = TextFieldValue(
+                text = draftText,
+                selection = TextRange(draftCursorIndex.coerceIn(0, draftText.length)),
+            )
+        }
+    }
+
+    val hasReadyContent = draftText.isNotBlank() ||
+        attachments.any { it.state == AttachmentUploadState.READY }
+    val anyUploading = attachments.any { it.state == AttachmentUploadState.UPLOADING }
+    val canSend = hasReadyContent && !anyUploading && !isSubmitting
+    val lineCount = remember(draftText) { if (draftText.isEmpty()) 0 else draftText.count { it == '\n' } + 1 }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.chassisVoid)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            // Top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.stratumBase)
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloseFullscreen,
+                            contentDescription = "Collapse fullscreen composer",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = if (isTurnActive) "Compose follow-up" else "Compose message",
+                            style = type.titleBar,
+                            color = colors.inkPrimary,
+                        )
+                        Text(
+                            text = "${draftText.length} chars · $lineCount ${if (lineCount == 1) "line" else "lines"}",
+                            style = type.monoMicro,
+                            color = colors.inkMuted,
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onSubmitAndClose,
+                    enabled = canSend,
+                    shape = shapes.pill,
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isTurnActive) colors.signalAmber else colors.signalCyan,
+                        contentColor = colors.inkInverse,
+                        disabledContainerColor = colors.stratumRaised,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    contentPadding = PaddingValues(horizontal = spacing.lg, vertical = spacing.xs),
+                    modifier = Modifier
+                        .padding(end = spacing.xs)
+                        .defaultMinSize(minHeight = 40.dp),
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.inkInverse,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isTurnActive) "Queue" else "Send",
+                            style = type.labelUi,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+
+            // Full-height editor
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
+            ) {
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = { next ->
+                        fieldValue = next
+                        onDraftChange(next.text, next.selection.end)
+                    },
+                    textStyle = type.bodyProse.copy(color = colors.inkPrimary),
+                    cursorBrush = SolidColor(colors.signalCyan),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 240.dp),
+                    decorationBox = { innerTextField ->
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (fieldValue.text.isEmpty()) {
+                                Text(
+                                    text = if (isDictating) {
+                                        "Listening... speak your prompt"
+                                    } else {
+                                        "Write a detailed prompt, paste logs, use @file or /command..."
+                                    },
+                                    style = type.bodyProse,
+                                    color = if (isDictating) colors.signalCrimson else colors.inkMuted,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+            }
+
+            // Inline @mention autocomplete
+            val mergedMentions = remember(atMentionCandidates, atFileCandidates) {
+                if (atMentionCandidates.isNotEmpty()) {
+                    atMentionCandidates
+                } else {
+                    atFileCandidates.map { fileItem ->
+                        AtMentionCandidate(
+                            kind = AtMentionKind.FILE,
+                            insertValue = fileItem.path,
+                            title = "@${fileItem.path}",
+                            subtitle = basenameOfPath(fileItem.root),
+                        )
+                    }
+                }
+            }
+            if (mergedMentions.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.md, vertical = spacing.xs)
+                        .heightIn(max = 170.dp)
+                        .clip(shapes.md)
+                        .background(colors.stratumRaised)
+                        .border(spacing.hairlineWidth, colors.signalCyan, shapes.md),
+                ) {
+                    items(mergedMentions, key = { "fs:${it.kind}:${it.insertValue}:${it.subtitle}" }) { cand ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = spacing.touchFloor)
+                                .clickable {
+                                    if (atMentionCandidates.isNotEmpty()) {
+                                        onSelectAtMention(cand)
+                                    } else {
+                                        atFileCandidates.firstOrNull { it.path == cand.insertValue }?.let(onSelectAtFile)
+                                    }
+                                }
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        ) {
+                            Text(
+                                text = cand.title,
+                                style = type.monoCode,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (cand.subtitle.isNotBlank()) {
+                                Text(
+                                    text = cand.subtitle,
+                                    style = type.labelSmallUi,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+                    }
+                }
+            }
+
+            // Inline slash command picker
+            if (slashCommands.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.md, vertical = spacing.xs)
+                        .heightIn(max = 190.dp)
+                        .clip(shapes.md)
+                        .background(colors.stratumRaised)
+                        .border(spacing.hairlineWidth, colors.signalCyan, shapes.md),
+                ) {
+                    items(slashCommands, key = { "fs_cmd:${it.name}" }) { cmd ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = spacing.touchFloor)
+                                .clickable { onSelectSlashCommand(cmd.name) }
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        ) {
+                            Text("/${cmd.name}", style = type.monoCode, color = colors.signalCyan)
+                            if (cmd.description.isNotBlank()) {
+                                Text(
+                                    text = cmd.description,
+                                    style = type.labelSmallUi,
+                                    color = colors.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+                    }
+                }
+            }
+
+            // Attachment preview strip
+            if (attachments.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(attachments, key = { "fs_att:${it.localId}" }) { att ->
+                        AttachmentPreviewChip(
+                            record = att,
+                            thumbnailBytes = attachmentThumbnails[att.localId],
+                            onRemove = { onRemoveAttachment(att.localId) },
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+
+            // Bottom utility bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.stratumBase)
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ComposerActionCircle(
+                        icon = Icons.Rounded.AttachFile,
+                        contentDescription = "Attach file",
+                        tint = colors.inkSecondary,
+                        containerColor = colors.stratumRaised,
+                        onClick = onPickAttachment,
+                    )
+                    ComposerActionCircle(
+                        icon = Icons.Rounded.Code,
+                        contentDescription = "Slash commands",
+                        tint = if (slashCommands.isNotEmpty()) colors.inkInverse else colors.signalCyan,
+                        containerColor = if (slashCommands.isNotEmpty()) colors.signalCyan else colors.stratumRaised,
+                        onClick = onToggleSlashBar,
+                    )
+                }
+                ComposerActionCircle(
+                    icon = Icons.Rounded.Mic,
+                    contentDescription = if (isDictating) "Stop dictation" else "Dictate message",
+                    tint = if (isDictating) colors.inkInverse else colors.inkSecondary,
+                    containerColor = if (isDictating) colors.signalCrimson else colors.stratumRaised,
+                    onClick = onToggleDictation,
+                )
+            }
+        }
+    }
 }
 
 internal fun formatByteSize(bytes: Long): String = when {

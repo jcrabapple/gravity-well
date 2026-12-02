@@ -1552,6 +1552,91 @@ class ConsoleEnginesAndControllerTest {
         assertEquals("Conversation compacted.", fallbackNotice.message)
     }
 
+    @Test
+    fun `ContextRescuePolicy evaluates thresholds, critical escalation, and dismissal re-arming`() {
+        // Below 80% or active turn -> hidden
+        assertNull(ContextRescuePolicy.evaluate(79_000L, 100_000L, isTurnActive = false, dismissedAtPct = null))
+        assertNull(ContextRescuePolicy.evaluate(88_000L, 100_000L, isTurnActive = true, dismissedAtPct = null))
+        assertNull(ContextRescuePolicy.evaluate(0L, 0L, isTurnActive = false, dismissedAtPct = null))
+
+        // 82% -> amber warning
+        val warn = ContextRescuePolicy.evaluate(82_000L, 100_000L, isTurnActive = false, dismissedAtPct = null)
+        assertNotNull(warn)
+        assertEquals(82, warn!!.percent)
+        assertFalse(warn.isCritical)
+
+        // Dismissed at 82% -> stays hidden at 85%, re-arms at 87% (+5%)
+        assertNull(ContextRescuePolicy.evaluate(85_000L, 100_000L, isTurnActive = false, dismissedAtPct = 82))
+        val rearmed = ContextRescuePolicy.evaluate(87_000L, 100_000L, isTurnActive = false, dismissedAtPct = 82)
+        assertNotNull(rearmed)
+        assertEquals(87, rearmed!!.percent)
+        assertFalse(rearmed.isCritical)
+
+        // Crossing into critical (>=90%) immediately re-arms even if delta < 5%
+        val critical = ContextRescuePolicy.evaluate(90_000L, 100_000L, isTurnActive = false, dismissedAtPct = 87)
+        assertNotNull(critical)
+        assertTrue(critical!!.isCritical)
+
+        assertEquals("168k", ContextRescuePolicy.formatCompactTokens(168_000L))
+        assertEquals("1.2M", ContextRescuePolicy.formatCompactTokens(1_200_000L))
+    }
+
+    @Test
+    fun `TurnOutlinePolicy extracts turns, tool counts, and prev next navigation targets`() {
+        val ledger = listOf(
+            LedgerItem.UserTurn(id = "u1", seq = 1, ts = "2026-12-02T05:00:00Z", text = "First prompt\nwith newline"),
+            LedgerItem.ToolCallBlock(
+                id = "t1",
+                seq = 2,
+                ts = "2026-12-02T05:00:01Z",
+                toolCallId = "tc1",
+                title = "read_file",
+                kind = "read",
+                status = "completed",
+                rawInputSummary = "",
+                rawOutputSummary = "",
+            ),
+            LedgerItem.ToolCallBlock(
+                id = "t2",
+                seq = 3,
+                ts = "2026-12-02T05:00:02Z",
+                toolCallId = "tc2",
+                title = "edit_file",
+                kind = "edit",
+                status = "completed",
+                rawInputSummary = "",
+                rawOutputSummary = "",
+            ),
+            LedgerItem.AgentProse(id = "a1", seq = 4, ts = "2026-12-02T05:00:03Z", text = "Done", isStreaming = false),
+            LedgerItem.UserTurn(id = "u2", seq = 5, ts = "2026-12-02T05:01:00Z", text = "Second prompt"),
+            LedgerItem.AgentProse(id = "a2", seq = 6, ts = "2026-12-02T05:01:02Z", text = "Reply 2", isStreaming = false),
+            LedgerItem.UserTurn(id = "u3", seq = 7, ts = "2026-12-02T05:02:00Z", text = "Third prompt"),
+        )
+        val turns = TurnOutlinePolicy.extractTurns(ledger)
+        assertEquals(3, turns.size)
+        assertEquals("First prompt with newline", turns[0].preview)
+        assertEquals(0, turns[0].ledgerIndex)
+        assertEquals(2, turns[0].toolCount)
+        assertTrue(turns[0].hasAgentReply)
+        assertEquals(4, turns[1].ledgerIndex)
+        assertEquals(0, turns[1].toolCount)
+        assertEquals(6, turns[2].ledgerIndex)
+
+        // When scrolled inside turn 1's reply (index 2), prev jumps back to turn 1 header (index 0), next jumps to turn 2 (index 4)
+        assertEquals(0, TurnOutlinePolicy.activeTurnIndex(turns, firstVisibleLedgerIndex = 2))
+        assertEquals("u1", TurnOutlinePolicy.previousTurnTarget(turns, firstVisibleLedgerIndex = 2)?.id)
+        assertEquals("u2", TurnOutlinePolicy.nextTurnTarget(turns, firstVisibleLedgerIndex = 2)?.id)
+
+        // At turn 2 header (index 4), prev jumps to turn 1 (index 0), next jumps to turn 3 (index 6)
+        assertEquals(1, TurnOutlinePolicy.activeTurnIndex(turns, firstVisibleLedgerIndex = 4))
+        assertEquals("u1", TurnOutlinePolicy.previousTurnTarget(turns, firstVisibleLedgerIndex = 4)?.id)
+        assertEquals("u3", TurnOutlinePolicy.nextTurnTarget(turns, firstVisibleLedgerIndex = 4)?.id)
+
+        // At bounds
+        assertNull(TurnOutlinePolicy.previousTurnTarget(turns, firstVisibleLedgerIndex = 0))
+        assertNull(TurnOutlinePolicy.nextTurnTarget(turns, firstVisibleLedgerIndex = 6))
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { GatewayApiError, GatewayClient } from '../api/client';
 import type { GatewayEvent } from '../api/types';
-import { ChatConsole, parseLeadingSlashCommand, reduceEventsToTimeline } from '../components/ChatConsole';
+import {
+  ChatConsole,
+  evaluateContextRescue,
+  extractTurnOutline,
+  parseLeadingSlashCommand,
+  reduceEventsToTimeline,
+} from '../components/ChatConsole';
 import { DiffView } from '../components/DiffView';
 import { DockedApprovals } from '../components/DockedApprovals';
 
@@ -261,6 +267,122 @@ describe('reduceEventsToTimeline', () => {
     expect(screen.queryByText('Compacting conversation…')).toBeNull();
     expect(screen.getByText('COMPACT')).toBeInTheDocument();
     expect(screen.getByText('Conversation compacted (3.1s).')).toBeInTheDocument();
+  });
+
+  it('Group 1 ergonomics: context rescue card, turn outline stepper, and non-destructive fullscreen composer', () => {
+    // Pure helper checks
+    expect(evaluateContextRescue(79000, 100000, false, null)).toBeNull();
+    expect(evaluateContextRescue(84000, 100000, true, null)).toBeNull();
+    expect(evaluateContextRescue(84000, 100000, false, null)).toMatchObject({
+      percent: 84,
+      isCritical: false,
+    });
+    expect(evaluateContextRescue(86000, 100000, false, 84)).toBeNull();
+    expect(evaluateContextRescue(90000, 100000, false, 86)).toMatchObject({
+      percent: 90,
+      isCritical: true,
+    });
+
+    const client = new GatewayClient('tok');
+    const sendPromptSpy = vi
+      .spyOn(client, 'submitPrompt')
+      .mockResolvedValue({ status: 'accepted', turn_id: 't-compact', session_id: 's-ergo' });
+
+    const events: GatewayEvent[] = [
+      {
+        cursor: 1,
+        seq: 1,
+        session_id: 's-ergo',
+        type: 'user_message_chunk',
+        ts: '2026-12-02T05:00:00Z',
+        payload: { text: 'Investigate startup latency' },
+      },
+      {
+        cursor: 2,
+        seq: 2,
+        session_id: 's-ergo',
+        type: 'tool_call',
+        ts: '2026-12-02T05:00:01Z',
+        payload: { tool_call_id: 'tc1', title: 'grep', kind: 'search', status: 'completed' },
+      },
+      {
+        cursor: 3,
+        seq: 3,
+        session_id: 's-ergo',
+        type: 'agent_message_chunk',
+        ts: '2026-12-02T05:00:02Z',
+        payload: { text: 'Found two hotspots.' },
+      },
+      {
+        cursor: 4,
+        seq: 4,
+        session_id: 's-ergo',
+        type: 'user_message_chunk',
+        ts: '2026-12-02T05:01:00Z',
+        payload: { text: 'Fix the first hotspot' },
+      },
+    ];
+    const outline = extractTurnOutline(reduceEventsToTimeline(events));
+    expect(outline).toHaveLength(2);
+    expect(outline[0]).toMatchObject({ turnNumber: 1, toolCount: 1, preview: 'Investigate startup latency' });
+
+    render(
+      <ChatConsole
+        client={client}
+        session={{
+          session_id: 's-ergo',
+          title: 'Ergonomics Test',
+          cwd: '/tmp/repo',
+          status: 'idle',
+          is_live: true,
+          config_options: [],
+          available_models: [],
+          available_commands: [{ name: 'compact', description: 'Compact conversation' }],
+          usage: { used: 84000, size: 100000 },
+          pending_permissions: [],
+          pending_questions: [],
+          queued_followups: [],
+          updated_at: '2026-12-02T05:01:00Z',
+        }}
+        events={events}
+        streamState="live"
+        latestCursor={4}
+        onSessionUpdated={() => {}}
+        onRefreshEvents={() => {}}
+      />
+    );
+
+    // 1. Context rescue card visible at 84%, clicking /compact sends '/compact' and dismisses card
+    expect(screen.getByText('Context 84% full')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '/compact' }));
+    expect(sendPromptSpy).toHaveBeenCalledWith(
+      's-ergo',
+      expect.objectContaining({ text: '/compact', attachment_ids: [] })
+    );
+    expect(screen.queryByText('Context 84% full')).toBeNull();
+
+    // 2. Floating Prompt Jump Stepper shows 2/2 and opens Turn Outline modal
+    const outlineBtn = screen.getByRole('button', { name: 'Open turn outline' });
+    expect(outlineBtn).toHaveTextContent('2/2');
+    fireEvent.click(outlineBtn);
+    expect(screen.getByText('Turn Outline')).toBeInTheDocument();
+    expect(screen.getByText('2 prompts in this chat')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close turn outline' }));
+    expect(screen.queryByText('Turn Outline')).toBeNull();
+
+    // 3. Fullscreen composer preserves draft text non-destructively across open & collapse
+    const mainTextarea = screen.getByPlaceholderText(/Message Antigravity/i);
+    fireEvent.change(mainTextarea, { target: { value: 'Draft spec line 1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Expand fullscreen composer' }));
+    const fsTextarea = screen.getByPlaceholderText(/Write a detailed prompt/i) as HTMLTextAreaElement;
+    expect(fsTextarea.value).toBe('Draft spec line 1');
+    fireEvent.change(fsTextarea, { target: { value: 'Draft spec line 1\nLine 2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse fullscreen composer' }));
+    expect((screen.getByPlaceholderText(/Message Antigravity/i) as HTMLTextAreaElement).value).toBe(
+      'Draft spec line 1\nLine 2'
+    );
+
+    sendPromptSpy.mockRestore();
   });
 });
 

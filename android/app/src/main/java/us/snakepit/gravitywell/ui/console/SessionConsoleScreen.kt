@@ -183,6 +183,9 @@ fun SessionConsoleScreen(
     var lastHandledScrollToken by remember(state.session.sessionId) { mutableLongStateOf(state.scrollToBottomToken) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var stepsChecklistExpanded by remember { mutableStateOf(false) }
+    var showTurnOutlineSheet by remember(state.session.sessionId) { mutableStateOf(false) }
+    var showFullscreenComposer by remember(state.session.sessionId) { mutableStateOf(false) }
+    var dismissedRescueAtPct by remember(state.session.sessionId) { mutableStateOf<Int?>(null) }
     var pendingMicAction by remember { mutableStateOf<String?>(null) }
     var dictationBaseDraft by remember { mutableStateOf("") }
     var lastSpokenProseId by remember { mutableStateOf<String?>(null) }
@@ -456,6 +459,56 @@ fun SessionConsoleScreen(
         lastObservedLedgerSize = currentSize
     }
 
+    val userTurns = remember(state.session.ledger) {
+        TurnOutlinePolicy.extractTurns(state.session.ledger)
+    }
+    val currentVisibleLedgerIndex by remember {
+        derivedStateOf { listState.firstVisibleItemIndex }
+    }
+    val activeTurnIndex = remember(userTurns, currentVisibleLedgerIndex) {
+        TurnOutlinePolicy.activeTurnIndex(userTurns, currentVisibleLedgerIndex)
+    }
+    val prevTurnTarget = remember(userTurns, currentVisibleLedgerIndex) {
+        TurnOutlinePolicy.previousTurnTarget(userTurns, currentVisibleLedgerIndex)
+    }
+    val nextTurnTarget = remember(userTurns, currentVisibleLedgerIndex) {
+        TurnOutlinePolicy.nextTurnTarget(userTurns, currentVisibleLedgerIndex)
+    }
+
+    val usageUsedTokens = state.session.usage.used
+    val usageContextSize = state.session.usage.size
+    LaunchedEffect(usageUsedTokens, usageContextSize) {
+        if (usageContextSize > 0L && (usageUsedTokens * 100L / usageContextSize) < ContextRescuePolicy.WARNING_THRESHOLD_PCT) {
+            dismissedRescueAtPct = null
+        }
+    }
+    val contextRescue = remember(
+        usageUsedTokens,
+        usageContextSize,
+        state.session.isTurnActive,
+        dismissedRescueAtPct,
+    ) {
+        ContextRescuePolicy.evaluate(
+            usedTokens = usageUsedTokens,
+            contextSize = usageContextSize,
+            isTurnActive = state.session.isTurnActive,
+            dismissedAtPct = dismissedRescueAtPct,
+        )
+    }
+
+    fun jumpToLedgerIndex(targetIdx: Int) {
+        if (targetIdx < 0 || targetIdx >= state.session.ledger.size) return
+        uiScope.launch {
+            stickToBottom = false
+            programmaticScrollDepth++
+            try {
+                listState.animateScrollToItem(targetIdx)
+            } finally {
+                programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -682,6 +735,26 @@ fun SessionConsoleScreen(
                 }
             }
 
+            // Floating Prompt Jump Stepper (shown when conversation has 2+ user turns)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = userTurns.size >= 2,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = spacing.sm, end = spacing.md),
+            ) {
+                PromptJumpStepperPill(
+                    currentTurnNumber = (activeTurnIndex + 1).coerceIn(1, userTurns.size.coerceAtLeast(1)),
+                    totalTurns = userTurns.size,
+                    canJumpPrev = prevTurnTarget != null,
+                    canJumpNext = nextTurnTarget != null,
+                    onJumpPrev = { prevTurnTarget?.let { jumpToLedgerIndex(it.ledgerIndex) } },
+                    onJumpNext = { nextTurnTarget?.let { jumpToLedgerIndex(it.ledgerIndex) } },
+                    onOpenOutline = { showTurnOutlineSheet = true },
+                )
+            }
+
             androidx.compose.animation.AnimatedVisibility(
                 visible = !isNearBottom && !stickToBottom && state.session.ledger.isNotEmpty(),
                 enter = fadeIn(),
@@ -804,6 +877,31 @@ fun SessionConsoleScreen(
             )
         }
 
+        // 5d. Context-Limit /compact Rescue Card
+        if (contextRescue != null) {
+            ContextRescueCard(
+                rescue = contextRescue,
+                onCompactNow = {
+                    dismissedRescueAtPct = contextRescue.percent
+                    onCompactNow()
+                    uiScope.launch {
+                        if (state.session.ledger.isNotEmpty()) {
+                            stickToBottom = true
+                            programmaticScrollDepth++
+                            try {
+                                listState.animateScrollToItem(
+                                    ConsoleScrollPolicy.bottomAnchorIndex(state.session.ledger.size),
+                                )
+                            } finally {
+                                programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
+                            }
+                        }
+                    }
+                },
+                onDismiss = { dismissedRescueAtPct = contextRescue.percent },
+            )
+        }
+
         // 6. Two-Tier Rounded Chat Composer Dock
         ThumbZoneComposerDock(
             draftText = state.draftText,
@@ -826,7 +924,48 @@ fun SessionConsoleScreen(
             onSelectAtMention = onSelectAtMention,
             onToggleDictation = { requestOrRunMicAction("dictate") },
             onToggleVoiceMode = { requestOrRunMicAction("voice") },
+            onOpenFullscreenComposer = { showFullscreenComposer = true },
             onSubmit = onSubmitPrompt,
+        )
+    }
+
+    if (showTurnOutlineSheet && userTurns.isNotEmpty()) {
+        TurnOutlineSheet(
+            turns = userTurns,
+            activeTurnIndex = activeTurnIndex,
+            onSelectTurn = { entry ->
+                showTurnOutlineSheet = false
+                jumpToLedgerIndex(entry.ledgerIndex)
+            },
+            onDismiss = { showTurnOutlineSheet = false },
+        )
+    }
+
+    if (showFullscreenComposer) {
+        FullscreenComposerDialog(
+            draftText = state.draftText,
+            draftCursorIndex = state.draftCursorIndex,
+            isTurnActive = state.session.isTurnActive,
+            isSubmitting = state.isSubmittingPrompt,
+            attachments = state.draftAttachments,
+            attachmentThumbnails = state.attachmentThumbnails,
+            atFileCandidates = state.atFileCandidates,
+            atMentionCandidates = state.atMentionCandidates,
+            slashCommands = slashCommands,
+            isDictating = voiceState.isDictating,
+            onDraftChange = onDraftChange,
+            onPickAttachment = { filePickerLauncher.launch(arrayOf("*/*")) },
+            onRemoveAttachment = onRemoveAttachment,
+            onToggleSlashBar = onToggleSlashBar,
+            onSelectSlashCommand = onSelectSlashCommand,
+            onSelectAtFile = onSelectAtFile,
+            onSelectAtMention = onSelectAtMention,
+            onToggleDictation = { requestOrRunMicAction("dictate") },
+            onSubmitAndClose = {
+                showFullscreenComposer = false
+                onSubmitPrompt()
+            },
+            onDismiss = { showFullscreenComposer = false },
         )
     }
 

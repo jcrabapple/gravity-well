@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Circle,
   Copy,
   Edit3,
@@ -17,13 +18,16 @@ import {
   GitFork,
   ListChecks,
   Loader2,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   MoreVertical,
   Paperclip,
   Pin,
   Play,
   Quote,
+  Search,
   Send,
   Shield,
   ShieldAlert,
@@ -90,6 +94,76 @@ export interface PlanStepItem {
 }
 
 const LEADING_SLASH_COMMAND_RE = /^\/([A-Za-z][A-Za-z0-9_-]{0,63})(?:\s|$)/;
+
+export interface ContextRescueInfo {
+  percent: number;
+  usedTokens: number;
+  contextSize: number;
+  isCritical: boolean;
+}
+
+export const CONTEXT_RESCUE_WARNING_PCT = 80;
+export const CONTEXT_RESCUE_CRITICAL_PCT = 90;
+export const CONTEXT_RESCUE_REARM_STEP_PCT = 5;
+
+export function evaluateContextRescue(
+  usedTokens: number,
+  contextSize: number,
+  isRunning: boolean,
+  dismissedAtPct: number | null
+): ContextRescueInfo | null {
+  if (contextSize <= 0 || usedTokens <= 0 || isRunning) return null;
+  const percent = Math.min(100, Math.max(0, Math.round((usedTokens / contextSize) * 100)));
+  if (percent < CONTEXT_RESCUE_WARNING_PCT) return null;
+  if (dismissedAtPct != null) {
+    const crossedCritical =
+      dismissedAtPct < CONTEXT_RESCUE_CRITICAL_PCT && percent >= CONTEXT_RESCUE_CRITICAL_PCT;
+    const climbedEnough = percent >= dismissedAtPct + CONTEXT_RESCUE_REARM_STEP_PCT;
+    if (!crossedCritical && !climbedEnough) return null;
+  }
+  return {
+    percent,
+    usedTokens,
+    contextSize,
+    isCritical: percent >= CONTEXT_RESCUE_CRITICAL_PCT,
+  };
+}
+
+export interface TurnOutlineItem {
+  turnNumber: number;
+  timelineIndex: number;
+  id: string;
+  preview: string;
+  ts: string;
+  toolCount: number;
+}
+
+export function extractTurnOutline(timeline: TimelineEntry[]): TurnOutlineItem[] {
+  const turns: TurnOutlineItem[] = [];
+  for (let i = 0; i < timeline.length; i++) {
+    const entry = timeline[i];
+    if (entry.kind !== 'user') continue;
+    let toolCount = 0;
+    for (let j = i + 1; j < timeline.length && timeline[j].kind !== 'user'; j++) {
+      if (timeline[j].kind === 'tool') toolCount++;
+    }
+    const cleaned = entry.text.replace(/\s+/g, ' ').trim();
+    const preview =
+      cleaned ||
+      (entry.attachments && entry.attachments.length > 0
+        ? `[${entry.attachments.length} attachment${entry.attachments.length === 1 ? '' : 's'}]`
+        : '(empty prompt)');
+    turns.push({
+      turnNumber: turns.length + 1,
+      timelineIndex: i,
+      id: entry.id,
+      preview: preview.slice(0, 160),
+      ts: entry.ts || '',
+      toolCount,
+    });
+  }
+  return turns;
+}
 
 export function parseLeadingSlashCommand(text: string): string | null {
   const trimmed = text.trim();
@@ -569,6 +643,11 @@ export function ChatConsole({
   const [editingQueueText, setEditingQueueText] = useState('');
   const [stepsExpanded, setStepsExpanded] = useState(false);
   const [showJumpBottom, setShowJumpBottom] = useState(false);
+  const [turnOutlineOpen, setTurnOutlineOpen] = useState(false);
+  const [turnOutlineFilter, setTurnOutlineFilter] = useState('');
+  const [activeTurnIdx, setActiveTurnIdx] = useState(0);
+  const [fullscreenComposerOpen, setFullscreenComposerOpen] = useState(false);
+  const [dismissedRescueAtPct, setDismissedRescueAtPct] = useState<number | null>(null);
 
   const [dictating, setDictating] = useState(false);
   const dictationRef = useRef<BrowserSpeechRecognition | null>(null);
@@ -588,8 +667,11 @@ export function ChatConsole({
   const stickToBottomRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fullscreenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const userTurnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const timeline = useMemo(() => reduceEventsToTimeline(events), [events]);
+  const userTurns = useMemo(() => extractTurnOutline(timeline), [timeline]);
   const planSteps = useMemo(() => extractLatestPlanSteps(timeline), [timeline]);
   const liveDelegations = useMemo(() => extractLiveDelegations(timeline), [timeline]);
 
@@ -670,6 +752,39 @@ export function ChatConsole({
     }
   }, [timeline.length, events.length, session.session_id]);
 
+  // Reset per-session ergonomic UI states
+  useEffect(() => {
+    setDismissedRescueAtPct(null);
+    setTurnOutlineOpen(false);
+    setTurnOutlineFilter('');
+    setFullscreenComposerOpen(false);
+  }, [session.session_id]);
+
+  // Keep active turn synced to latest when pinned to bottom
+  useEffect(() => {
+    if (userTurns.length === 0) {
+      setActiveTurnIdx(0);
+    } else if (stickToBottomRef.current) {
+      setActiveTurnIdx(userTurns.length - 1);
+    } else {
+      setActiveTurnIdx((prev) => Math.min(prev, userTurns.length - 1));
+    }
+  }, [userTurns.length]);
+
+  // Focus fullscreen editor & support Escape to collapse non-destructively
+  useEffect(() => {
+    if (!fullscreenComposerOpen) return;
+    window.setTimeout(() => fullscreenTextareaRef.current?.focus(), 0);
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setFullscreenComposerOpen(false);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullscreenComposerOpen]);
+
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
@@ -677,14 +792,44 @@ export function ChatConsole({
     const nearBottom = distance < 80;
     stickToBottomRef.current = nearBottom;
     setShowJumpBottom(!nearBottom && el.scrollHeight > el.clientHeight + 160);
+
+    if (userTurns.length >= 2) {
+      const containerTop = el.getBoundingClientRect().top + 24;
+      let currentIdx = 0;
+      for (let i = 0; i < userTurns.length; i++) {
+        const node = userTurnRefs.current.get(userTurns[i].id);
+        if (node && node.getBoundingClientRect().top <= containerTop) {
+          currentIdx = i;
+        }
+      }
+      setActiveTurnIdx(currentIdx);
+    }
+  }
+
+  function jumpToTurn(turnIdx: number) {
+    if (turnIdx < 0 || turnIdx >= userTurns.length) return;
+    const target = userTurns[turnIdx];
+    const node = userTurnRefs.current.get(target.id);
+    stickToBottomRef.current = false;
+    setActiveTurnIdx(turnIdx);
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   function jumpToLatest() {
     const el = scrollRef.current;
     if (!el) return;
     stickToBottomRef.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
     setShowJumpBottom(false);
+    if (userTurns.length > 0) {
+      setActiveTurnIdx(userTurns.length - 1);
+    }
   }
 
   // Detect mid-text @mention or leading /slash autocomplete triggers
@@ -1028,6 +1173,25 @@ export function ChatConsole({
         : 'bg-signal-cyan';
 
   const isRunning = session.status === 'running' || session.status === 'starting';
+
+  useEffect(() => {
+    if (usageSize > 0 && usagePct < CONTEXT_RESCUE_WARNING_PCT) {
+      setDismissedRescueAtPct(null);
+    }
+  }, [usageSize, usagePct]);
+
+  const contextRescue = useMemo(
+    () => evaluateContextRescue(usageUsed, usageSize, isRunning, dismissedRescueAtPct),
+    [usageUsed, usageSize, isRunning, dismissedRescueAtPct]
+  );
+
+  const filteredOutlineTurns = useMemo(() => {
+    const q = turnOutlineFilter.trim().toLowerCase();
+    if (!q) return userTurns;
+    return userTurns.filter(
+      (t) => t.preview.toLowerCase().includes(q) || `#${t.turnNumber}`.includes(q)
+    );
+  }, [userTurns, turnOutlineFilter]);
   const uploadingAny = pendingAttachments.some((a) => a.status === 'uploading');
   const readyAttachmentCount = pendingAttachments.filter((a) => a.status === 'uploaded').length;
 
@@ -1617,7 +1781,15 @@ export function ChatConsole({
               }
               if (entry.kind === 'user') {
                 return (
-                  <div key={entry.id} className="flex justify-end group">
+                  <div
+                    key={entry.id}
+                    ref={(el) => {
+                      if (el) userTurnRefs.current.set(entry.id, el);
+                      else userTurnRefs.current.delete(entry.id);
+                    }}
+                    data-user-turn-id={entry.id}
+                    className="flex justify-end group"
+                  >
                     <div className="max-w-[85%] sm:max-w-[75%] space-y-1">
                       <div className="rounded-[20px] rounded-br-[6px] bg-stratum-user border border-hairline px-4 py-2.5 text-[15px] leading-[22px] text-ink-primary whitespace-pre-wrap space-y-1.5">
                         {entry.attachments && entry.attachments.length > 0 && (
@@ -1720,6 +1892,41 @@ export function ChatConsole({
             );
           })()}
         </div>
+
+        {/* Floating Prompt Jump Stepper (shown when conversation has 2+ user turns) */}
+        {userTurns.length >= 2 && (
+          <div className="absolute top-3 right-4 z-10 inline-flex items-center rounded-full bg-stratum-raised/95 border border-hairline-strong p-0.5 backdrop-blur-sm">
+            <button
+              type="button"
+              disabled={activeTurnIdx <= 0}
+              onClick={() => jumpToTurn(activeTurnIdx - 1)}
+              aria-label="Previous prompt"
+              title="Previous prompt"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-ink-primary hover:bg-stratum-base disabled:opacity-35"
+            >
+              <ChevronUp className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTurnOutlineOpen(true)}
+              aria-label="Open turn outline"
+              title="Open turn outline"
+              className="px-2 h-7 rounded-full text-[11px] font-mono tnum text-signal-cyan hover:bg-stratum-base"
+            >
+              {Math.min(activeTurnIdx + 1, userTurns.length)}/{userTurns.length}
+            </button>
+            <button
+              type="button"
+              disabled={activeTurnIdx >= userTurns.length - 1}
+              onClick={() => jumpToTurn(activeTurnIdx + 1)}
+              aria-label="Next prompt"
+              title="Next prompt"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-ink-primary hover:bg-stratum-base disabled:opacity-35"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Floating Jump-to-Latest Button */}
         {showJumpBottom && (
@@ -1880,6 +2087,57 @@ export function ChatConsole({
           }}
           onClose={() => setVoiceModeOpen(false)}
         />
+      )}
+
+      {/* Context-Limit /compact Rescue Card */}
+      {contextRescue && (
+        <div
+          className={`shrink-0 px-3 sm:px-4 py-2 border-t flex items-center justify-between gap-2 ${
+            contextRescue.isCritical
+              ? 'bg-signal-crimson-dim/60 border-signal-crimson/50'
+              : 'bg-signal-amber-dim/50 border-signal-amber/40'
+          }`}
+        >
+          <div className="min-w-0">
+            <div
+              className={`text-xs font-mono font-medium ${
+                contextRescue.isCritical ? 'text-signal-crimson' : 'text-signal-amber'
+              }`}
+            >
+              {contextRescue.isCritical
+                ? `Context nearly full · ${contextRescue.percent}%`
+                : `Context ${contextRescue.percent}% full`}
+            </div>
+            <div className="text-[11px] font-mono text-ink-secondary tnum">
+              {formatTokenCount(contextRescue.usedTokens)} / {formatTokenCount(contextRescue.contextSize)} tokens
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedRescueAtPct(contextRescue.percent);
+                void sendTextPrompt('/compact').catch((err) => {
+                  setErrorBanner(err instanceof Error ? err.message : 'Failed to run /compact');
+                });
+                jumpToLatest();
+              }}
+              className={`h-7 px-3 rounded-full text-[11px] font-mono font-semibold text-ink-inverse ${
+                contextRescue.isCritical ? 'bg-signal-crimson' : 'bg-signal-amber'
+              }`}
+            >
+              /compact
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedRescueAtPct(contextRescue.percent)}
+              aria-label="Dismiss context warning"
+              className="p-1 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Composer */}
@@ -2047,6 +2305,16 @@ export function ChatConsole({
             <Slash className="w-4 h-4" />
           </button>
 
+          <button
+            type="button"
+            onClick={() => setFullscreenComposerOpen(true)}
+            title="Expand fullscreen composer"
+            aria-label="Expand fullscreen composer"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary shrink-0"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
+
           <textarea
             ref={textareaRef}
             rows={1}
@@ -2179,6 +2447,204 @@ export function ChatConsole({
                 ))
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Turn Outline Modal */}
+      {turnOutlineOpen && userTurns.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setTurnOutlineOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg max-h-[80vh] rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-ink-primary">Turn Outline</h3>
+                <p className="text-[11px] font-mono text-ink-muted">
+                  {userTurns.length} {userTurns.length === 1 ? 'prompt' : 'prompts'} in this chat
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTurnOutlineOpen(false)}
+                aria-label="Close turn outline"
+                className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {userTurns.length >= 6 && (
+              <div className="px-4 pt-3">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={turnOutlineFilter}
+                    onChange={(e) => setTurnOutlineFilter(e.target.value)}
+                    placeholder="Filter prompts…"
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none text-xs text-ink-primary placeholder:text-ink-muted"
+                  />
+                </div>
+              </div>
+            )}
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {filteredOutlineTurns.length === 0 ? (
+                <p className="text-xs text-ink-muted text-center py-6">No matching prompts.</p>
+              ) : (
+                filteredOutlineTurns.map((turn) => {
+                  const idx = turn.turnNumber - 1;
+                  const isActive = idx === activeTurnIdx;
+                  return (
+                    <button
+                      key={turn.id}
+                      type="button"
+                      onClick={() => {
+                        setTurnOutlineOpen(false);
+                        jumpToTurn(idx);
+                      }}
+                      className={`w-full text-left rounded-xl px-3 py-2.5 border flex items-start gap-2.5 transition-colors ${
+                        isActive
+                          ? 'bg-signal-cyan-dim/40 border-signal-cyan/60'
+                          : 'bg-chassis-void border-hairline hover:border-hairline-strong'
+                      }`}
+                    >
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono shrink-0 ${
+                          isActive
+                            ? 'bg-signal-cyan text-ink-inverse font-semibold'
+                            : 'bg-stratum-raised text-ink-secondary'
+                        }`}
+                      >
+                        #{turn.turnNumber}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-xs text-ink-primary line-clamp-2">{turn.preview}</div>
+                        <div className="flex items-center gap-2 text-[10.5px] font-mono text-ink-muted">
+                          {turn.ts && <span>{new Date(turn.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+                          {turn.toolCount > 0 && (
+                            <span className="text-signal-cyan">
+                              {turn.toolCount} {turn.toolCount === 1 ? 'tool' : 'tools'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Composer Modal */}
+      {fullscreenComposerOpen && (
+        <div className="fixed inset-0 z-50 bg-chassis-void flex flex-col">
+          <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-stratum-base border-b border-hairline flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setFullscreenComposerOpen(false)}
+                aria-label="Collapse fullscreen composer"
+                title="Collapse fullscreen composer (Esc)"
+                className="p-2 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+              >
+                <Minimize2 className="w-4 h-4" />
+              </button>
+              <div>
+                <h3 className="text-sm font-semibold text-ink-primary">
+                  {isRunning ? 'Compose follow-up' : 'Compose message'}
+                </h3>
+                <p className="text-[11px] font-mono text-ink-muted tnum">
+                  {draft.length} chars · {draft ? draft.split('\n').length : 0}{' '}
+                  {(draft ? draft.split('\n').length : 0) === 1 ? 'line' : 'lines'} · Ctrl+Enter to send
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={sending || uploadingAny || (!draft.trim() && readyAttachmentCount === 0)}
+              onClick={() => {
+                setFullscreenComposerOpen(false);
+                void handleSend();
+              }}
+              className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-mono font-semibold inline-flex items-center gap-1.5 disabled:opacity-35"
+            >
+              {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              {isRunning ? 'Queue' : 'Send'}
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 p-4 flex flex-col relative">
+            <textarea
+              ref={fullscreenTextareaRef}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setCursorPos(e.target.selectionStart ?? e.target.value.length);
+              }}
+              onClick={(e) =>
+                setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+              }
+              onKeyUp={(e) =>
+                setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+              }
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  setFullscreenComposerOpen(false);
+                  void handleSend();
+                }
+              }}
+              placeholder="Write a detailed prompt, paste logs, use @file or /command…"
+              className="flex-1 w-full rounded-2xl bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
+            />
+          </div>
+
+          <div className="shrink-0 px-4 py-2.5 bg-stratum-base border-t border-hairline flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!session.is_live || uploadingAny}
+                onClick={() => fileInputRef.current?.click()}
+                title="Attach file (<= 10 MiB)"
+                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary disabled:opacity-40"
+              >
+                <Paperclip className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft((prev) => (prev.startsWith('/') ? prev : `/${prev}`));
+                  fullscreenTextareaRef.current?.focus();
+                }}
+                title="Insert / slash command"
+                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+              >
+                <Slash className="w-4 h-4" />
+              </button>
+              {pendingAttachments.length > 0 && (
+                <span className="text-[11px] font-mono text-ink-muted">
+                  {pendingAttachments.length} attached
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={toggleDictation}
+              title={dictating ? 'Stop dictation' : 'Dictate prompt'}
+              className={`w-9 h-9 rounded-full border flex items-center justify-center ${
+                dictating
+                  ? 'bg-signal-crimson-dim border-signal-crimson text-signal-crimson animate-pulse'
+                  : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+              }`}
+            >
+              {dictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
           </div>
         </div>
       )}

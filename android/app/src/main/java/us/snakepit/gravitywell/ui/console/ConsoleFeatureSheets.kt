@@ -1056,3 +1056,163 @@ fun SwarmBoardSheet(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TurnOutlineSheet(
+    turns: List<TurnOutlineEntry>,
+    activeTurnIndex: Int,
+    onSelectTurn: (TurnOutlineEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    var filterQuery by remember { mutableStateOf("") }
+
+    val filteredTurns = remember(turns, filterQuery) {
+        val q = filterQuery.trim().lowercase()
+        if (q.isEmpty()) turns else turns.filter { it.preview.lowercase().contains(q) || "#${it.turnNumber}".contains(q) }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.stratumBase,
+        contentColor = colors.inkPrimary,
+        tonalElevation = spacing.elevationZero,
+        shape = shapes.sheetTop,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 240.dp, max = 600.dp)
+                .padding(horizontal = spacing.lg, vertical = spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text("Turn Outline", style = type.titleBar, color = colors.inkPrimary)
+                    Text(
+                        text = "${turns.size} ${if (turns.size == 1) "prompt" else "prompts"} in this chat",
+                        style = type.monoMicro,
+                        color = colors.inkMuted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close turn outline", tint = colors.inkSecondary)
+                }
+            }
+
+            if (turns.size >= 6) {
+                OutlinedTextField(
+                    value = filterQuery,
+                    onValueChange = { filterQuery = it },
+                    placeholder = { Text("Filter prompts...", style = type.bodyCompact, color = colors.inkMuted) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    singleLine = true,
+                    textStyle = type.bodyCompact,
+                    shape = shapes.sm,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.stratumWell,
+                        unfocusedContainerColor = colors.stratumWell,
+                        focusedBorderColor = colors.signalCyan,
+                        unfocusedBorderColor = colors.hairline,
+                        focusedTextColor = colors.inkPrimary,
+                        unfocusedTextColor = colors.inkPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (filteredTurns.isEmpty()) {
+                Text(
+                    text = "No matching prompts.",
+                    style = type.bodyCompact,
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(vertical = spacing.lg),
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    modifier = Modifier.weight(1f, fill = false),
+                ) {
+                    items(filteredTurns, key = { it.id }) { turn ->
+                        val isActive = turn.turnNumber - 1 == activeTurnIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.md)
+                                .background(if (isActive) colors.signalCyanDim else colors.stratumWell)
+                                .border(
+                                    width = spacing.hairlineWidth,
+                                    color = if (isActive) colors.signalCyan else colors.hairline,
+                                    shape = shapes.md,
+                                )
+                                .clickable { onSelectTurn(turn) }
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.pill)
+                                    .background(if (isActive) colors.signalCyan else colors.stratumRaised)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "#${turn.turnNumber}",
+                                    style = type.monoMicro,
+                                    color = if (isActive) colors.inkInverse else colors.inkSecondary,
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = turn.preview,
+                                    style = type.bodyCompact,
+                                    color = colors.inkPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (turn.ts.isNotBlank()) {
+                                        Text(
+                                            text = compactTimestamp(turn.ts),
+                                            style = type.monoMicro,
+                                            color = colors.inkMuted,
+                                        )
+                                    }
+                                    if (turn.toolCount > 0) {
+                                        Text(
+                                            text = "${turn.toolCount} ${if (turn.toolCount == 1) "tool" else "tools"}",
+                                            style = type.monoMicro,
+                                            color = colors.signalCyan,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(spacing.sm))
+        }
+    }
+}
