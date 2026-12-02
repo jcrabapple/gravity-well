@@ -452,6 +452,7 @@ If `after > 0` and `after < (min_cursor_retained - 1)`, sets `"truncated": true`
 | `question_resolved` | Broker | `request_id`, `action`, `answers` |
 | `queue_updated` | Queue Manager | `items`, `paused` |
 | `system_notice` | Supervisor (silent `/` commands) | `label`, `message`, `command?`, `tone` (`"info" \| "warning" \| "error"`), `stop_reason?` |
+| `turn_stalled` | Supervisor turn watchdog (`GRAVITY_WELL_STALL_ALERT_SECONDS`, default `180`, suppressed while awaiting approval/question) | `turn_id`, `idle_seconds`, `threshold_seconds`, `message` |
 | `turn_completed` | ACP `session/prompt` result | `turn_id`, `stop_reason`, `usage`, `command?`, `notice?` |
 | `session_closed` | Supervisor | `exit_code`, `reason` |
 | `presence_update` | Observatory (on `/api/ws`) | `external_sessions`, `active_count` |

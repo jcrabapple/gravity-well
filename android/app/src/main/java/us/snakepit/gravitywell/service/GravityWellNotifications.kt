@@ -509,6 +509,67 @@ object GravityWellNotifications {
         manager.cancel(notificationIdForQuickNote(noteId))
     }
 
+    fun notificationIdForStall(hostId: String, sessionId: String): Int {
+        val rawHash = "stall|$hostId|$sessionId".hashCode()
+        val positive = (rawHash and 0x7fffffff)
+        return 50_000 + (positive % 1_000_000)
+    }
+
+    fun postTurnStallNotification(
+        context: Context,
+        hostId: String,
+        sessionId: String,
+        sessionTitle: String,
+        message: String,
+    ): Boolean {
+        ensureChannels(context)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        val safeTitle = sanitizeSummaryText(sessionTitle).ifBlank { "Active Session" }
+        val safeBody = sanitizeSummaryText(message).ifBlank { "Turn has been quiet — still running." }
+        val notifId = notificationIdForStall(hostId, sessionId)
+        val contentPi = buildMainActivityPendingIntent(
+            context = context,
+            hostId = hostId,
+            sessionId = sessionId,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_APPROVALS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Turn Quiet · $safeTitle")
+            .setContentText(safeBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
+            .setContentIntent(contentPi)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        if (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return try {
+                manager.notify(notifId, notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+        return false
+    }
+
+    fun cancelTurnStallNotification(
+        context: Context,
+        hostId: String,
+        sessionId: String,
+    ) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(notificationIdForStall(hostId, sessionId))
+    }
+
     fun cancelGateNotification(
         context: Context,
         hostId: String,

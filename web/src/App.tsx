@@ -382,7 +382,8 @@ export function App() {
         ev.type === 'turn_completed' ||
         ev.type === 'session_status' ||
         ev.type === 'permission_auto_approved' ||
-        ev.type === 'system_notice'
+        ev.type === 'system_notice' ||
+        ev.type === 'turn_stalled'
       ) {
         setEventsBySession((prev) => {
           const list = prev[sid] || [];

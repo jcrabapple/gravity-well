@@ -1009,6 +1009,154 @@ class KeepaliveAndNotificationTest {
         }
     }
 
+    @Test
+    fun `KeepaliveCoordinator posts background stall alerts, cancels on progress, and reconciles stale approvals`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbHelper = GravityWellDbHelper(context, File(tempFolder.root, "stall_reconcile.db").absolutePath)
+        val cacheStore = OfflineCacheStore(dbHelper)
+        val prefs = KeepalivePreferences.inMemory(initialEnabled = true)
+
+        val postedStalls = CopyOnWriteArrayList<String>()
+        val cancelledStalls = CopyOnWriteArrayList<String>()
+        val cancelledGates = CopyOnWriteArrayList<String>()
+
+        val driver = object : KeepaliveCoordinator.ServiceDriver {
+            override fun startOrUpdateKeepalive(context: Context, snapshot: KeepaliveWatchSnapshot) = Unit
+            override fun stopKeepalive(context: Context) = Unit
+            override fun postGateAlert(
+                context: Context,
+                hostId: String,
+                sessionId: String,
+                sessionTitle: String,
+                requestId: String,
+                kind: String,
+                summary: String,
+            ) = Unit
+            override fun cancelGateAlert(context: Context, hostId: String, sessionId: String, requestId: String) {
+                cancelledGates += "$sessionId:$requestId"
+            }
+            override fun postStallAlert(
+                context: Context,
+                hostId: String,
+                sessionId: String,
+                sessionTitle: String,
+                message: String,
+            ) {
+                postedStalls += "$sessionId:$message"
+            }
+            override fun cancelStallAlert(context: Context, hostId: String, sessionId: String) {
+                cancelledStalls += sessionId
+            }
+            override fun cancelAllNotifications(context: Context) = Unit
+        }
+
+        try {
+            val host = CachedHost(
+                hostId = "h_g2",
+                label = "aurora-g2",
+                baseUrl = "https://aurora.example/",
+                defaultCwd = "/home/jason",
+                isActive = true,
+                createdAt = "2026-12-02T05:00:00Z",
+                lastVerifiedAt = "2026-12-02T05:00:00Z",
+            )
+            cacheStore.upsertHost(host)
+            cacheStore.upsertSession(
+                CachedSession(
+                    hostId = "h_g2",
+                    sessionId = "s_g2",
+                    title = "Remote Build",
+                    cwd = "/home/jason",
+                    status = "running",
+                    isLive = true,
+                    updatedAt = "2026-12-02T05:00:00Z",
+                ),
+            )
+            cacheStore.upsertPendingApproval(
+                CachedPendingApproval(
+                    hostId = "h_g2",
+                    sessionId = "s_g2",
+                    requestId = "perm_resolved_on_web",
+                    kind = "permission",
+                    title = "Run tests",
+                    payloadJson = "{}",
+                    createdAt = "2026-12-02T05:00:01Z",
+                ),
+            )
+
+            val coordinator = KeepaliveCoordinator(
+                cacheStore = cacheStore,
+                preferences = prefs,
+                isForegroundProvider = { false },
+                serviceController = driver,
+            )
+
+            // 1. Background turn_stalled posts stall alert
+            coordinator.onWebSocketEvent(
+                context = context,
+                host = host,
+                attachedSessionId = null,
+                frame = WsServerFrame.Event(
+                    cursor = 1L,
+                    seq = 1L,
+                    sessionId = "s_g2",
+                    type = "turn_stalled",
+                    ts = "2026-12-02T05:03:00Z",
+                    payload = buildJsonObject {
+                        put("turn_id", "t1")
+                        put("idle_seconds", 180)
+                        put("message", "Turn has been quiet for 3m — still running.")
+                    },
+                ),
+            )
+            assertEquals(listOf("s_g2:Turn has been quiet for 3m — still running."), postedStalls.toList())
+
+            // 2. Subsequent progress cancels stall alert
+            coordinator.onWebSocketEvent(
+                context = context,
+                host = host,
+                attachedSessionId = null,
+                frame = WsServerFrame.Event(
+                    cursor = 2L,
+                    seq = 2L,
+                    sessionId = "s_g2",
+                    type = "agent_message_chunk",
+                    ts = "2026-12-02T05:03:05Z",
+                    payload = buildJsonObject { put("text", "Resumed output") },
+                ),
+            )
+            assertTrue("Expected stall alert to cancel on progress", cancelledStalls.contains("s_g2"))
+
+            // 3. Reconnect session reconciliation cancels stale approval notifications
+            coordinator.reconcileSessionApprovals(
+                context = context,
+                hostId = "h_g2",
+                sessionId = "s_g2",
+                staleRequestIds = listOf("perm_resolved_on_web"),
+            )
+            assertEquals(listOf("s_g2:perm_resolved_on_web"), cancelledGates.toList())
+
+            // 4. Host-level refresh reconciliation clears cached approvals on now-idle sessions
+            cacheStore.upsertSession(
+                CachedSession(
+                    hostId = "h_g2",
+                    sessionId = "s_g2",
+                    title = "Remote Build",
+                    cwd = "/home/jason",
+                    status = "idle",
+                    isLive = true,
+                    updatedAt = "2026-12-02T05:04:00Z",
+                ),
+            )
+            cancelledGates.clear()
+            coordinator.reconcileStaleHostApprovals(context = context, hostId = "h_g2")
+            assertEquals(listOf("s_g2:perm_resolved_on_web"), cancelledGates.toList())
+            assertTrue(cacheStore.listPendingApprovals("h_g2", "s_g2").isEmpty())
+        } finally {
+            dbHelper.close()
+        }
+    }
+
     private fun findAppDir(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").canonicalFile
         while (dir != null) {

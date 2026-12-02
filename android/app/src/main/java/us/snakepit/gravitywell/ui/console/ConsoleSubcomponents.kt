@@ -2551,6 +2551,70 @@ internal fun formatTokenCompact(tokens: Long): String = when {
 // ── Group 1 Ergonomics: Context Rescue Card, Prompt Stepper & Fullscreen Composer ──
 
 @Composable
+fun TurnStalledBanner(
+    message: String,
+    onCancelTurn: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.md, vertical = spacing.xs)
+            .clip(shapes.md)
+            .background(colors.signalAmberDim)
+            .border(spacing.hairlineWidth, colors.signalAmber, shapes.md)
+            .padding(start = spacing.md, end = spacing.xs, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.WarningAmber,
+            contentDescription = null,
+            tint = colors.signalAmber,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = message,
+            style = type.bodyCompact,
+            color = colors.inkPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            modifier = Modifier
+                .clip(shapes.pill)
+                .background(colors.signalCrimson)
+                .clickable(onClick = onCancelTurn)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = "Cancel",
+                style = type.monoMicro,
+                color = colors.inkInverse,
+            )
+        }
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Dismiss stall alert",
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
 fun ContextRescueCard(
     rescue: ContextRescueState,
     onCompactNow: () -> Unit,

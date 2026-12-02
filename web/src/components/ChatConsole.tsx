@@ -165,6 +165,35 @@ export function extractTurnOutline(timeline: TimelineEntry[]): TurnOutlineItem[]
   return turns;
 }
 
+export function extractActiveStallMessage(
+  events: GatewayEvent[],
+  isRunning: boolean
+): string | null {
+  if (!isRunning) return null;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev.type === 'turn_stalled') {
+      const msg = String(ev.payload.message || '').trim();
+      return msg || 'Turn has been quiet for a while — still running.';
+    }
+    if (
+      ev.type === 'user_message_chunk' ||
+      ev.type === 'agent_thought_chunk' ||
+      ev.type === 'agent_message_chunk' ||
+      ev.type === 'tool_call' ||
+      ev.type === 'tool_call_update' ||
+      ev.type === 'permission_requested' ||
+      ev.type === 'question_requested' ||
+      ev.type === 'system_notice' ||
+      ev.type === 'turn_completed' ||
+      ev.type === 'session_closed'
+    ) {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function parseLeadingSlashCommand(text: string): string | null {
   const trimmed = text.trim();
   if (!trimmed.startsWith('/')) return null;
@@ -648,6 +677,7 @@ export function ChatConsole({
   const [activeTurnIdx, setActiveTurnIdx] = useState(0);
   const [fullscreenComposerOpen, setFullscreenComposerOpen] = useState(false);
   const [dismissedRescueAtPct, setDismissedRescueAtPct] = useState<number | null>(null);
+  const [dismissedStallMsg, setDismissedStallMsg] = useState<string | null>(null);
 
   const [dictating, setDictating] = useState(false);
   const dictationRef = useRef<BrowserSpeechRecognition | null>(null);
@@ -755,6 +785,7 @@ export function ChatConsole({
   // Reset per-session ergonomic UI states
   useEffect(() => {
     setDismissedRescueAtPct(null);
+    setDismissedStallMsg(null);
     setTurnOutlineOpen(false);
     setTurnOutlineFilter('');
     setFullscreenComposerOpen(false);
@@ -1183,6 +1214,11 @@ export function ChatConsole({
   const contextRescue = useMemo(
     () => evaluateContextRescue(usageUsed, usageSize, isRunning, dismissedRescueAtPct),
     [usageUsed, usageSize, isRunning, dismissedRescueAtPct]
+  );
+
+  const activeStallMessage = useMemo(
+    () => extractActiveStallMessage(events, isRunning),
+    [events, isRunning]
   );
 
   const filteredOutlineTurns = useMemo(() => {
@@ -2087,6 +2123,37 @@ export function ChatConsole({
           }}
           onClose={() => setVoiceModeOpen(false)}
         />
+      )}
+
+      {/* Task Stall Alert Banner */}
+      {activeStallMessage && activeStallMessage !== dismissedStallMsg && (
+        <div className="shrink-0 px-3 sm:px-4 py-2 border-t bg-signal-amber-dim/50 border-signal-amber/40 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldAlert className="w-4 h-4 text-signal-amber shrink-0" />
+            <span className="text-xs font-mono text-ink-primary truncate">{activeStallMessage}</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedStallMsg(activeStallMessage);
+                void client.cancelTurn(session.session_id);
+              }}
+              aria-label="Cancel stalled turn"
+              className="h-7 px-3 rounded-full bg-signal-crimson text-ink-inverse text-[11px] font-mono font-semibold"
+            >
+              Cancel turn
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedStallMsg(activeStallMessage)}
+              aria-label="Dismiss stall alert"
+              className="p-1 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Context-Limit /compact Rescue Card */}

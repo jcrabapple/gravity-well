@@ -1637,6 +1637,34 @@ class ConsoleEnginesAndControllerTest {
         assertNull(TurnOutlinePolicy.nextTurnTarget(turns, firstVisibleLedgerIndex = 6))
     }
 
+    @Test
+    fun `reducer sets stalledMessage on turn_stalled and clears on progress or completion`() {
+        var state = ReducedSessionState(sessionId = "s_stall", status = "running", isLive = true)
+        state = ConsoleStreamReducer.applyEvent(
+            state = state,
+            seq = 1L,
+            cursor = 1L,
+            type = "turn_stalled",
+            ts = "2026-12-02T05:03:00Z",
+            payload = buildJsonObject {
+                put("turn_id", "t1")
+                put("idle_seconds", 180)
+                put("message", "Turn has been quiet for 3m — still running.")
+            },
+        )
+        assertEquals("Turn has been quiet for 3m — still running.", state.stalledMessage)
+
+        state = ConsoleStreamReducer.applyEvent(
+            state = state,
+            seq = 2L,
+            cursor = 2L,
+            type = "agent_message_chunk",
+            ts = "2026-12-02T05:03:05Z",
+            payload = buildJsonObject { put("text", "Back with output") },
+        )
+        assertNull(state.stalledMessage)
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

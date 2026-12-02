@@ -347,6 +347,7 @@ data class ReducedSessionState(
     val ledger: List<LedgerItem> = emptyList(),
     val swarmWorkers: List<SwarmWorkerBadge> = emptyList(),
     val planSteps: List<PlanStepItem> = emptyList(),
+    val stalledMessage: String? = null,
     val lastSeq: Long = 0L,
     val lastCursor: Long = 0L,
 ) {

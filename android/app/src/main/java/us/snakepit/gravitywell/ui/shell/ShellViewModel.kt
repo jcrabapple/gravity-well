@@ -373,6 +373,10 @@ class ShellController(
                 }
                 .distinctUntilChanged()
                 .collect {
+                    keepaliveCoordinator.reconcileStaleHostApprovals(
+                        context = boundAppContext,
+                        hostId = host.hostId,
+                    )
                     keepaliveCoordinator.syncServiceState(
                         context = boundAppContext,
                         host = host,
@@ -632,6 +636,14 @@ class ShellController(
             cacheStore = cacheStore,
             scope = scope,
             json = json,
+            onStaleApprovalsCleared = { sid, staleIds ->
+                keepaliveCoordinator.reconcileSessionApprovals(
+                    context = boundAppContext,
+                    hostId = host.hostId,
+                    sessionId = sid,
+                    staleRequestIds = staleIds,
+                )
+            },
         )
         controller.onWsConnectionStateChanged(_state.value.wsState)
         _sessionConsoleController.value = controller

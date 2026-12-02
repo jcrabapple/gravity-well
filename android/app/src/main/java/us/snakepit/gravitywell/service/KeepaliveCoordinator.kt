@@ -53,6 +53,14 @@ class KeepaliveCoordinator(
             body: String,
             isErrorOrAttention: Boolean,
         ) {}
+        fun postStallAlert(
+            context: Context,
+            hostId: String,
+            sessionId: String,
+            sessionTitle: String,
+            message: String,
+        ) {}
+        fun cancelStallAlert(context: Context, hostId: String, sessionId: String) {}
         fun cancelAllNotifications(context: Context)
     }
 
@@ -114,6 +122,26 @@ class KeepaliveCoordinator(
                 isErrorOrAttention = isErrorOrAttention,
             )
             ActionsSyncJobService.markRunNotified(context, runId)
+        }
+
+        override fun postStallAlert(
+            context: Context,
+            hostId: String,
+            sessionId: String,
+            sessionTitle: String,
+            message: String,
+        ) {
+            GravityWellNotifications.postTurnStallNotification(
+                context = context,
+                hostId = hostId,
+                sessionId = sessionId,
+                sessionTitle = sessionTitle,
+                message = message,
+            )
+        }
+
+        override fun cancelStallAlert(context: Context, hostId: String, sessionId: String) {
+            GravityWellNotifications.cancelTurnStallNotification(context, hostId, sessionId)
         }
 
         override fun cancelAllNotifications(context: Context) {
@@ -325,7 +353,35 @@ class KeepaliveCoordinator(
                         existingApprovals.forEach { ap ->
                             serviceController.cancelGateAlert(context, host.hostId, sid, ap.requestId)
                         }
+                        serviceController.cancelStallAlert(context, host.hostId, sid)
                     }
+                }
+            }
+
+            "turn_stalled" -> {
+                if (!sid.isNullOrBlank() && context != null && preferences.isKeepaliveEnabled && !isForegroundProvider()) {
+                    val sessTitle = cacheStore.getSession(host.hostId, sid)?.title ?: "Live Session"
+                    val msg = frame.payload["message"]?.jsonPrimitive?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: "Turn has been quiet — still running."
+                    serviceController.postStallAlert(
+                        context = context,
+                        hostId = host.hostId,
+                        sessionId = sid,
+                        sessionTitle = sessTitle,
+                        message = msg,
+                    )
+                }
+            }
+
+            "agent_message_chunk",
+            "agent_thought_chunk",
+            "tool_call",
+            "tool_call_update",
+            "turn_completed",
+            -> {
+                if (!sid.isNullOrBlank() && context != null) {
+                    serviceController.cancelStallAlert(context, host.hostId, sid)
                 }
             }
         }
@@ -340,6 +396,53 @@ class KeepaliveCoordinator(
             )
             if (key != lastSyncedKey) {
                 syncServiceState(context, host, attachedSessionId)
+            }
+        }
+    }
+
+    /**
+     * Dismisses Android gate notifications for any previously cached approval/question requests
+     * in [sessionId] that are no longer present in [liveRequestIds] (e.g. resolved on desktop/Web
+     * while the phone was disconnected).
+     */
+    fun reconcileSessionApprovals(
+        context: Context?,
+        hostId: String,
+        sessionId: String,
+        staleRequestIds: Collection<String>,
+    ) {
+        if (context == null || staleRequestIds.isEmpty()) return
+        for (reqId in staleRequestIds) {
+            if (reqId.isNotBlank()) {
+                serviceController.cancelGateAlert(context, hostId, sessionId, reqId)
+            }
+        }
+    }
+
+    /**
+     * Reconciles cached pending approvals across all sessions on [hostId] against current session
+     * statuses in SQLite (after a session list refresh / WS reconnect). If a session is no longer
+     * live or no longer awaiting approval/question, clears its stale cached gates and silently
+     * cancels their Android shade notifications.
+     */
+    fun reconcileStaleHostApprovals(
+        context: Context?,
+        hostId: String,
+    ) {
+        val sessions = cacheStore.listSessions(hostId)
+        for (sess in sessions) {
+            val canHoldGate = sess.isLive &&
+                (sess.status == "awaiting_approval" || sess.status == "awaiting_question" || sess.status == "running")
+            if (!canHoldGate) {
+                val stale = cacheStore.listPendingApprovals(hostId, sess.sessionId)
+                if (stale.isNotEmpty()) {
+                    cacheStore.replacePendingApprovals(hostId, sess.sessionId, emptyList())
+                    if (context != null) {
+                        stale.forEach { ap ->
+                            serviceController.cancelGateAlert(context, hostId, sess.sessionId, ap.requestId)
+                        }
+                    }
+                }
             }
         }
     }

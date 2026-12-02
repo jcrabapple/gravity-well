@@ -135,6 +135,7 @@ class SessionConsoleController(
     private val fileSearchDebounceMs: Long = 180L,
     private val draftPersistDebounceMs: Long = if (fileSearchDebounceMs == 0L) 0L else 250L,
     private val nowIso: () -> String = { Instant.now().toString() },
+    private val onStaleApprovalsCleared: (sessionId: String, staleRequestIds: List<String>) -> Unit = { _, _ -> },
 ) {
     private val _state = MutableStateFlow(
         SessionConsoleUiState(
@@ -1883,6 +1884,7 @@ class SessionConsoleController(
         permissions: List<us.snakepit.gravitywell.net.PendingPermissionDto>,
         questions: List<us.snakepit.gravitywell.net.PendingQuestionDto>,
     ) {
+        val previouslyCached = cacheStore.listPendingApprovals(host.hostId, sessionId)
         val approvals = buildList {
             for (perm in permissions) {
                 add(
@@ -1916,5 +1918,10 @@ class SessionConsoleController(
             sessionId = sessionId,
             items = approvals,
         )
+        val liveIds = approvals.mapTo(HashSet()) { it.requestId }
+        val staleIds = previouslyCached.map { it.requestId }.filter { it !in liveIds }
+        if (staleIds.isNotEmpty()) {
+            onStaleApprovalsCleared(sessionId, staleIds)
+        }
     }
 }

@@ -176,7 +176,24 @@ object ConsoleStreamReducer {
 
         val nextSeq = maxOf(state.lastSeq, seq)
         val nextCursor = maxOf(state.lastCursor, cursor)
-        var base = state.copy(lastSeq = nextSeq, lastCursor = nextCursor)
+        val clearsStall = type in setOf(
+            "user_message_chunk",
+            "agent_thought_chunk",
+            "agent_message_chunk",
+            "tool_call",
+            "tool_call_update",
+            "permission_requested",
+            "question_requested",
+            "system_notice",
+            "turn_completed",
+            "session_status",
+            "session_closed",
+        )
+        var base = state.copy(
+            lastSeq = nextSeq,
+            lastCursor = nextCursor,
+            stalledMessage = if (clearsStall) null else state.stalledMessage,
+        )
 
         return when (type) {
             "session_started" -> {
@@ -527,6 +544,13 @@ object ConsoleStreamReducer {
                     )
                     base.copy(ledger = settled + notice)
                 }
+            }
+
+            "turn_stalled" -> {
+                val msg = payload["message"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: "Turn has been quiet for a while — still running."
+                base.copy(stalledMessage = msg)
             }
 
             "turn_completed" -> {

@@ -186,6 +186,7 @@ fun SessionConsoleScreen(
     var showTurnOutlineSheet by remember(state.session.sessionId) { mutableStateOf(false) }
     var showFullscreenComposer by remember(state.session.sessionId) { mutableStateOf(false) }
     var dismissedRescueAtPct by remember(state.session.sessionId) { mutableStateOf<Int?>(null) }
+    var dismissedStallMessage by remember(state.session.sessionId) { mutableStateOf<String?>(null) }
     var pendingMicAction by remember { mutableStateOf<String?>(null) }
     var dictationBaseDraft by remember { mutableStateOf("") }
     var lastSpokenProseId by remember { mutableStateOf<String?>(null) }
@@ -874,6 +875,19 @@ fun SessionConsoleScreen(
                 onSelectIndex = onSelectSideQuestionIndex,
                 onPromoteToComposer = onPromoteSideQuestion,
                 onDismiss = onDismissSideQuestion,
+            )
+        }
+
+        // 5c-bis. Task Stall Alert Banner
+        val activeStallMsg = state.session.stalledMessage
+        if (activeStallMsg != null && state.session.isTurnActive && activeStallMsg != dismissedStallMessage) {
+            TurnStalledBanner(
+                message = activeStallMsg,
+                onCancelTurn = {
+                    dismissedStallMessage = activeStallMsg
+                    onCancelTurn()
+                },
+                onDismiss = { dismissedStallMessage = activeStallMsg },
             )
         }
 

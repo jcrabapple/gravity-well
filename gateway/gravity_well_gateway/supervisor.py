@@ -27,6 +27,7 @@ from .config import (
     validate_session_id,
     validate_workspace_dir,
 )
+from .power import SleepInhibitor
 from .redaction import redact_text
 from .replay import ReplayHub
 from .storage import StorageManager
@@ -383,6 +384,8 @@ class LiveSession:
     turn_emitted_tool: bool = False
     replaying_history: bool = False
     pending_replay_slash_command: str | None = None
+    last_activity_monotonic: float = field(default_factory=time.monotonic)
+    stall_alert_emitted: bool = False
     updated_at: str = field(default_factory=utc_now_iso)
 
     def renumber_queue(self) -> None:
@@ -442,12 +445,20 @@ class SessionSupervisor:
         config: GatewayConfig,
         replay: ReplayHub,
         storage: StorageManager,
+        sleep_inhibitor: SleepInhibitor | None = None,
     ) -> None:
         self._config = config
         self._replay = replay
         self._storage = storage
         self._sessions: dict[str, LiveSession] = {}
         self._agy_version_cache: str | None = None
+        self._sleep_inhibitor = sleep_inhibitor or SleepInhibitor(
+            enabled=config.prevent_sleep,
+            grace_seconds=config.prevent_sleep_grace_seconds,
+        )
+
+    def sleep_inhibitor_status(self) -> dict[str, Any]:
+        return self._sleep_inhibitor.status()
 
     @property
     def permission_rules_path(self) -> Path:
@@ -601,6 +612,8 @@ class SessionSupervisor:
         kind = str(update.get("sessionUpdate") or "")
         if not kind:
             return
+        session.last_activity_monotonic = time.monotonic()
+        session.stall_alert_emitted = False
 
         if kind in ("user_message_chunk", "agent_thought_chunk", "agent_message_chunk"):
             content = update.get("content")
@@ -1992,6 +2005,39 @@ class SessionSupervisor:
             )
         )
 
+    async def _watch_turn_stall(self, live: LiveSession, turn_id: str) -> None:
+        threshold = float(self._config.stall_alert_seconds)
+        if threshold <= 0.0:
+            return
+        poll = min(5.0, max(0.05, threshold / 4.0))
+        try:
+            while live.active_turn_id == turn_id and live.status not in ("closing", "closed"):
+                await asyncio.sleep(poll)
+                if live.active_turn_id != turn_id:
+                    return
+                # Waiting for user approval/answer is not a stall.
+                if live.pending_permissions or live.pending_questions:
+                    live.last_activity_monotonic = time.monotonic()
+                    live.stall_alert_emitted = False
+                    continue
+                idle_s = time.monotonic() - live.last_activity_monotonic
+                if not live.stall_alert_emitted and idle_s >= threshold:
+                    live.stall_alert_emitted = True
+                    self._emit_session_event(
+                        live,
+                        "turn_stalled",
+                        {
+                            "turn_id": turn_id,
+                            "idle_seconds": max(1, int(round(idle_s))),
+                            "threshold_seconds": max(1, int(round(threshold))),
+                            "message": (
+                                f"Turn has been quiet for {_format_quiet_duration(idle_s)} — still running."
+                            ),
+                        },
+                    )
+        except asyncio.CancelledError:
+            return
+
     async def _run_turn_loop(
         self,
         live: LiveSession,
@@ -2020,6 +2066,8 @@ class SessionSupervisor:
                 live.turn_emitted_agent_text = False
                 live.turn_emitted_tool = False
                 turn_started_mono = time.monotonic()
+                live.last_activity_monotonic = turn_started_mono
+                live.stall_alert_emitted = False
 
                 self._emit_session_event(live, "session_status", {"status": "running"})
                 user_payload: dict[str, Any] = {"text": display_text}
@@ -2034,6 +2082,13 @@ class SessionSupervisor:
                         user_payload["attachments"] = att_meta
                 self._emit_session_event(live, "user_message_chunk", user_payload)
 
+                inhibitor_token = f"{live.session_id}:{turn_id}"
+                await self._sleep_inhibitor.acquire(inhibitor_token)
+                stall_task: asyncio.Task[None] | None = (
+                    asyncio.create_task(self._watch_turn_stall(live, turn_id))
+                    if self._config.stall_alert_seconds > 0.0
+                    else None
+                )
                 try:
                     res = await live.acp.request(
                         "session/prompt",
@@ -2060,6 +2115,14 @@ class SessionSupervisor:
                             },
                         )
                     return
+                finally:
+                    if stall_task is not None:
+                        stall_task.cancel()
+                        try:
+                            await stall_task
+                        except asyncio.CancelledError:
+                            pass
+                    await self._sleep_inhibitor.release(inhibitor_token)
 
                 self._cancel_pending_gates(live, reason="cancelled")
                 stop_reason = (
@@ -2510,6 +2573,8 @@ class SessionSupervisor:
 
         pending.future.set_result(acp_outcome)
         live.pending_permissions.pop(request_id, None)
+        live.last_activity_monotonic = time.monotonic()
+        live.stall_alert_emitted = False
         self._emit_session_event(
             live,
             "permission_resolved",
@@ -2593,6 +2658,8 @@ class SessionSupervisor:
 
         pending.future.set_result(acp_reply)
         live.pending_questions.pop(request_id, None)
+        live.last_activity_monotonic = time.monotonic()
+        live.stall_alert_emitted = False
         self._emit_session_event(
             live,
             "question_resolved",
@@ -2799,13 +2866,24 @@ class SessionSupervisor:
 
     async def shutdown(self) -> None:
         """Close all live ACP child processes cleanly on gateway shutdown."""
-        for sid in list(self._sessions.keys()):
-            try:
-                await self.close_session(sid)
-            except Exception:
-                sess = self._sessions.pop(sid, None)
-                if sess is not None:
-                    await sess.acp.close(session_id=sid)
+        try:
+            for sid in list(self._sessions.keys()):
+                try:
+                    await self.close_session(sid)
+                except Exception:
+                    sess = self._sessions.pop(sid, None)
+                    if sess is not None:
+                        await sess.acp.close(session_id=sid)
+        finally:
+            await self._sleep_inhibitor.close()
+
+
+def _format_quiet_duration(seconds: float) -> str:
+    total = max(1, int(round(seconds)))
+    if total >= 60:
+        mins, rem = divmod(total, 60)
+        return f"{mins}m {rem}s" if rem else f"{mins}m"
+    return f"{total}s"
 
 
 def _select_option_id(

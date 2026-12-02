@@ -146,6 +146,9 @@ class GatewayConfig:
     actions_enabled: bool = False
     actions_max_concurrent: int = 2
     actions_keep_quiet_days: int = 30
+    prevent_sleep: bool = True
+    prevent_sleep_grace_seconds: float = 120.0
+    stall_alert_seconds: float = 180.0
     web_dist_dir: Path | None = None
 
     def to_logical_path(self, path_str: str) -> str:
@@ -218,6 +221,21 @@ class GatewayConfig:
         except ValueError:
             actions_keep_quiet_days = 30
 
+        raw_prevent_sleep = (src.get("GRAVITY_WELL_PREVENT_SLEEP") or "1").strip().lower()
+        prevent_sleep = raw_prevent_sleep not in ("0", "false", "no", "off")
+        try:
+            prevent_sleep_grace_seconds = max(
+                0.0, float(src.get("GRAVITY_WELL_PREVENT_SLEEP_GRACE_SECONDS") or "120")
+            )
+        except ValueError:
+            prevent_sleep_grace_seconds = 120.0
+        try:
+            stall_alert_seconds = max(
+                0.0, float(src.get("GRAVITY_WELL_STALL_ALERT_SECONDS") or "180")
+            )
+        except ValueError:
+            stall_alert_seconds = 180.0
+
         raw_web_dist = (src.get("GRAVITY_WELL_WEB_DIST") or "").strip()
         if raw_web_dist:
             web_dist_dir: Path | None = Path(os.path.realpath(os.path.expanduser(raw_web_dist)))
@@ -240,6 +258,9 @@ class GatewayConfig:
             actions_enabled=actions_enabled,
             actions_max_concurrent=actions_max_concurrent,
             actions_keep_quiet_days=actions_keep_quiet_days,
+            prevent_sleep=prevent_sleep,
+            prevent_sleep_grace_seconds=prevent_sleep_grace_seconds,
+            stall_alert_seconds=stall_alert_seconds,
             web_dist_dir=web_dist_dir,
         )
 

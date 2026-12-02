@@ -5,6 +5,7 @@ import type { GatewayEvent } from '../api/types';
 import {
   ChatConsole,
   evaluateContextRescue,
+  extractActiveStallMessage,
   extractTurnOutline,
   parseLeadingSlashCommand,
   reduceEventsToTimeline,
@@ -383,6 +384,85 @@ describe('reduceEventsToTimeline', () => {
     );
 
     sendPromptSpy.mockRestore();
+  });
+
+  it('Group 2 stall banner: displays turn_stalled while running, cancels turn on click, and clears on progress', () => {
+    const stalledEvents: GatewayEvent[] = [
+      {
+        cursor: 1,
+        seq: 1,
+        session_id: 's-stall',
+        type: 'user_message_chunk',
+        ts: '2026-12-02T05:00:00Z',
+        payload: { text: 'Run long build' },
+      },
+      {
+        cursor: 2,
+        seq: 2,
+        session_id: 's-stall',
+        type: 'turn_stalled',
+        ts: '2026-12-02T05:03:00Z',
+        payload: {
+          turn_id: 't1',
+          idle_seconds: 180,
+          message: 'Turn has been quiet for 3m — still running.',
+        },
+      },
+    ];
+    expect(extractActiveStallMessage(stalledEvents, true)).toBe(
+      'Turn has been quiet for 3m — still running.'
+    );
+    expect(extractActiveStallMessage(stalledEvents, false)).toBeNull();
+    expect(
+      extractActiveStallMessage(
+        [
+          ...stalledEvents,
+          {
+            cursor: 3,
+            seq: 3,
+            session_id: 's-stall',
+            type: 'agent_message_chunk',
+            ts: '2026-12-02T05:03:04Z',
+            payload: { text: 'Build finished.' },
+          },
+        ],
+        true
+      )
+    ).toBeNull();
+
+    const client = new GatewayClient('tok');
+    const cancelSpy = vi.spyOn(client, 'cancelTurn').mockResolvedValue({ status: 'cancelling', session_id: 's-stall' });
+
+    render(
+      <ChatConsole
+        client={client}
+        session={{
+          session_id: 's-stall',
+          title: 'Stall Test',
+          cwd: '/tmp/repo',
+          status: 'running',
+          is_live: true,
+          config_options: [],
+          available_models: [],
+          available_commands: [],
+          usage: { used: 10000, size: 100000 },
+          pending_permissions: [],
+          pending_questions: [],
+          queued_followups: [],
+          updated_at: '2026-12-02T05:03:00Z',
+        }}
+        events={stalledEvents}
+        streamState="live"
+        latestCursor={2}
+        onSessionUpdated={() => {}}
+        onRefreshEvents={() => {}}
+      />
+    );
+
+    expect(screen.getByText('Turn has been quiet for 3m — still running.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel stalled turn' }));
+    expect(cancelSpy).toHaveBeenCalledWith('s-stall');
+    cancelSpy.mockRestore();
   });
 });
 
