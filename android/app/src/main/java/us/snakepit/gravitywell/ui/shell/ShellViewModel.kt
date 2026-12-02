@@ -758,6 +758,23 @@ class ShellController(
         }
     }
 
+    fun clearDeferredNewChatShare() {
+        deferredNewChatShareUris = emptyList()
+    }
+
+    fun openCreatedSessionInConsole(sessionId: String) {
+        val deferredUris = deferredNewChatShareUris
+        deferredNewChatShareUris = emptyList()
+        openSessionInConsole(sessionId)
+        if (deferredUris.isNotEmpty()) {
+            val ctx = boundAppContext
+            val consoleCtrl = _sessionConsoleController.value
+            if (ctx != null && consoleCtrl != null && consoleCtrl.state.value.session.sessionId == sessionId) {
+                attachSharedUrisToConsole(ctx, consoleCtrl, deferredUris)
+            }
+        }
+    }
+
     fun openSessionInConsole(sessionId: String) {
         val host = _state.value.activeHost ?: return
         _state.update {
@@ -770,15 +787,6 @@ class ShellController(
             )
         }
         bindConsoleForSession(host, sessionId)
-        val deferredUris = deferredNewChatShareUris
-        if (deferredUris.isNotEmpty()) {
-            deferredNewChatShareUris = emptyList()
-            val ctx = boundAppContext
-            val consoleCtrl = _sessionConsoleController.value
-            if (ctx != null && consoleCtrl != null) {
-                attachSharedUrisToConsole(ctx, consoleCtrl, deferredUris)
-            }
-        }
         keepaliveCoordinator.syncServiceState(
             context = boundAppContext,
             host = host,

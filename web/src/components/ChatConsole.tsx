@@ -249,16 +249,27 @@ export function exportSessionToMarkdown(
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-export function extractActiveStallMessage(
+export interface ActiveStallAlert {
+  key: string;
+  message: string;
+}
+
+export function extractActiveStallAlert(
   events: GatewayEvent[],
   isRunning: boolean
-): string | null {
+): ActiveStallAlert | null {
   if (!isRunning) return null;
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i];
     if (ev.type === 'turn_stalled') {
-      const msg = String(ev.payload.message || '').trim();
-      return msg || 'Turn has been quiet for a while — still running.';
+      const msg = String(ev.payload.message || '').trim() ||
+        'Turn has been quiet for a while — still running.';
+      const turnId = String(ev.payload.turn_id || '');
+      const eventToken = ev.seq || ev.cursor || ev.ts || String(i);
+      return {
+        key: `${turnId}:${eventToken}`,
+        message: msg,
+      };
     }
     if (
       ev.type === 'user_message_chunk' ||
@@ -276,6 +287,13 @@ export function extractActiveStallMessage(
     }
   }
   return null;
+}
+
+export function extractActiveStallMessage(
+  events: GatewayEvent[],
+  isRunning: boolean
+): string | null {
+  return extractActiveStallAlert(events, isRunning)?.message ?? null;
 }
 
 export function parseLeadingSlashCommand(text: string): string | null {
@@ -761,7 +779,7 @@ export function ChatConsole({
   const [activeTurnIdx, setActiveTurnIdx] = useState(0);
   const [fullscreenComposerOpen, setFullscreenComposerOpen] = useState(false);
   const [dismissedRescueAtPct, setDismissedRescueAtPct] = useState<number | null>(null);
-  const [dismissedStallMsg, setDismissedStallMsg] = useState<string | null>(null);
+  const [dismissedStallKey, setDismissedStallKey] = useState<string | null>(null);
 
   const [dictating, setDictating] = useState(false);
   const dictationRef = useRef<BrowserSpeechRecognition | null>(null);
@@ -869,7 +887,7 @@ export function ChatConsole({
   // Reset per-session ergonomic UI states
   useEffect(() => {
     setDismissedRescueAtPct(null);
-    setDismissedStallMsg(null);
+    setDismissedStallKey(null);
     setTurnOutlineOpen(false);
     setTurnOutlineFilter('');
     setFullscreenComposerOpen(false);
@@ -1300,10 +1318,16 @@ export function ChatConsole({
     [usageUsed, usageSize, isRunning, dismissedRescueAtPct]
   );
 
-  const activeStallMessage = useMemo(
-    () => extractActiveStallMessage(events, isRunning),
+  const activeStallAlert = useMemo(
+    () => extractActiveStallAlert(events, isRunning),
     [events, isRunning]
   );
+
+  useEffect(() => {
+    if (!isRunning) {
+      setDismissedStallKey(null);
+    }
+  }, [isRunning]);
 
   const filteredOutlineTurns = useMemo(() => {
     const q = turnOutlineFilter.trim().toLowerCase();
@@ -2234,18 +2258,20 @@ export function ChatConsole({
       )}
 
       {/* Task Stall Alert Banner */}
-      {activeStallMessage && activeStallMessage !== dismissedStallMsg && (
+      {activeStallAlert && activeStallAlert.key !== dismissedStallKey && (
         <div className="shrink-0 px-3 sm:px-4 py-2 border-t bg-signal-amber-dim/50 border-signal-amber/40 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert className="w-4 h-4 text-signal-amber shrink-0" />
-            <span className="text-xs font-mono text-ink-primary truncate">{activeStallMessage}</span>
+            <span className="text-xs font-mono text-ink-primary truncate">{activeStallAlert.message}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
-                setDismissedStallMsg(activeStallMessage);
-                void client.cancelTurn(session.session_id);
+                setDismissedStallKey(activeStallAlert.key);
+                void client.cancelTurn(session.session_id).catch((err) => {
+                  setErrorBanner(err instanceof Error ? err.message : 'Failed to cancel stalled turn');
+                });
               }}
               aria-label="Cancel stalled turn"
               className="h-7 px-3 rounded-full bg-signal-crimson text-ink-inverse text-[11px] font-mono font-semibold"
@@ -2254,7 +2280,7 @@ export function ChatConsole({
             </button>
             <button
               type="button"
-              onClick={() => setDismissedStallMsg(activeStallMessage)}
+              onClick={() => setDismissedStallKey(activeStallAlert.key)}
               aria-label="Dismiss stall alert"
               className="p-1 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
             >

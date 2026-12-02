@@ -239,3 +239,49 @@ async def test_turn_stalled_watchdog_and_sleep_inhibitor_lifecycle(sandbox) -> N
             await asyncio.sleep(0.02)
     finally:
         await sup.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_stall_watchdog_gives_open_tool_calls_3x_headroom(sandbox) -> None:
+    import time as _time
+
+    cfg = replace(
+        GatewayConfig.from_env(),
+        prevent_sleep=False,
+        stall_alert_seconds=0.12,
+    )
+    replay = ReplayHub()
+    storage = StorageManager(cfg)
+    sup = SessionSupervisor(cfg, replay, storage)
+
+    try:
+        created = await sup.create_session(cwd=str(sandbox.workspace), title="Tool Headroom")
+        sid = created["session_id"]
+        live = sup._sessions[sid]
+
+        # Simulate an active turn with an open in_progress tool call
+        live.active_turn_id = "turn-tool-1"
+        live.status = "running"
+        live.last_activity_monotonic = _time.monotonic()
+        live.active_tool_call_ids.add("tc_build_1")
+
+        # Run watchdog for ~0.20s (> 1x 0.12s, < 3x 0.36s): must NOT alert yet
+        watch_task = asyncio.create_task(sup._watch_turn_stall(live, "turn-tool-1"))
+        try:
+            await asyncio.sleep(0.20)
+            events_mid = replay.get_session_events_http(sid, after=0, limit=50)["events"]
+            assert not any(ev["type"] == "turn_stalled" for ev in events_mid)
+
+            # Once tool call finishes, normal 1x threshold applies and alerts cleanly
+            live.active_tool_call_ids.clear()
+            await asyncio.sleep(0.18)
+            events_after = replay.get_session_events_http(sid, after=0, limit=50)["events"]
+            assert any(ev["type"] == "turn_stalled" for ev in events_after)
+        finally:
+            watch_task.cancel()
+            try:
+                await watch_task
+            except asyncio.CancelledError:
+                pass
+    finally:
+        await sup.shutdown()

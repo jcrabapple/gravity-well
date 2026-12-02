@@ -109,3 +109,24 @@ def test_pairing_uri_and_terminal_qr_rendering() -> None:
     lines = [line for line in qr.splitlines() if line.strip()]
     assert len(lines) >= 10
     assert any(ch in qr for ch in ("\u2580", "\u2584", "\u2588"))
+
+
+def test_pairing_cli_refuses_loopback_without_override(
+    sandbox: SandboxEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from gravity_well_gateway import pairing
+
+    assert pairing._is_loopback_url("http://127.0.0.1:9340") is True
+    assert pairing._is_loopback_url("http://localhost:9340") is True
+    assert pairing._is_loopback_url("https://aurora.tailnet.ts.net") is False
+
+    monkeypatch.setattr(pairing, "_detect_tailscale_serve_url", lambda: None)
+    rc = pairing.main([])
+    assert rc == 1
+    assert "Tailscale Serve" in capsys.readouterr().err
+
+    rc2 = pairing.main(["--public-url", "http://127.0.0.1:9340"])
+    assert rc2 == 1
+    assert "loopback" in capsys.readouterr().err.lower()

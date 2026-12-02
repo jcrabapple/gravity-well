@@ -31,6 +31,7 @@ import us.snakepit.gravitywell.R
 object GravityWellNotifications {
     const val CHANNEL_KEEPALIVE = "gw_keepalive_status"
     const val CHANNEL_APPROVALS = "gw_approval_gates"
+    const val CHANNEL_STALL_ALERTS = "gw_turn_stall_alerts"
     const val CHANNEL_ACTIONS_REPORTS = "gw_actions_reports"
     const val CHANNEL_ACTIONS_ERRORS = "gw_actions_errors"
     const val CHANNEL_QUICK_NOTES = "gw_quick_notes"
@@ -62,6 +63,14 @@ object GravityWellNotifications {
             description = "Background alerts when a session awaits tool approval or answer"
             setShowBadge(true)
         }
+        val stallAlertsChannel = NotificationChannel(
+            CHANNEL_STALL_ALERTS,
+            "Quiet Turn Alerts",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Advisory alerts when an active Antigravity turn has been quiet for a while"
+            setShowBadge(false)
+        }
         val actionReportsChannel = NotificationChannel(
             CHANNEL_ACTIONS_REPORTS,
             "Action Reports",
@@ -88,6 +97,7 @@ object GravityWellNotifications {
         }
         manager.createNotificationChannel(keepaliveChannel)
         manager.createNotificationChannel(approvalsChannel)
+        manager.createNotificationChannel(stallAlertsChannel)
         manager.createNotificationChannel(actionReportsChannel)
         manager.createNotificationChannel(actionErrorsChannel)
         manager.createNotificationChannel(quickNotesChannel)
@@ -532,7 +542,7 @@ object GravityWellNotifications {
             hostId = hostId,
             sessionId = sessionId,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_APPROVALS)
+        val notification = NotificationCompat.Builder(context, CHANNEL_STALL_ALERTS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Turn Quiet · $safeTitle")
             .setContentText(safeBody)

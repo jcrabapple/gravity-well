@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,6 +150,22 @@ private class MermaidJsBridge(
     }
 }
 
+private object MermaidHeightCache {
+    private const val MAX_ENTRIES = 64
+    private val map = object : LinkedHashMap<String, Int>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun get(code: String): Int? = map[code]
+
+    @Synchronized
+    fun put(code: String, heightDp: Int) {
+        map[code] = heightDp
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun OfflineMermaidWebView(
@@ -159,6 +176,8 @@ private fun OfflineMermaidWebView(
     modifier: Modifier = Modifier,
 ) {
     val html = remember(code) { MermaidHtmlBuilder.buildOfflineHtml(code) }
+    val latestOnHeightDp by rememberUpdatedState(onHeightDp)
+    val latestOnFailed by rememberUpdatedState(onFailed)
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -178,8 +197,8 @@ private fun OfflineMermaidWebView(
                 }
                 addJavascriptInterface(
                     MermaidJsBridge(
-                        onHeightDp = { h -> post { onHeightDp(h) } },
-                        onFailed = { post { onFailed() } },
+                        onHeightDp = { h -> post { latestOnHeightDp(h) } },
+                        onFailed = { post { latestOnFailed() } },
                     ),
                     "MermaidBridge",
                 )
@@ -233,6 +252,11 @@ private fun OfflineMermaidWebView(
                 webView.loadDataWithBaseURL(MermaidHtmlBuilder.BASE_URL, html, "text/html", "utf-8", null)
             }
         },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.removeJavascriptInterface("MermaidBridge")
+            webView.destroy()
+        },
     )
 }
 
@@ -250,7 +274,7 @@ fun MermaidDiagramCard(
 
     var showSource by remember(code) { mutableStateOf(false) }
     var renderFailed by remember(code) { mutableStateOf(false) }
-    var renderedHeightDp by remember(code) { mutableIntStateOf(220) }
+    var renderedHeightDp by remember(code) { mutableIntStateOf(MermaidHeightCache.get(code) ?: 220) }
     var copied by remember(code) { mutableStateOf(false) }
     var fullscreenOpen by remember(code) { mutableStateOf(false) }
 
@@ -344,7 +368,10 @@ fun MermaidDiagramCard(
             OfflineMermaidWebView(
                 code = code,
                 zoomable = false,
-                onHeightDp = { h -> renderedHeightDp = h },
+                onHeightDp = { h ->
+                    MermaidHeightCache.put(code, h)
+                    renderedHeightDp = h
+                },
                 onFailed = { renderFailed = true },
                 modifier = Modifier
                     .fillMaxWidth()

@@ -21,6 +21,7 @@ import {
   ChatConsole,
   evaluateContextRescue,
   exportSessionToMarkdown,
+  extractActiveStallAlert,
   extractActiveStallMessage,
   extractTurnOutline,
   parseLeadingSlashCommand,
@@ -429,6 +430,24 @@ describe('reduceEventsToTimeline', () => {
     expect(extractActiveStallMessage(stalledEvents, true)).toBe(
       'Turn has been quiet for 3m — still running.'
     );
+    const firstAlert = extractActiveStallAlert(stalledEvents, true);
+    const secondTurnSameText = extractActiveStallAlert(
+      [
+        ...stalledEvents,
+        {
+          cursor: 103,
+          seq: 13,
+          session_id: 's1',
+          type: 'turn_stalled',
+          ts: '2026-12-02T05:10:00Z',
+          payload: { turn_id: 't2', message: 'Turn has been quiet for 3m — still running.' },
+        },
+      ],
+      true
+    );
+    expect(firstAlert?.key).toBeTruthy();
+    expect(secondTurnSameText?.key).toBeTruthy();
+    expect(secondTurnSameText?.key).not.toBe(firstAlert?.key);
     expect(extractActiveStallMessage(stalledEvents, false)).toBeNull();
     expect(
       extractActiveStallMessage(

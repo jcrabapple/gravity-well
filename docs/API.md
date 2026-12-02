@@ -115,9 +115,9 @@ Mints a single-use, `30s` TTL WebSocket upgrade ticket so Android/clients never 
 Tickets are stored in memory only, invalidated immediately upon the first valid WS upgrade (or upon expiration), and bounded to a capped store (max `1024` active tickets, pruning expired entries on mint).
 
 ### `POST /api/pair/issue` (Authenticated)
-Mints a single-use, `300s` (5-minute) TTL pairing code for QR onboarding. The gateway never embeds the permanent bearer token inside the QR URI.
+Mints a single-use, short-lived pairing code for QR onboarding. The gateway never embeds the permanent bearer token inside the QR URI.
 
-**Request:** `{}` or `{"base_url": "https://aurora.tailnet.ts.net", "host_name": "aurora"}` (both fields optional; when `base_url` is supplied, `pairing_uri` is included).  
+**Request:** `{}` or `{"base_url": "https://aurora.tailnet.ts.net", "host_name": "aurora", "ttl_seconds": 300}` (all fields optional; `base_url` falls back to `request.base_url`, `host_name` defaults to system hostname, and `ttl_seconds` is clamped to `30–600`, default `300`).  
 **Response `201 Created`:**
 ```json
 {
@@ -125,12 +125,15 @@ Mints a single-use, `300s` (5-minute) TTL pairing code for QR onboarding. The ga
   "ttl_seconds": 300,
   "expires_at": "2026-11-23T15:05:00Z",
   "hostname": "aurora",
+  "host_name": "aurora",
+  "base_url": "https://aurora.tailnet.ts.net",
+  "uri": "gravitywell://pair?url=https%3A%2F%2Faurora.tailnet.ts.net&code=gwp_9f8a...&name=aurora",
   "pairing_uri": "gravitywell://pair?url=https%3A%2F%2Faurora.tailnet.ts.net&code=gwp_9f8a...&name=aurora"
 }
 ```
 
 ### `POST /api/pair/redeem` (Unauthenticated, Rate-Limited)
-Exchanges a single-use pairing code for the gateway's bearer token and host metadata. The code is consumed immediately on first valid redemption (replays return `401 Unauthorized`), compared in constant time, and subject to per-IP authentication failure rate limiting (`429 Too Many Requests`).
+Exchanges a single-use pairing code for the gateway's bearer token and system host metadata (`socket.gethostname()`). The code is consumed immediately on first valid redemption (replays return `401 Unauthorized`), compared in constant time, and subject to per-IP authentication failure rate limiting (`429 Too Many Requests`).
 
 **Request:**
 ```json

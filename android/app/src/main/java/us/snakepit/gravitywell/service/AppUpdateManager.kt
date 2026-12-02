@@ -2,7 +2,10 @@ package us.snakepit.gravitywell.service
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
@@ -299,6 +302,16 @@ class AppUpdateManager(
                 }
                 val body = resp.body
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: update.apkSizeBytes
+                val maxAllowedBytes = if (update.apkSizeBytes > 0L) {
+                    minOf(MAX_APK_BYTES, update.apkSizeBytes + 5L * 1024L * 1024L)
+                } else {
+                    MAX_APK_BYTES
+                }
+                if (totalBytes > maxAllowedBytes) {
+                    return@withContext Result.failure(
+                        IllegalStateException("APK exceeds maximum allowed download size."),
+                    )
+                }
                 var downloaded = 0L
                 val buf = ByteArray(64 * 1024)
                 body.byteStream().use { input ->
@@ -306,8 +319,11 @@ class AppUpdateManager(
                         while (true) {
                             val read = input.read(buf)
                             if (read <= 0) break
-                            output.write(buf, 0, read)
                             downloaded += read
+                            if (downloaded > maxAllowedBytes) {
+                                throw IllegalStateException("APK download exceeded maximum allowed size.")
+                            }
+                            output.write(buf, 0, read)
                             if (totalBytes > 0L) {
                                 onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
                             } else {
@@ -339,6 +355,10 @@ class AppUpdateManager(
         if (!apkFile.isFile) {
             return AppUpdateInstallResult.Error("Verified APK file is no longer available.")
         }
+        val signerMismatch = verifyApkSignerMatchesInstalled(context, apkFile)
+        if (signerMismatch != null) {
+            return AppUpdateInstallResult.Error(signerMismatch)
+        }
         return try {
             if (!context.packageManager.canRequestPackageInstalls()) {
                 val settingsIntent = Intent(
@@ -367,6 +387,54 @@ class AppUpdateManager(
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun verifyApkSignerMatchesInstalled(context: Context, apkFile: File): String? {
+        return runCatching {
+            val pm = context.packageManager
+            val installedDigests = extractSignerSha256Digests(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                } else {
+                    pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                },
+            )
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+            } ?: return@runCatching "Downloaded APK could not be parsed by Android PackageManager."
+
+            val archiveDigests = extractSignerSha256Digests(archiveInfo)
+            if (installedDigests.isNotEmpty() && archiveDigests.isNotEmpty() &&
+                installedDigests.intersect(archiveDigests).isEmpty()
+            ) {
+                "APK signing certificate does not match the currently installed app. Uninstall the existing build first only if you intentionally switched signing keys."
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSignerSha256Digests(pkgInfo: PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo
+            if (signingInfo != null) {
+                if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
+            } else {
+                null
+            }
+        } else {
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        return sigs.map { sig ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(sig.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
     private fun isAllowedDownloadUrl(url: String): Boolean {
         val lower = url.trim().lowercase()
         return lower.startsWith("https://") || (allowCleartextForTest && lower.startsWith("http://"))
@@ -377,6 +445,7 @@ class AppUpdateManager(
             "https://api.github.com/repos/jcrabapple/gravity-well/releases/latest"
         const val GITHUB_RELEASES_PAGE_URL =
             "https://github.com/jcrabapple/gravity-well/releases"
+        private const val MAX_APK_BYTES = 150L * 1024L * 1024L
 
         private val defaultJson = Json {
             ignoreUnknownKeys = true
@@ -387,6 +456,7 @@ class AppUpdateManager(
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(false)
             .build()
 
         fun formatMegabytes(bytes: Long): String {

@@ -187,6 +187,11 @@ fun SessionConsoleScreen(
     var showFullscreenComposer by remember(state.session.sessionId) { mutableStateOf(false) }
     var dismissedRescueAtPct by remember(state.session.sessionId) { mutableStateOf<Int?>(null) }
     var dismissedStallMessage by remember(state.session.sessionId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.session.stalledMessage, state.session.isTurnActive) {
+        if (state.session.stalledMessage == null || !state.session.isTurnActive) {
+            dismissedStallMessage = null
+        }
+    }
     var pendingMicAction by remember { mutableStateOf<String?>(null) }
     var dictationBaseDraft by remember { mutableStateOf("") }
     var lastSpokenProseId by remember { mutableStateOf<String?>(null) }

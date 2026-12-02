@@ -11,7 +11,7 @@ import socket
 import subprocess
 import sys
 from typing import Sequence
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from .auth import _parse_env_token
@@ -59,9 +59,14 @@ def render_terminal_qr(uri: str) -> str:
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 return proc.stdout.rstrip("\n")
-        except OSError:
+        except (OSError, subprocess.SubprocessError):
             pass
     return ""
+
+
+def _is_loopback_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").strip().lower()
+    return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.startswith("127.")
 
 
 def _detect_tailscale_serve_url() -> str | None:
@@ -82,7 +87,7 @@ def _detect_tailscale_serve_url() -> str | None:
             stripped = line.strip()
             if stripped.startswith("https://") and ".ts.net" in stripped:
                 return stripped.split()[0].rstrip("/")
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         pass
     return None
 
@@ -113,6 +118,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=300,
         help="Pairing code TTL in seconds (30-600, default 300).",
     )
+    parser.add_argument(
+        "--allow-loopback",
+        action="store_true",
+        help="Allow encoding a loopback/localhost URL in the pairing QR (for local testing only).",
+    )
     args = parser.parse_args(argv)
 
     cfg = GatewayConfig.from_env()
@@ -121,7 +131,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: {TOKEN_VAR_NAME} not found in environment or {cfg.env_file}", file=sys.stderr)
         return 1
 
-    public_url = (args.public_url or _detect_tailscale_serve_url() or args.local_url).strip().rstrip("/")
+    public_url = (args.public_url or _detect_tailscale_serve_url() or "").strip().rstrip("/")
+    if not public_url:
+        if args.allow_loopback:
+            public_url = args.local_url.strip().rstrip("/")
+        else:
+            print(
+                "Error: Could not detect a Tailscale Serve HTTPS URL. "
+                "Pass --public-url https://<your-host>.ts.net (or --allow-loopback for local testing).",
+                file=sys.stderr,
+            )
+            return 1
+    elif _is_loopback_url(public_url) and not args.allow_loopback:
+        print(
+            f"Error: Refusing to encode loopback URL '{public_url}' into a phone QR code. "
+            "Pass --public-url https://<your-host>.ts.net (or --allow-loopback for local testing).",
+            file=sys.stderr,
+        )
+        return 1
     host_name = (args.name or socket.gethostname()).strip()
     issue_endpoint = f"{args.local_url.rstrip('/')}/api/pair/issue"
 

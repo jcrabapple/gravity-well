@@ -199,6 +199,8 @@ fun GravityWellAdaptiveShell(
                                             density = chatListDensity,
                                             onDensityChange = controller::setChatListDensity,
                                             onOpenSession = controller::openSessionInConsole,
+                                            onOpenCreatedSession = controller::openCreatedSessionInConsole,
+                                            onDismissNewSession = controller::clearDeferredNewChatShare,
                                             onSessionDeleted = { deletedId ->
                                                 if (shellState.attachedSessionId == deletedId) {
                                                     controller.detachActiveConsoleSession()
@@ -234,6 +236,8 @@ fun GravityWellAdaptiveShell(
                                         density = chatListDensity,
                                         onDensityChange = controller::setChatListDensity,
                                         onOpenSession = controller::openSessionInConsole,
+                                        onOpenCreatedSession = controller::openCreatedSessionInConsole,
+                                        onDismissNewSession = controller::clearDeferredNewChatShare,
                                         onSessionDeleted = { deletedId ->
                                             if (shellState.attachedSessionId == deletedId) {
                                                 controller.detachActiveConsoleSession()
@@ -583,6 +587,8 @@ private fun BoundSessionBrowserPane(
     density: ChatListDensity,
     onDensityChange: (ChatListDensity) -> Unit,
     onOpenSession: (String) -> Unit,
+    onOpenCreatedSession: (String) -> Unit = onOpenSession,
+    onDismissNewSession: () -> Unit = {},
     onSessionDeleted: (String) -> Unit = {},
 ) {
     val appCtx = LocalContext.current.applicationContext
@@ -623,7 +629,10 @@ private fun BoundSessionBrowserPane(
         onUpdateRenameDraft = controller::updateRenameDraft,
         onDismissRename = controller::dismissRenameDialog,
         onSubmitRename = controller::submitRename,
-        onDismissNewSession = controller::dismissNewSessionSheet,
+        onDismissNewSession = {
+            onDismissNewSession()
+            controller.dismissNewSessionSheet()
+        },
         onUpdateNewSessionForm = controller::updateNewSessionForm,
         onSelectAgentForNewSession = controller::selectAgentInNewSessionForm,
         onOpenFolderPicker = { target -> controller.openFolderPicker(target) },
@@ -637,7 +646,7 @@ private fun BoundSessionBrowserPane(
         onRemoveExtraDir = controller::removeExtraDirectoryChip,
         onSubmitCreateSession = {
             controller.submitCreateSession(
-                onCreated = onOpenSession,
+                onCreated = onOpenCreatedSession,
                 cancelQuickNoteAlarm = { id -> QuickNoteReminderScheduler.cancelReminder(appCtx, id) },
                 cancelQuickNoteNotification = { id -> GravityWellNotifications.cancelQuickNoteNotification(appCtx, id) },
             )

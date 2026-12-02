@@ -386,6 +386,7 @@ class LiveSession:
     pending_replay_slash_command: str | None = None
     last_activity_monotonic: float = field(default_factory=time.monotonic)
     stall_alert_emitted: bool = False
+    active_tool_call_ids: set[str] = field(default_factory=set)
     updated_at: str = field(default_factory=utc_now_iso)
 
     def renumber_queue(self) -> None:
@@ -651,11 +652,18 @@ class SessionSupervisor:
             session.turn_emitted_tool = True
             if session.replaying_history:
                 session.pending_replay_slash_command = None
+            tc_id = str(update.get("toolCallId") or "")
+            tc_status = str(update.get("status") or "pending")
+            if tc_id:
+                if tc_status.lower() in ("completed", "failed", "error", "cancelled", "canceled"):
+                    session.active_tool_call_ids.discard(tc_id)
+                else:
+                    session.active_tool_call_ids.add(tc_id)
             payload = {
-                "tool_call_id": str(update.get("toolCallId") or ""),
+                "tool_call_id": tc_id,
                 "title": str(update.get("title") or ""),
                 "kind": str(update.get("kind") or "other"),
-                "status": str(update.get("status") or "pending"),
+                "status": tc_status,
                 "raw_input": update.get("rawInput") if isinstance(update.get("rawInput"), dict) else {},
             }
             self._emit_session_event(session, "tool_call", payload)
@@ -672,9 +680,17 @@ class SessionSupervisor:
             session.turn_emitted_tool = True
             if session.replaying_history:
                 session.pending_replay_slash_command = None
+            tc_id = str(update.get("toolCallId") or "")
+            tc_status = str(update.get("status") or "")
+            if tc_id and tc_status:
+                lower_status = tc_status.lower()
+                if lower_status in ("completed", "failed", "error", "cancelled", "canceled"):
+                    session.active_tool_call_ids.discard(tc_id)
+                elif lower_status in ("pending", "in_progress", "running"):
+                    session.active_tool_call_ids.add(tc_id)
             payload = {
-                "tool_call_id": str(update.get("toolCallId") or ""),
-                "status": str(update.get("status") or ""),
+                "tool_call_id": tc_id,
+                "status": tc_status,
                 "title": str(update.get("title") or ""),
                 "kind": str(update.get("kind") or ""),
                 "raw_output": update.get("rawOutput") if isinstance(update.get("rawOutput"), dict) else {},
@@ -2021,7 +2037,9 @@ class SessionSupervisor:
                     live.stall_alert_emitted = False
                     continue
                 idle_s = time.monotonic() - live.last_activity_monotonic
-                if not live.stall_alert_emitted and idle_s >= threshold:
+                # Give active tool calls (e.g., long builds/tests) 3x headroom before alerting.
+                effective_threshold = threshold * 3.0 if live.active_tool_call_ids else threshold
+                if not live.stall_alert_emitted and idle_s >= effective_threshold:
                     live.stall_alert_emitted = True
                     self._emit_session_event(
                         live,
@@ -2029,7 +2047,7 @@ class SessionSupervisor:
                         {
                             "turn_id": turn_id,
                             "idle_seconds": max(1, int(round(idle_s))),
-                            "threshold_seconds": max(1, int(round(threshold))),
+                            "threshold_seconds": max(1, int(round(effective_threshold))),
                             "message": (
                                 f"Turn has been quiet for {_format_quiet_duration(idle_s)} — still running."
                             ),
@@ -2068,6 +2086,7 @@ class SessionSupervisor:
                 turn_started_mono = time.monotonic()
                 live.last_activity_monotonic = turn_started_mono
                 live.stall_alert_emitted = False
+                live.active_tool_call_ids.clear()
 
                 self._emit_session_event(live, "session_status", {"status": "running"})
                 user_payload: dict[str, Any] = {"text": display_text}
@@ -2083,13 +2102,11 @@ class SessionSupervisor:
                 self._emit_session_event(live, "user_message_chunk", user_payload)
 
                 inhibitor_token = f"{live.session_id}:{turn_id}"
-                await self._sleep_inhibitor.acquire(inhibitor_token)
-                stall_task: asyncio.Task[None] | None = (
-                    asyncio.create_task(self._watch_turn_stall(live, turn_id))
-                    if self._config.stall_alert_seconds > 0.0
-                    else None
-                )
+                stall_task: asyncio.Task[None] | None = None
                 try:
+                    await self._sleep_inhibitor.acquire(inhibitor_token)
+                    if self._config.stall_alert_seconds > 0.0:
+                        stall_task = asyncio.create_task(self._watch_turn_stall(live, turn_id))
                     res = await live.acp.request(
                         "session/prompt",
                         {"sessionId": live.session_id, "prompt": blocks},
@@ -2116,6 +2133,7 @@ class SessionSupervisor:
                         )
                     return
                 finally:
+                    live.active_tool_call_ids.clear()
                     if stall_task is not None:
                         stall_task.cancel()
                         try:
