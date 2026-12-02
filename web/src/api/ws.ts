@@ -134,7 +134,7 @@ export class GatewayWsManager {
           return;
         }
         this.retryMs = 1000;
-        ws.send(JSON.stringify({ frame: 'hello', client: 'gravity-well-web', version: '3.1.0' }));
+        ws.send(JSON.stringify({ frame: 'hello', client: 'gravity-well-web', version: '3.1.1' }));
         this.pingTimer = window.setInterval(() => {
           if (gen === this.generation && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ frame: 'ping' }));
