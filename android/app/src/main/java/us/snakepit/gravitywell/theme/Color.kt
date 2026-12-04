@@ -2,9 +2,55 @@ package us.snakepit.gravitywell.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+
+enum class AppTheme(
+    val storageValue: String,
+    val label: String,
+    val description: String,
+    val isLight: Boolean,
+) {
+    GRAVITY_WELL(
+        storageValue = "gravity-well",
+        label = "Gravity Well",
+        description = "Deep blue-slate dark canvas with electric cyan accents",
+        isLight = false,
+    ),
+    ANTIGRAVITY_DARK(
+        storageValue = "antigravity-dark",
+        label = "Antigravity Dark",
+        description = "Official neutral charcoal dark surfaces with Google Blue accents",
+        isLight = false,
+    ),
+    ANTIGRAVITY_LIGHT(
+        storageValue = "antigravity-light",
+        label = "Antigravity Light",
+        description = "Clean gallery-white surfaces with Google Blue accents",
+        isLight = true,
+    ),
+    ;
+
+    fun colors(): GravityWellColors = when (this) {
+        GRAVITY_WELL -> DefaultGravityWellColors
+        ANTIGRAVITY_DARK -> AntigravityDarkGravityWellColors
+        ANTIGRAVITY_LIGHT -> AntigravityLightGravityWellColors
+    }
+
+    fun materialColorScheme(): ColorScheme = when (this) {
+        GRAVITY_WELL -> GravityWellDarkColorScheme
+        ANTIGRAVITY_DARK -> AntigravityDarkColorScheme
+        ANTIGRAVITY_LIGHT -> AntigravityLightColorScheme
+    }
+
+    companion object {
+        fun fromStorageValue(value: String?): AppTheme =
+            entries.firstOrNull { it.storageValue.equals(value?.trim(), ignoreCase = true) }
+                ?: GRAVITY_WELL
+    }
+}
 
 /**
  * Gravity Well modern dark chat palette (docs/creative/DIRECTION-gravity-well.md).
@@ -47,8 +93,91 @@ object GravityWellPalette {
     val ScrimOverlay = Color(0xCC07090D)
 }
 
+/**
+ * Official Google Antigravity desktop dark aesthetic:
+ * neutral obsidian/charcoal surfaces + Google/Gemini Blue and calm Material 3 semantic accents.
+ */
+object AntigravityDarkPalette {
+    val ChassisVoid = Color(0xFF131314)
+    val StratumBase = Color(0xFF1B1C1E)
+    val StratumRaised = Color(0xFF26282B)
+    val StratumUser = Color(0xFF242B38)
+    val StratumWell = Color(0xFF0E0F10)
+
+    val Hairline = Color(0xFF2E3033)
+    val HairlineStrong = Color(0xFF444746)
+
+    val InkPrimary = Color(0xFFE3E3E3)
+    val InkSecondary = Color(0xFFC4C7C5)
+    val InkMuted = Color(0xFF8E918F)
+    val InkInverse = Color(0xFF0E0F10)
+
+    val SignalCyan = Color(0xFF8AB4F8)
+    val SignalCyanDim = Color(0xFF1D2A3F)
+    val SignalAmber = Color(0xFFFDD663)
+    val SignalAmberDim = Color(0xFF332B14)
+    val SignalEmerald = Color(0xFF81C995)
+    val SignalEmeraldDim = Color(0xFF152D1E)
+    val SignalCrimson = Color(0xFFF28B82)
+    val SignalCrimsonDim = Color(0xFF381C1B)
+    val SignalViolet = Color(0xFFC58AF9)
+    val SignalVioletDim = Color(0xFF2B1F3A)
+
+    val DiffAddBg = Color(0xFF152D1E)
+    val DiffAddWordBg = Color(0xFF1E462C)
+    val DiffAddInk = Color(0xFF81C995)
+    val DiffDelBg = Color(0xFF381C1B)
+    val DiffDelWordBg = Color(0xFF5C2624)
+    val DiffDelInk = Color(0xFFF28B82)
+    val DiffHunkBg = Color(0xFF1E2024)
+
+    val ScrimOverlay = Color(0xCC0A0A0B)
+}
+
+/**
+ * Official Google Antigravity desktop light aesthetic:
+ * crisp white canvas, soft cool paper panels, and WCAG AA Google Material 3 Blue accents.
+ */
+object AntigravityLightPalette {
+    val ChassisVoid = Color(0xFFFFFFFF)
+    val StratumBase = Color(0xFFF8F9FA)
+    val StratumRaised = Color(0xFFF0F4F9)
+    val StratumUser = Color(0xFFE8F0FE)
+    val StratumWell = Color(0xFFF1F3F4)
+
+    val Hairline = Color(0xFFE3E3E3)
+    val HairlineStrong = Color(0xFFC4C7C5)
+
+    val InkPrimary = Color(0xFF1F1F1F)
+    val InkSecondary = Color(0xFF444746)
+    val InkMuted = Color(0xFF5F6368)
+    val InkInverse = Color(0xFFFFFFFF)
+
+    val SignalCyan = Color(0xFF0B57D0)
+    val SignalCyanDim = Color(0xFFE8F0FE)
+    val SignalAmber = Color(0xFFB06000)
+    val SignalAmberDim = Color(0xFFFEF7E0)
+    val SignalEmerald = Color(0xFF137333)
+    val SignalEmeraldDim = Color(0xFFE6F4EA)
+    val SignalCrimson = Color(0xFFC5221F)
+    val SignalCrimsonDim = Color(0xFFFCE8E6)
+    val SignalViolet = Color(0xFF7627BB)
+    val SignalVioletDim = Color(0xFFF3E8FD)
+
+    val DiffAddBg = Color(0xFFE6F4EA)
+    val DiffAddWordBg = Color(0xFFCEEAD6)
+    val DiffAddInk = Color(0xFF137333)
+    val DiffDelBg = Color(0xFFFCE8E6)
+    val DiffDelWordBg = Color(0xFFFAD2CF)
+    val DiffDelInk = Color(0xFFC5221F)
+    val DiffHunkBg = Color(0xFFF0F4F9)
+
+    val ScrimOverlay = Color(0x661F1F1F)
+}
+
 @Immutable
 data class GravityWellColors(
+    val isLight: Boolean = false,
     val chassisVoid: Color = GravityWellPalette.ChassisVoid,
     val stratumBase: Color = GravityWellPalette.StratumBase,
     val stratumRaised: Color = GravityWellPalette.StratumRaised,
@@ -81,6 +210,70 @@ data class GravityWellColors(
 
 val DefaultGravityWellColors = GravityWellColors()
 
+val AntigravityDarkGravityWellColors = GravityWellColors(
+    isLight = false,
+    chassisVoid = AntigravityDarkPalette.ChassisVoid,
+    stratumBase = AntigravityDarkPalette.StratumBase,
+    stratumRaised = AntigravityDarkPalette.StratumRaised,
+    stratumUser = AntigravityDarkPalette.StratumUser,
+    stratumWell = AntigravityDarkPalette.StratumWell,
+    hairline = AntigravityDarkPalette.Hairline,
+    hairlineStrong = AntigravityDarkPalette.HairlineStrong,
+    inkPrimary = AntigravityDarkPalette.InkPrimary,
+    inkSecondary = AntigravityDarkPalette.InkSecondary,
+    inkMuted = AntigravityDarkPalette.InkMuted,
+    inkInverse = AntigravityDarkPalette.InkInverse,
+    signalCyan = AntigravityDarkPalette.SignalCyan,
+    signalCyanDim = AntigravityDarkPalette.SignalCyanDim,
+    signalAmber = AntigravityDarkPalette.SignalAmber,
+    signalAmberDim = AntigravityDarkPalette.SignalAmberDim,
+    signalEmerald = AntigravityDarkPalette.SignalEmerald,
+    signalEmeraldDim = AntigravityDarkPalette.SignalEmeraldDim,
+    signalCrimson = AntigravityDarkPalette.SignalCrimson,
+    signalCrimsonDim = AntigravityDarkPalette.SignalCrimsonDim,
+    signalViolet = AntigravityDarkPalette.SignalViolet,
+    signalVioletDim = AntigravityDarkPalette.SignalVioletDim,
+    diffAddBg = AntigravityDarkPalette.DiffAddBg,
+    diffAddWordBg = AntigravityDarkPalette.DiffAddWordBg,
+    diffAddInk = AntigravityDarkPalette.DiffAddInk,
+    diffDelBg = AntigravityDarkPalette.DiffDelBg,
+    diffDelWordBg = AntigravityDarkPalette.DiffDelWordBg,
+    diffDelInk = AntigravityDarkPalette.DiffDelInk,
+    diffHunkBg = AntigravityDarkPalette.DiffHunkBg,
+)
+
+val AntigravityLightGravityWellColors = GravityWellColors(
+    isLight = true,
+    chassisVoid = AntigravityLightPalette.ChassisVoid,
+    stratumBase = AntigravityLightPalette.StratumBase,
+    stratumRaised = AntigravityLightPalette.StratumRaised,
+    stratumUser = AntigravityLightPalette.StratumUser,
+    stratumWell = AntigravityLightPalette.StratumWell,
+    hairline = AntigravityLightPalette.Hairline,
+    hairlineStrong = AntigravityLightPalette.HairlineStrong,
+    inkPrimary = AntigravityLightPalette.InkPrimary,
+    inkSecondary = AntigravityLightPalette.InkSecondary,
+    inkMuted = AntigravityLightPalette.InkMuted,
+    inkInverse = AntigravityLightPalette.InkInverse,
+    signalCyan = AntigravityLightPalette.SignalCyan,
+    signalCyanDim = AntigravityLightPalette.SignalCyanDim,
+    signalAmber = AntigravityLightPalette.SignalAmber,
+    signalAmberDim = AntigravityLightPalette.SignalAmberDim,
+    signalEmerald = AntigravityLightPalette.SignalEmerald,
+    signalEmeraldDim = AntigravityLightPalette.SignalEmeraldDim,
+    signalCrimson = AntigravityLightPalette.SignalCrimson,
+    signalCrimsonDim = AntigravityLightPalette.SignalCrimsonDim,
+    signalViolet = AntigravityLightPalette.SignalViolet,
+    signalVioletDim = AntigravityLightPalette.SignalVioletDim,
+    diffAddBg = AntigravityLightPalette.DiffAddBg,
+    diffAddWordBg = AntigravityLightPalette.DiffAddWordBg,
+    diffAddInk = AntigravityLightPalette.DiffAddInk,
+    diffDelBg = AntigravityLightPalette.DiffDelBg,
+    diffDelWordBg = AntigravityLightPalette.DiffDelWordBg,
+    diffDelInk = AntigravityLightPalette.DiffDelInk,
+    diffHunkBg = AntigravityLightPalette.DiffHunkBg,
+)
+
 val LocalGravityWellColors = staticCompositionLocalOf { DefaultGravityWellColors }
 
 val GravityWellDarkColorScheme: ColorScheme = darkColorScheme(
@@ -109,4 +302,60 @@ val GravityWellDarkColorScheme: ColorScheme = darkColorScheme(
     errorContainer = GravityWellPalette.SignalCrimsonDim,
     onErrorContainer = GravityWellPalette.SignalCrimson,
     scrim = GravityWellPalette.ScrimOverlay,
+)
+
+val AntigravityDarkColorScheme: ColorScheme = darkColorScheme(
+    primary = AntigravityDarkPalette.SignalCyan,
+    onPrimary = AntigravityDarkPalette.InkInverse,
+    primaryContainer = AntigravityDarkPalette.SignalCyanDim,
+    onPrimaryContainer = AntigravityDarkPalette.InkPrimary,
+    secondary = AntigravityDarkPalette.SignalAmber,
+    onSecondary = AntigravityDarkPalette.InkInverse,
+    secondaryContainer = AntigravityDarkPalette.SignalAmberDim,
+    onSecondaryContainer = AntigravityDarkPalette.InkPrimary,
+    tertiary = AntigravityDarkPalette.SignalViolet,
+    onTertiary = AntigravityDarkPalette.InkInverse,
+    tertiaryContainer = AntigravityDarkPalette.SignalVioletDim,
+    onTertiaryContainer = AntigravityDarkPalette.InkPrimary,
+    background = AntigravityDarkPalette.ChassisVoid,
+    onBackground = AntigravityDarkPalette.InkPrimary,
+    surface = AntigravityDarkPalette.StratumBase,
+    onSurface = AntigravityDarkPalette.InkPrimary,
+    surfaceVariant = AntigravityDarkPalette.StratumRaised,
+    onSurfaceVariant = AntigravityDarkPalette.InkSecondary,
+    outline = AntigravityDarkPalette.HairlineStrong,
+    outlineVariant = AntigravityDarkPalette.Hairline,
+    error = AntigravityDarkPalette.SignalCrimson,
+    onError = AntigravityDarkPalette.InkInverse,
+    errorContainer = AntigravityDarkPalette.SignalCrimsonDim,
+    onErrorContainer = AntigravityDarkPalette.SignalCrimson,
+    scrim = AntigravityDarkPalette.ScrimOverlay,
+)
+
+val AntigravityLightColorScheme: ColorScheme = lightColorScheme(
+    primary = AntigravityLightPalette.SignalCyan,
+    onPrimary = AntigravityLightPalette.InkInverse,
+    primaryContainer = AntigravityLightPalette.SignalCyanDim,
+    onPrimaryContainer = AntigravityLightPalette.InkPrimary,
+    secondary = AntigravityLightPalette.SignalAmber,
+    onSecondary = AntigravityLightPalette.InkInverse,
+    secondaryContainer = AntigravityLightPalette.SignalAmberDim,
+    onSecondaryContainer = AntigravityLightPalette.InkPrimary,
+    tertiary = AntigravityLightPalette.SignalViolet,
+    onTertiary = AntigravityLightPalette.InkInverse,
+    tertiaryContainer = AntigravityLightPalette.SignalVioletDim,
+    onTertiaryContainer = AntigravityLightPalette.InkPrimary,
+    background = AntigravityLightPalette.ChassisVoid,
+    onBackground = AntigravityLightPalette.InkPrimary,
+    surface = AntigravityLightPalette.StratumBase,
+    onSurface = AntigravityLightPalette.InkPrimary,
+    surfaceVariant = AntigravityLightPalette.StratumRaised,
+    onSurfaceVariant = AntigravityLightPalette.InkSecondary,
+    outline = AntigravityLightPalette.HairlineStrong,
+    outlineVariant = AntigravityLightPalette.Hairline,
+    error = AntigravityLightPalette.SignalCrimson,
+    onError = AntigravityLightPalette.InkInverse,
+    errorContainer = AntigravityLightPalette.SignalCrimsonDim,
+    onErrorContainer = AntigravityLightPalette.SignalCrimson,
+    scrim = AntigravityLightPalette.ScrimOverlay,
 )

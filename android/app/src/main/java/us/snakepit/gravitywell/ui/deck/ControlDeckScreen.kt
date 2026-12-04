@@ -85,6 +85,7 @@ import us.snakepit.gravitywell.service.AppUpdateInstallResult
 import us.snakepit.gravitywell.service.AppUpdateManager
 import us.snakepit.gravitywell.service.AvailableAppUpdate
 import us.snakepit.gravitywell.service.GravityWellNotifications
+import us.snakepit.gravitywell.theme.AppTheme
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.ChatListDensity
@@ -171,6 +172,8 @@ fun ControlDeckScreen(
     onConfirmRiskyCliSetting: () -> Unit = {},
     chatListDensity: ChatListDensity = ChatListDensity.COMFORTABLE,
     onSelectChatListDensity: (ChatListDensity) -> Unit = {},
+    appTheme: AppTheme = AppTheme.GRAVITY_WELL,
+    onSelectAppTheme: (AppTheme) -> Unit = {},
     onApplyAgentTemplate: (AgentStudioTemplate) -> Unit = {},
     onGenerateAgentDraft: () -> Unit = {},
     onOpenAgentFolderPicker: (AgentFolderPickerTarget) -> Unit = {},
@@ -800,6 +803,7 @@ fun ControlDeckScreen(
                                     cliSettings = state.cliSettings,
                                     keepaliveEnabled = keepaliveEnabled,
                                     chatListDensity = chatListDensity,
+                                    appTheme = appTheme,
                                     notificationPermissionGranted = notifPermissionGranted,
                                     availableModels = state.availableModels,
                                     defaultModelId = state.defaultModelId,
@@ -823,6 +827,7 @@ fun ControlDeckScreen(
                                         }
                                     },
                                     onSelectChatListDensity = onSelectChatListDensity,
+                                    onSelectAppTheme = onSelectAppTheme,
                                     onOpenNotificationSettings = onOpenSystemNotificationSettings,
                                     onSetDefaultModel = onSetDefaultModel,
                                     onSelectHost = onSelectHost,
@@ -1881,6 +1886,7 @@ private fun SystemSettingsTabContent(
     cliSettings: CliSettingsValuesDto,
     keepaliveEnabled: Boolean,
     chatListDensity: ChatListDensity,
+    appTheme: AppTheme,
     notificationPermissionGranted: Boolean,
     availableModels: List<EcosystemModelItemDto>,
     defaultModelId: String?,
@@ -1895,6 +1901,7 @@ private fun SystemSettingsTabContent(
     onSelectCliEnum: (key: String, value: String) -> Unit,
     onSetKeepalive: (Boolean) -> Unit,
     onSelectChatListDensity: (ChatListDensity) -> Unit,
+    onSelectAppTheme: (AppTheme) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onSetDefaultModel: (model: String, thoughtLevel: String?) -> Unit,
     onSelectHost: (String) -> Unit,
@@ -1933,6 +1940,10 @@ private fun SystemSettingsTabContent(
                         notificationPermissionGranted = notificationPermissionGranted,
                         onSetKeepalive = onSetKeepalive,
                         onOpenNotificationSettings = onOpenNotificationSettings,
+                    )
+                    AppThemePanel(
+                        selectedTheme = appTheme,
+                        onSelectTheme = onSelectAppTheme,
                     )
                     ChatDensityPanel(
                         density = chatListDensity,
@@ -1984,6 +1995,10 @@ private fun SystemSettingsTabContent(
                 isMutating = isMutating,
                 onSetDefaultModel = onSetDefaultModel,
             )
+            AppThemePanel(
+                selectedTheme = appTheme,
+                onSelectTheme = onSelectAppTheme,
+            )
             ChatDensityPanel(
                 density = chatListDensity,
                 onSelectDensity = onSelectChatListDensity,
@@ -2012,6 +2027,89 @@ private fun SystemSettingsTabContent(
                 onRequestDeleteHost = onRequestDeleteHost,
             )
             AppUpdatesPanel()
+        }
+    }
+}
+
+@Composable
+private fun AppThemePanel(
+    selectedTheme: AppTheme,
+    onSelectTheme: (AppTheme) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shapes.md)
+            .background(colors.stratumBase)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+            .padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Text("Theme", style = type.titleBar, color = colors.inkPrimary)
+        Text(
+            text = "Switch between Gravity Well's dark instrument palette and the official Google Antigravity desktop aesthetic.",
+            style = type.bodyCompact,
+            color = colors.inkSecondary,
+        )
+
+        AppTheme.entries.forEach { option ->
+            val selected = option == selectedTheme
+            val preview = option.colors()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = spacing.touchFloor)
+                    .clip(shapes.sm)
+                    .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                    .border(
+                        spacing.hairlineWidth,
+                        if (selected) colors.signalCyan else colors.hairline,
+                        shapes.sm,
+                    )
+                    .clickable(role = Role.RadioButton) { onSelectTheme(option) }
+                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                // 3-dot palette swatch (canvas, surface, accent)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(preview.chassisVoid, preview.stratumBase, preview.signalCyan).forEach { swatch ->
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(shapes.pill)
+                                .background(swatch)
+                                .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.pill),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = option.label,
+                        style = type.labelUi,
+                        color = if (selected) colors.signalCyan else colors.inkPrimary,
+                    )
+                    Text(
+                        text = option.description,
+                        style = type.labelSmallUi,
+                        color = colors.inkSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (selected) {
+                    Text("Active", style = type.labelSmallUi, color = colors.signalCyan)
+                }
+            }
         }
     }
 }

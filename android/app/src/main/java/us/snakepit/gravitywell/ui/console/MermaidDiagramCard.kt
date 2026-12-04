@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Color as AndroidColor
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -44,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,15 +52,33 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.ByteArrayInputStream
-import org.json.JSONObject
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import us.snakepit.gravitywell.theme.DefaultGravityWellColors
+import us.snakepit.gravitywell.theme.GravityWellColors
 import us.snakepit.gravitywell.theme.GravityWellTheme
 
 internal object MermaidHtmlBuilder {
     const val BASE_URL = "https://appassets.local/"
     const val MERMAID_ASSET_URL = "https://appassets.local/mermaid.min.js"
 
-    fun buildOfflineHtml(diagramSource: String): String {
-        val safeJsString = JSONObject.quote(diagramSource).replace("</", "<\\/")
+    private fun Color.toCssHex(): String =
+        String.format("#%06X", toArgb() and 0xFFFFFF)
+
+    fun buildOfflineHtml(
+        diagramSource: String,
+        colors: GravityWellColors = DefaultGravityWellColors,
+    ): String {
+        val safeJsString = Json.encodeToString(diagramSource).replace("</", "<\\/")
+        val bgHex = colors.stratumWell.toCssHex()
+        val inkHex = colors.inkPrimary.toCssHex()
+        val primaryFill = colors.stratumRaised.toCssHex()
+        val accentHex = colors.signalCyan.toCssHex()
+        val lineHex = colors.inkSecondary.toCssHex()
+        val secondaryFill = colors.stratumBase.toCssHex()
+        val tertiaryFill = colors.chassisVoid.toCssHex()
+        val mermaidTheme = if (colors.isLight) "default" else "dark"
+        val darkModeBool = if (colors.isLight) "false" else "true"
         return """
             <!DOCTYPE html>
             <html>
@@ -70,8 +89,8 @@ internal object MermaidHtmlBuilder {
                 html, body {
                   margin: 0;
                   padding: 0;
-                  background: #0B1018;
-                  color: #E6EDF3;
+                  background: $bgHex;
+                  color: $inkHex;
                   font-family: -apple-system, Roboto, sans-serif;
                   overflow: auto;
                 }
@@ -99,18 +118,18 @@ internal object MermaidHtmlBuilder {
                     }
                     window.mermaid.initialize({
                       startOnLoad: false,
-                      theme: 'dark',
+                      theme: '$mermaidTheme',
                       securityLevel: 'strict',
                       fontFamily: 'Roboto, sans-serif',
                       themeVariables: {
-                        darkMode: true,
-                        background: '#0B1018',
-                        primaryColor: '#16202E',
-                        primaryBorderColor: '#38BDF8',
-                        primaryTextColor: '#E6EDF3',
-                        lineColor: '#8B949E',
-                        secondaryColor: '#1A2332',
-                        tertiaryColor: '#111827'
+                        darkMode: $darkModeBool,
+                        background: '$bgHex',
+                        primaryColor: '$primaryFill',
+                        primaryBorderColor: '$accentHex',
+                        primaryTextColor: '$inkHex',
+                        lineColor: '$lineHex',
+                        secondaryColor: '$secondaryFill',
+                        tertiaryColor: '$tertiaryFill'
                       }
                     });
                     const src = $safeJsString;
@@ -175,14 +194,17 @@ private fun OfflineMermaidWebView(
     onFailed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val html = remember(code) { MermaidHtmlBuilder.buildOfflineHtml(code) }
+    val colors = GravityWellTheme.colors
+    val bgArgb = colors.stratumWell.toArgb()
+    val renderKey = "${colors.isLight}:${bgArgb}:${colors.signalCyan.toArgb()}|$code"
+    val html = remember(renderKey) { MermaidHtmlBuilder.buildOfflineHtml(code, colors) }
     val latestOnHeightDp by rememberUpdatedState(onHeightDp)
     val latestOnFailed by rememberUpdatedState(onFailed)
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
-                setBackgroundColor(AndroidColor.parseColor("#0B1018"))
+                setBackgroundColor(bgArgb)
                 settings.apply {
                     javaScriptEnabled = true
                     allowFileAccess = false
@@ -242,13 +264,14 @@ private fun OfflineMermaidWebView(
                         )
                     }
                 }
-                tag = code
+                tag = renderKey
                 loadDataWithBaseURL(MermaidHtmlBuilder.BASE_URL, html, "text/html", "utf-8", null)
             }
         },
         update = { webView ->
-            if (webView.tag != code) {
-                webView.tag = code
+            webView.setBackgroundColor(bgArgb)
+            if (webView.tag != renderKey) {
+                webView.tag = renderKey
                 webView.loadDataWithBaseURL(MermaidHtmlBuilder.BASE_URL, html, "text/html", "utf-8", null)
             }
         },

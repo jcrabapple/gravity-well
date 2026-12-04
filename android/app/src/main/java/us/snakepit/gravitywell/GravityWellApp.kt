@@ -1,9 +1,16 @@
 package us.snakepit.gravitywell
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -26,6 +33,7 @@ class GravityWellRuntime(
     val dbHelper: GravityWellDbHelper,
     val cacheStore: OfflineCacheStore,
     val tokenVault: TokenVault,
+    val appContext: Context? = null,
 ) {
     companion object {
         @Volatile
@@ -40,7 +48,7 @@ class GravityWellRuntime(
                     val db = GravityWellDbHelper(appCtx)
                     val cache = OfflineCacheStore(db)
                     val vault = TokenVault(appCtx)
-                    GravityWellRuntime(db, cache, vault).also { instance = it }
+                    GravityWellRuntime(db, cache, vault, appCtx).also { instance = it }
                 }
             }
         }
@@ -60,6 +68,7 @@ class GravityWellShellViewModel(
         cacheStore = runtime.cacheStore,
         tokenVault = runtime.tokenVault,
         scope = viewModelScope,
+        initialContext = runtime.appContext,
     )
 
     override fun onCleared() {
@@ -142,7 +151,22 @@ fun GravityWellApp(
         }
     }
 
-    GravityWellTheme(dynamicColor = false) {
+    val currentTheme by controller.appTheme.collectAsState()
+    val view = LocalView.current
+    SideEffect {
+        val window = view.context.findActivity()?.window ?: return@SideEffect
+        val insets = WindowCompat.getInsetsController(window, view)
+        insets.isAppearanceLightStatusBars = currentTheme.isLight
+        insets.isAppearanceLightNavigationBars = currentTheme.isLight
+    }
+
+    GravityWellTheme(appTheme = currentTheme, dynamicColor = false) {
         GravityWellAdaptiveShell(controller = controller)
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

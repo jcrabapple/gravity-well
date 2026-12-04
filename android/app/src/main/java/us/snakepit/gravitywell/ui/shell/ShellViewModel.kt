@@ -40,6 +40,8 @@ import us.snakepit.gravitywell.service.AppForegroundTracker
 import us.snakepit.gravitywell.service.KeepaliveCoordinator
 import us.snakepit.gravitywell.service.KeepalivePreferences
 import us.snakepit.gravitywell.service.PendingSharePayload
+import us.snakepit.gravitywell.theme.AppTheme
+import us.snakepit.gravitywell.theme.ThemePreferences
 import us.snakepit.gravitywell.ui.actions.ActionsApi
 import us.snakepit.gravitywell.ui.actions.ActionsController
 import us.snakepit.gravitywell.ui.actions.ActionsSubTab
@@ -75,6 +77,7 @@ class ShellController(
     initialContext: Context? = null,
     initialKeepalivePreferences: KeepalivePreferences? = null,
     initialChatListPreferences: ChatListPreferences? = null,
+    initialThemePreferences: ThemePreferences? = null,
     private val keepaliveServiceDriver: KeepaliveCoordinator.ServiceDriver = KeepaliveCoordinator.AndroidServiceDriver,
     private val isForegroundProvider: () -> Boolean = { AppForegroundTracker.isAppInForeground },
 ) {
@@ -87,6 +90,9 @@ class ShellController(
     private var chatListPrefs: ChatListPreferences = initialChatListPreferences
         ?: initialContext?.let { ChatListPreferences.get(it) }
         ?: ChatListPreferences.inMemory()
+    private var themePrefs: ThemePreferences = initialThemePreferences
+        ?: initialContext?.let { ThemePreferences.get(it) }
+        ?: ThemePreferences.inMemory()
     private var keepaliveCoordinator: KeepaliveCoordinator = KeepaliveCoordinator(
         cacheStore = cacheStore,
         preferences = keepalivePrefs,
@@ -107,6 +113,9 @@ class ShellController(
 
     private val _chatListDensity = MutableStateFlow(chatListPrefs.currentDensity)
     val chatListDensity: StateFlow<ChatListDensity> = _chatListDensity.asStateFlow()
+
+    private val _appTheme = MutableStateFlow(themePrefs.currentTheme)
+    val appTheme: StateFlow<AppTheme> = _appTheme.asStateFlow()
 
     private val _onboardingController = MutableStateFlow(createOnboardingController(null))
     val onboardingController: StateFlow<HostOnboardingController> = _onboardingController.asStateFlow()
@@ -137,6 +146,7 @@ class ShellController(
     private var browserWatchJob: Job? = null
     private var prefsWatchJob: Job? = null
     private var chatListPrefsWatchJob: Job? = null
+    private var themePrefsWatchJob: Job? = null
     private var boundHostId: String? = null
     private var boundBaseUrl: String? = null
     private var boundLastVerifiedAt: String? = null
@@ -146,6 +156,7 @@ class ShellController(
     init {
         observeKeepalivePrefs()
         observeChatListPrefs()
+        observeThemePrefs()
         reloadHostsAndBindActive()
     }
 
@@ -167,6 +178,15 @@ class ShellController(
         }
     }
 
+    private fun observeThemePrefs() {
+        themePrefsWatchJob?.cancel()
+        themePrefsWatchJob = scope.launch {
+            themePrefs.appTheme.collect { theme ->
+                _appTheme.value = theme
+            }
+        }
+    }
+
     fun bindApplicationContext(context: Context) {
         val appCtx = context.applicationContext
         if (boundAppContext === appCtx) {
@@ -174,6 +194,8 @@ class ShellController(
             _keepaliveEnabled.value = keepalivePrefs.isKeepaliveEnabled
             chatListPrefs.reload()
             _chatListDensity.value = chatListPrefs.currentDensity
+            themePrefs.reload()
+            _appTheme.value = themePrefs.currentTheme
             keepaliveCoordinator.syncServiceState(
                 context = boundAppContext,
                 host = _state.value.activeHost,
@@ -184,6 +206,8 @@ class ShellController(
         boundAppContext = appCtx
         keepalivePrefs = KeepalivePreferences.get(appCtx)
         chatListPrefs = ChatListPreferences.get(appCtx)
+        themePrefs = ThemePreferences.get(appCtx)
+        _appTheme.value = themePrefs.currentTheme
         keepaliveCoordinator = KeepaliveCoordinator(
             cacheStore = cacheStore,
             preferences = keepalivePrefs,
@@ -192,11 +216,17 @@ class ShellController(
         )
         observeKeepalivePrefs()
         observeChatListPrefs()
+        observeThemePrefs()
         keepaliveCoordinator.syncServiceState(
             context = boundAppContext,
             host = _state.value.activeHost,
             attachedSessionId = _state.value.attachedSessionId,
         )
+    }
+
+    fun setAppTheme(theme: AppTheme) {
+        themePrefs.setTheme(theme)
+        _appTheme.value = themePrefs.currentTheme
     }
 
     fun setChatListDensity(density: ChatListDensity) {
@@ -944,6 +974,8 @@ class ShellController(
         prefsWatchJob = null
         chatListPrefsWatchJob?.cancel()
         chatListPrefsWatchJob = null
+        themePrefsWatchJob?.cancel()
+        themePrefsWatchJob = null
         teardownActiveHostRuntime()
     }
 

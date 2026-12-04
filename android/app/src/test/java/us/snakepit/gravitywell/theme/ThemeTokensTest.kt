@@ -92,4 +92,41 @@ class ThemeTokensTest {
         assertTrue(shapes.userBubble != shapes.sm)
         assertTrue(shapes.pill != shapes.md)
     }
+
+    @Test
+    fun `Antigravity Dark and Light presets define distinct neutral palettes and persist via ThemePreferences`() {
+        val agDark = AppTheme.ANTIGRAVITY_DARK.colors()
+        assertFalse(agDark.isLight)
+        assertEquals(Color(0xFF131314), agDark.chassisVoid)
+        assertEquals(Color(0xFF1B1C1E), agDark.stratumBase)
+        assertEquals(Color(0xFF8AB4F8), agDark.signalCyan)
+        assertEquals(AntigravityDarkPalette.ChassisVoid, AppTheme.ANTIGRAVITY_DARK.materialColorScheme().background)
+
+        val agLight = AppTheme.ANTIGRAVITY_LIGHT.colors()
+        assertTrue(agLight.isLight)
+        assertEquals(Color(0xFFFFFFFF), agLight.chassisVoid)
+        assertEquals(Color(0xFFF8F9FA), agLight.stratumBase)
+        assertEquals(Color(0xFF0B57D0), agLight.signalCyan)
+        assertEquals(Color(0xFF1F1F1F), agLight.inkPrimary)
+        assertEquals(AntigravityLightPalette.ChassisVoid, AppTheme.ANTIGRAVITY_LIGHT.materialColorScheme().background)
+
+        assertEquals(AppTheme.GRAVITY_WELL, AppTheme.fromStorageValue(null))
+        assertEquals(AppTheme.GRAVITY_WELL, AppTheme.fromStorageValue("unknown"))
+        assertEquals(AppTheme.ANTIGRAVITY_DARK, AppTheme.fromStorageValue("antigravity-dark"))
+        assertEquals(AppTheme.ANTIGRAVITY_LIGHT, AppTheme.fromStorageValue("ANTIGRAVITY-LIGHT"))
+
+        val prefs = ThemePreferences.inMemory(AppTheme.GRAVITY_WELL)
+        assertEquals(AppTheme.GRAVITY_WELL, prefs.currentTheme)
+        prefs.setTheme(AppTheme.ANTIGRAVITY_LIGHT)
+        assertEquals(AppTheme.ANTIGRAVITY_LIGHT, prefs.appTheme.value)
+
+        val darkHtml = us.snakepit.gravitywell.ui.console.MermaidHtmlBuilder.buildOfflineHtml("graph TD; A-->B;", agDark)
+        assertTrue(darkHtml.contains("theme: 'dark'"))
+        assertTrue(darkHtml.contains("#8AB4F8"))
+
+        val lightHtml = us.snakepit.gravitywell.ui.console.MermaidHtmlBuilder.buildOfflineHtml("graph TD; A-->B;", agLight)
+        assertTrue(lightHtml.contains("theme: 'default'"))
+        assertTrue(lightHtml.contains("darkMode: false"))
+        assertTrue(lightHtml.contains("#0B57D0"))
+    }
 }

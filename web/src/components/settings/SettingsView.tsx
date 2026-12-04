@@ -41,12 +41,15 @@ import type {
   SkillItem,
 } from '../../api/types';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { APP_THEMES, type AppThemeId } from '../../utils/theme';
 
 type DeckTab = 'general' | 'mcp' | 'plugins' | 'skills-rules' | 'hooks-projects' | 'permissions';
 
 interface SettingsViewProps {
   client: GatewayClient;
   info: InfoResponse;
+  appTheme?: AppThemeId;
+  onSelectTheme?: (theme: AppThemeId) => void;
   compactDensity?: boolean;
   onToggleCompactDensity?: () => void;
   onDisconnect: () => void;
@@ -97,6 +100,8 @@ function normalizePluginItem(raw: unknown): PluginItem | null {
 export function SettingsView({
   client,
   info,
+  appTheme = 'gravity-well',
+  onSelectTheme,
   compactDensity = false,
   onToggleCompactDensity,
   onDisconnect,
@@ -503,7 +508,47 @@ export function SettingsView({
                 </div>
 
                 {/* Web Display & Notifications */}
-                <div className="pt-2 border-t border-hairline space-y-2">
+                <div className="pt-2 border-t border-hairline space-y-2.5">
+                  {onSelectTheme && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className="text-ink-secondary">Theme</span>
+                        <span className="text-[11px] text-ink-muted">
+                          {APP_THEMES.find((t) => t.id === appTheme)?.label ?? 'Gravity Well'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label="App theme">
+                        {APP_THEMES.map((opt) => {
+                          const selected = opt.id === appTheme;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              onClick={() => onSelectTheme(opt.id)}
+                              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors ${
+                                selected
+                                  ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
+                                  : 'bg-stratum-raised border-hairline text-ink-primary hover:border-hairline-strong'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                                {opt.swatches.map((hex, i) => (
+                                  <span
+                                    key={i}
+                                    className="w-2.5 h-2.5 rounded-full border border-hairline-strong"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ))}
+                              </span>
+                              <span className="text-xs font-medium truncate">{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   {onToggleCompactDensity && (
                     <div className="flex items-center justify-between text-xs font-mono">
                       <span className="text-ink-secondary">Chat List Density</span>

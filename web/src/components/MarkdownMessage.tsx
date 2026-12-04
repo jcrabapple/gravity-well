@@ -12,6 +12,12 @@ import {
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Code2, Copy, Eye, WrapText } from 'lucide-react';
+import {
+  getAppThemeOption,
+  getCurrentDocumentTheme,
+  subscribeThemeChange,
+  type AppThemeId,
+} from '../utils/theme';
 
 interface MarkdownMessageProps {
   content: string;
@@ -30,31 +36,37 @@ const StreamingFenceContext = createContext<StreamingFenceState>({
 
 const MAX_SVG_CACHE_ENTRIES = 64;
 const mermaidSvgCache = new Map<string, string>();
-let mermaidInitialized = false;
+let lastMermaidThemeId: AppThemeId | null = null;
 
-function getCachedMermaidSvg(code: string): string | null {
-  const hit = mermaidSvgCache.get(code);
+function mermaidCacheKey(themeId: AppThemeId, code: string): string {
+  return `${themeId}:${code}`;
+}
+
+function getCachedMermaidSvg(themeId: AppThemeId, code: string): string | null {
+  const key = mermaidCacheKey(themeId, code);
+  const hit = mermaidSvgCache.get(key);
   if (hit === undefined) return null;
   // Refresh LRU order
-  mermaidSvgCache.delete(code);
-  mermaidSvgCache.set(code, hit);
+  mermaidSvgCache.delete(key);
+  mermaidSvgCache.set(key, hit);
   return hit;
 }
 
-function setCachedMermaidSvg(code: string, svg: string): void {
-  if (mermaidSvgCache.has(code)) {
-    mermaidSvgCache.delete(code);
+function setCachedMermaidSvg(themeId: AppThemeId, code: string, svg: string): void {
+  const key = mermaidCacheKey(themeId, code);
+  if (mermaidSvgCache.has(key)) {
+    mermaidSvgCache.delete(key);
   } else if (mermaidSvgCache.size >= MAX_SVG_CACHE_ENTRIES) {
     const oldest = mermaidSvgCache.keys().next().value;
     if (oldest !== undefined) mermaidSvgCache.delete(oldest);
   }
-  mermaidSvgCache.set(code, svg);
+  mermaidSvgCache.set(key, svg);
 }
 
 /** @internal Exposed for unit tests only. */
 export function _resetMermaidCacheForTest(): void {
   mermaidSvgCache.clear();
-  mermaidInitialized = false;
+  lastMermaidThemeId = null;
 }
 
 function MermaidDiagramBlock({
@@ -65,14 +77,17 @@ function MermaidDiagramBlock({
   isStreaming?: boolean;
 }) {
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const [themeId, setThemeId] = useState<AppThemeId>(() => getCurrentDocumentTheme());
   const [showSource, setShowSource] = useState(false);
-  const [svg, setSvg] = useState<string | null>(() => getCachedMermaidSvg(code));
+  const [svg, setSvg] = useState<string | null>(() => getCachedMermaidSvg(themeId, code));
   const [renderError, setRenderError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => subscribeThemeChange((next) => setThemeId(next)), []);
+
   useEffect(() => {
     if (isStreaming || showSource || !code.trim()) return;
-    const cached = getCachedMermaidSvg(code);
+    const cached = getCachedMermaidSvg(themeId, code);
     if (cached) {
       setSvg(cached);
       setRenderError(null);
@@ -84,30 +99,31 @@ function MermaidDiagramBlock({
       try {
         const mod = await import('mermaid');
         const mermaid = mod.default;
-        if (!mermaidInitialized) {
+        const themeCfg = getAppThemeOption(themeId).mermaid;
+        if (lastMermaidThemeId !== themeId) {
           mermaid.initialize({
             startOnLoad: false,
-            theme: 'dark',
+            theme: themeCfg.theme,
             securityLevel: 'strict',
             suppressErrorRendering: true,
             fontFamily: 'ui-sans-serif, system-ui, sans-serif',
             themeVariables: {
-              darkMode: true,
-              background: '#0d1117',
-              primaryColor: '#16202e',
-              primaryBorderColor: '#38bdf8',
-              primaryTextColor: '#e6edf3',
-              lineColor: '#7d8590',
-              secondaryColor: '#1a2332',
-              tertiaryColor: '#111827',
+              darkMode: themeCfg.darkMode,
+              background: themeCfg.background,
+              primaryColor: themeCfg.primaryColor,
+              primaryBorderColor: themeCfg.primaryBorderColor,
+              primaryTextColor: themeCfg.primaryTextColor,
+              lineColor: themeCfg.lineColor,
+              secondaryColor: themeCfg.secondaryColor,
+              tertiaryColor: themeCfg.tertiaryColor,
             },
           });
-          mermaidInitialized = true;
+          lastMermaidThemeId = themeId;
         }
         const renderId = `gw-mermaid-${reactId}-${Math.random().toString(36).slice(2, 7)}`;
         const result = await mermaid.render(renderId, code);
         if (!cancelled) {
-          setCachedMermaidSvg(code, result.svg);
+          setCachedMermaidSvg(themeId, code, result.svg);
           setSvg(result.svg);
           setRenderError(null);
         }
@@ -121,7 +137,7 @@ function MermaidDiagramBlock({
     return () => {
       cancelled = true;
     };
-  }, [code, isStreaming, showSource, reactId]);
+  }, [code, isStreaming, showSource, reactId, themeId]);
 
   async function handleCopy() {
     try {

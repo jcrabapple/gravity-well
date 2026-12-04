@@ -4,6 +4,7 @@ import {
   Loader2,
   LogOut,
   MessageSquare,
+  Palette,
   Radio,
   Settings,
   Zap,
@@ -44,6 +45,13 @@ import {
 } from './components/QuickNotesDrawer';
 import { SessionsPanel, type SessionScope } from './components/SessionsPanel';
 import { pathBasename, statusColorClass } from './utils/format';
+import {
+  applyTheme,
+  getAppThemeOption,
+  getNextAppTheme,
+  loadStoredTheme,
+  type AppThemeId,
+} from './utils/theme';
 
 const ActionsView = lazy(() =>
   import('./components/actions/ActionsView').then((m) => ({ default: m.ActionsView }))
@@ -101,6 +109,19 @@ export function App() {
   const [streamState, setStreamState] = useState<StreamState>('disconnected');
   const [latestCursor, setLatestCursor] = useState(0);
   const [compactDensity, setCompactDensity] = useState<boolean>(() => loadCompactDensity());
+  const [appTheme, setAppThemeState] = useState<AppThemeId>(() => loadStoredTheme());
+
+  const selectAppTheme = useCallback((next: AppThemeId) => {
+    setAppThemeState(applyTheme(next, true));
+  }, []);
+
+  const cycleAppTheme = useCallback(() => {
+    setAppThemeState((prev) => applyTheme(getNextAppTheme(prev), true));
+  }, []);
+
+  useEffect(() => {
+    applyTheme(appTheme, false);
+  }, [appTheme]);
 
   // Sessions browser state
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
@@ -887,6 +908,15 @@ export function App() {
         <div className="flex flex-col items-center gap-2">
           <button
             type="button"
+            onClick={cycleAppTheme}
+            title={`Theme: ${getAppThemeOption(appTheme).label} (click to switch)`}
+            aria-label={`Switch theme (current: ${getAppThemeOption(appTheme).label})`}
+            className="w-10 h-10 rounded-xl flex items-center justify-center text-ink-secondary hover:text-signal-cyan hover:bg-stratum-raised"
+          >
+            <Palette className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={() => setQuickNotesOpen(true)}
             title="Quick Notes & Reminders (Ctrl+J)"
             className="relative w-10 h-10 rounded-xl flex items-center justify-center text-signal-amber hover:bg-stratum-raised"
@@ -1105,6 +1135,8 @@ export function App() {
             <SettingsView
               client={client}
               info={info}
+              appTheme={appTheme}
+              onSelectTheme={selectAppTheme}
               compactDensity={compactDensity}
               onToggleCompactDensity={toggleCompactDensity}
               onDisconnect={handleDisconnect}

@@ -51,6 +51,7 @@ import us.snakepit.gravitywell.net.WsConnectionState
 import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.service.PairingQrScanner
 import us.snakepit.gravitywell.service.QuickNoteReminderScheduler
+import us.snakepit.gravitywell.theme.AppTheme
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.actions.ActionsController
 import us.snakepit.gravitywell.ui.actions.ActionsScreen
@@ -83,6 +84,7 @@ fun GravityWellAdaptiveShell(
     val keepaliveEnabled by controller.keepaliveEnabled.collectAsState()
     val pendingShare by controller.pendingShare.collectAsState()
     val chatListDensity by controller.chatListDensity.collectAsState()
+    val appTheme by controller.appTheme.collectAsState()
     val onboardingCtrl by controller.onboardingController.collectAsState()
     val browserCtrl by controller.sessionBrowserController.collectAsState()
     val consoleCtrl by controller.sessionConsoleController.collectAsState()
@@ -288,6 +290,8 @@ fun GravityWellAdaptiveShell(
                                         keepaliveEnabled = keepaliveEnabled,
                                         chatListDensity = chatListDensity,
                                         onSelectChatListDensity = controller::setChatListDensity,
+                                        appTheme = appTheme,
+                                        onSelectAppTheme = controller::setAppTheme,
                                         onSetKeepaliveEnabled = controller::setKeepaliveEnabled,
                                         onSelectHost = controller::selectActiveHost,
                                         onReverifyHost = controller::openReverifyHostModal,
@@ -443,6 +447,8 @@ private fun BoundControlDeckPane(
     keepaliveEnabled: Boolean,
     chatListDensity: ChatListDensity,
     onSelectChatListDensity: (ChatListDensity) -> Unit,
+    appTheme: AppTheme,
+    onSelectAppTheme: (AppTheme) -> Unit,
     onSetKeepaliveEnabled: (Boolean) -> Unit,
     onSelectHost: (String) -> Unit,
     onReverifyHost: (CachedHost) -> Unit,
@@ -460,6 +466,8 @@ private fun BoundControlDeckPane(
         keepaliveEnabled = keepaliveEnabled,
         chatListDensity = chatListDensity,
         onSelectChatListDensity = onSelectChatListDensity,
+        appTheme = appTheme,
+        onSelectAppTheme = onSelectAppTheme,
         onSelectTab = controller::selectTab,
         onRefreshAll = controller::refreshAll,
         onOpenAddMcpSheet = controller::openAddMcpSheet,

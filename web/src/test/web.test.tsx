@@ -30,6 +30,7 @@ import {
 import { DiffView } from '../components/DiffView';
 import { DockedApprovals } from '../components/DockedApprovals';
 import { MarkdownMessage, _resetMermaidCacheForTest } from '../components/MarkdownMessage';
+import { applyTheme, getNextAppTheme, loadStoredTheme, THEME_STORAGE_KEY } from '../utils/theme';
 
 describe('reduceEventsToTimeline', () => {
   it('merges adjacent chunks and updates tool calls by tool_call_id', () => {
@@ -574,6 +575,45 @@ describe('reduceEventsToTimeline', () => {
     rerender(<MarkdownMessage content={diagramMd} streaming={false} />);
     expect(screen.getByRole('button', { name: /Diagram/i })).toBeInTheDocument();
     expect(mermaidRenderMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Theme switching updates document theme, localStorage, and Mermaid theme variables', async () => {
+    _resetMermaidCacheForTest();
+    mermaidInitMock.mockClear();
+    mermaidRenderMock.mockClear();
+
+    expect(getNextAppTheme('gravity-well')).toBe('antigravity-dark');
+    expect(getNextAppTheme('antigravity-dark')).toBe('antigravity-light');
+    expect(getNextAppTheme('antigravity-light')).toBe('gravity-well');
+
+    applyTheme('antigravity-dark', true);
+    expect(document.documentElement.dataset.theme).toBe('antigravity-dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('antigravity-dark');
+    expect(loadStoredTheme()).toBe('antigravity-dark');
+
+    applyTheme('antigravity-light', true);
+    expect(document.documentElement.dataset.theme).toBe('antigravity-light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+
+    render(<MarkdownMessage content={'```mermaid\nflowchart LR\n  X --> Y\n```'} />);
+    await waitFor(() => {
+      expect(mermaidInitMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          theme: 'default',
+          securityLevel: 'strict',
+          themeVariables: expect.objectContaining({
+            darkMode: false,
+            primaryBorderColor: '#0B57D0',
+          }),
+        })
+      );
+    });
+
+    // Reset back to default theme for subsequent tests
+    applyTheme('gravity-well', true);
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 });
 

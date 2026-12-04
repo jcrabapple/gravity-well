@@ -43,21 +43,104 @@
   color-scheme: dark;
 }
 
+/* Official Google Antigravity desktop dark aesthetic */
+:root[data-theme="antigravity-dark"] {
+  color-scheme: dark;
+
+  --color-chassis-void: #131314;
+  --color-stratum-base: #1B1C1E;
+  --color-stratum-raised: #26282B;
+  --color-stratum-user: #242B38;
+  --color-stratum-well: #0E0F10;
+
+  --color-hairline: #2E3033;
+  --color-hairline-strong: #444746;
+
+  --color-ink-primary: #E3E3E3;
+  --color-ink-secondary: #C4C7C5;
+  --color-ink-muted: #8E918F;
+  --color-ink-inverse: #0E0F10;
+
+  --color-signal-cyan: #8AB4F8;
+  --color-signal-cyan-dim: #1D2A3F;
+  --color-signal-amber: #FDD663;
+  --color-signal-amber-dim: #332B14;
+  --color-signal-emerald: #81C995;
+  --color-signal-emerald-dim: #152D1E;
+  --color-signal-crimson: #F28B82;
+  --color-signal-crimson-dim: #381C1B;
+  --color-signal-violet: #C58AF9;
+  --color-signal-violet-dim: #2B1F3A;
+
+  --color-diff-add-bg: #152D1E;
+  --color-diff-add-word: #1E462C;
+  --color-diff-add-ink: #81C995;
+  --color-diff-del-bg: #381C1B;
+  --color-diff-del-word: #5C2624;
+  --color-diff-del-ink: #F28B82;
+  --color-diff-hunk-bg: #1E2024;
+
+  --font-sans: "Google Sans", "Google Sans Text", "Inter", "Roboto", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Roboto Mono", "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Official Google Antigravity desktop light aesthetic */
+:root[data-theme="antigravity-light"] {
+  color-scheme: light;
+
+  --color-chassis-void: #FFFFFF;
+  --color-stratum-base: #F8F9FA;
+  --color-stratum-raised: #F0F4F9;
+  --color-stratum-user: #E8F0FE;
+  --color-stratum-well: #F1F3F4;
+
+  --color-hairline: #E3E3E3;
+  --color-hairline-strong: #C4C7C5;
+
+  --color-ink-primary: #1F1F1F;
+  --color-ink-secondary: #444746;
+  --color-ink-muted: #5F6368;
+  --color-ink-inverse: #FFFFFF;
+
+  --color-signal-cyan: #0B57D0;
+  --color-signal-cyan-dim: #E8F0FE;
+  --color-signal-amber: #B06000;
+  --color-signal-amber-dim: #FEF7E0;
+  --color-signal-emerald: #137333;
+  --color-signal-emerald-dim: #E6F4EA;
+  --color-signal-crimson: #C5221F;
+  --color-signal-crimson-dim: #FCE8E6;
+  --color-signal-violet: #7627BB;
+  --color-signal-violet-dim: #F3E8FD;
+
+  --color-diff-add-bg: #E6F4EA;
+  --color-diff-add-word: #CEEAD6;
+  --color-diff-add-ink: #137333;
+  --color-diff-del-bg: #FCE8E6;
+  --color-diff-del-word: #FAD2CF;
+  --color-diff-del-ink: #C5221F;
+  --color-diff-hunk-bg: #F0F4F9;
+
+  --font-sans: "Google Sans", "Google Sans Text", "Inter", "Roboto", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Roboto Mono", "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: #0E1117;
-  color: #EDF2F7;
+  background-color: var(--color-chassis-void);
+  color: var(--color-ink-primary);
+  font-family: var(--font-sans);
 }
 
 .tnum {
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom subtle scrollbars matching dark instrument aesthetic */
+/* Custom subtle scrollbars following active theme */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -66,18 +149,18 @@ body,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #252D3D;
+  background: var(--color-hairline);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #364257;
+  background: var(--color-hairline-strong);
 }
 
 /* Markdown prose rules inside AI response strata */
 .gw-prose {
   font-size: 15px;
   line-height: 1.55;
-  color: #EDF2F7;
+  color: var(--color-ink-primary);
   word-wrap: break-word;
 }
 .gw-prose p {
@@ -93,7 +176,7 @@ body,
 .gw-prose h2,
 .gw-prose h3,
 .gw-prose h4 {
-  color: #EDF2F7;
+  color: var(--color-ink-primary);
   font-weight: 600;
   margin: 1em 0 0.4em;
   line-height: 1.3;
@@ -110,19 +193,19 @@ body,
 .gw-prose ol { list-style-type: decimal; }
 .gw-prose li { margin: 0.25em 0; }
 .gw-prose a {
-  color: #38BDF8;
+  color: var(--color-signal-cyan);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .gw-prose blockquote {
-  border-left: 2px solid #364257;
+  border-left: 2px solid var(--color-hairline-strong);
   padding-left: 0.85em;
   margin: 0.6em 0;
-  color: #9BA7BA;
+  color: var(--color-ink-secondary);
 }
 .gw-prose hr {
   border: 0;
-  border-top: 1px solid #252D3D;
+  border-top: 1px solid var(--color-hairline);
   margin: 1em 0;
 }
 .gw-prose table {
@@ -133,21 +216,21 @@ body,
 }
 .gw-prose th,
 .gw-prose td {
-  border: 1px solid #252D3D;
+  border: 1px solid var(--color-hairline);
   padding: 6px 10px;
   text-align: left;
 }
 .gw-prose th {
-  background: #151A23;
-  color: #9BA7BA;
+  background: var(--color-stratum-base);
+  color: var(--color-ink-secondary);
   font-weight: 600;
 }
 .gw-prose :not(pre) > code {
   font-family: var(--font-mono);
   font-size: 0.86em;
-  background: #1E2533;
-  border: 1px solid #252D3D;
+  background: var(--color-stratum-raised);
+  border: 1px solid var(--color-hairline);
   border-radius: 4px;
   padding: 1px 5px;
-  color: #EDF2F7;
+  color: var(--color-ink-primary);
 }
