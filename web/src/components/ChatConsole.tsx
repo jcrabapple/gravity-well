@@ -2518,7 +2518,7 @@ export function ChatConsole({
 
           <textarea
             ref={textareaRef}
-            rows={1}
+            rows={2}
             value={draft}
             onChange={(e) => {
               setDraft(e.target.value);
@@ -2541,7 +2541,7 @@ export function ChatConsole({
                 ? 'Queue a follow-up prompt… (Enter to queue)'
                 : 'Message Antigravity… (@file, /command, Shift+Enter for newline)'
             }
-            className="flex-1 min-h-[44px] max-h-40 rounded-2xl bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-muted resize-y"
+            className="flex-1 min-h-[64px] max-h-48 rounded-2xl bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 py-2.5 text-sm leading-5 text-ink-primary placeholder:text-ink-muted resize-y"
           />
 
           <button
