@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -69,11 +71,14 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -123,6 +128,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -516,133 +522,261 @@ fun ConsoleTopBar(
                         tint = colors.inkSecondary,
                     )
                 }
+                val overflowTextStyle = type.bodyCompact.copy(fontSize = 15.sp, lineHeight = 20.sp)
+                val overflowPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.widthIn(min = 252.dp),
                     containerColor = colors.stratumRaised,
                     tonalElevation = spacing.elevationZero,
                     shadowElevation = spacing.elevationZero,
                     shape = shapes.md,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairline),
+                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
                 ) {
                     Text(
                         text = "CHAT",
                         style = type.monoMicro,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                     DropdownMenuItem(
-                        text = { Text("Chat settings", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = colors.signalCyan,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Chat settings", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onOpenConfigSheet()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Rename chat", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = colors.signalCyan,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Rename chat", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onRenameTitle()
                         },
                     )
                     DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = if (isVoiceModeActive) colors.signalEmerald else colors.signalCyan,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
                         text = {
                             Text(
                                 text = if (isVoiceModeActive) "End voice call" else "Start voice call",
-                                style = type.bodyCompact,
+                                style = overflowTextStyle,
                                 color = colors.inkPrimary,
                             )
                         },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onToggleVoiceMode()
                         },
                     )
                     DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = null,
+                                tint = colors.signalAmber,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
                         text = {
                             Text(
                                 text = if (isPinned) "Unpin chat" else "Pin to top",
-                                style = type.bodyCompact,
+                                style = overflowTextStyle,
                                 color = colors.inkPrimary,
                             )
                         },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onTogglePin()
                         },
                     )
                     DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Archive,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
                         text = {
                             Text(
                                 text = if (isArchived) "Unarchive chat" else "Archive chat",
-                                style = type.bodyCompact,
+                                style = overflowTextStyle,
                                 color = colors.inkPrimary,
                             )
                         },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onToggleArchive()
                         },
                     )
-                    HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        thickness = spacing.hairlineWidth,
+                        color = colors.hairline,
+                    )
                     Text(
                         text = "WORKSPACE",
                         style = type.monoMicro,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                     DropdownMenuItem(
-                        text = { Text("Changes & Git diff", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Code,
+                                contentDescription = null,
+                                tint = colors.signalEmerald,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Changes & Git diff", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onOpenChanges()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Code search", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = colors.signalCyan,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Code search", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onOpenCodeSearch()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Swarm & subagents", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.signalViolet,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Swarm & subagents", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onOpenSwarmBoard()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Artifacts", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = colors.signalAmber,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Artifacts", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onOpenArtifacts()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Project rules", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = colors.signalViolet,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Project rules", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onOpenWorkspaceRules()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Export Markdown", style = type.bodyCompact, color = colors.inkPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Description,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Export Markdown", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onExportMarkdown()
                         },
                     )
-                    HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        thickness = spacing.hairlineWidth,
+                        color = colors.hairline,
+                    )
                     DropdownMenuItem(
-                        text = { Text("Close session", style = type.bodyCompact, color = colors.inkSecondary) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = colors.signalAmber,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Close session", style = overflowTextStyle, color = colors.signalAmber) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onCloseSession()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete chat", style = type.bodyCompact, color = colors.signalCrimson) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = colors.signalCrimson,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Delete chat", style = overflowTextStyle, color = colors.signalCrimson) },
+                        contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
                             onRequestDelete()

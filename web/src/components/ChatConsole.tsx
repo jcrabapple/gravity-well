@@ -798,6 +798,7 @@ export function ChatConsole({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
   const modeMenuRef = useRef<HTMLDivElement | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!modeMenuOpen) return;
@@ -816,6 +817,24 @@ export function ChatConsole({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [modeMenuOpen]);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [headerMenuOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fullscreenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1542,22 +1561,97 @@ export function ChatConsole({
           </button>
 
           {/* Header Overflow Menu */}
-          <div className="relative">
+          <div ref={headerMenuRef} className="relative">
             <button
               type="button"
               onClick={() => setHeaderMenuOpen((v) => !v)}
               aria-label="Console actions"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+              aria-haspopup="menu"
+              aria-expanded={headerMenuOpen}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised transition-colors cursor-pointer"
             >
               <MoreVertical className="w-4 h-4" />
             </button>
             {headerMenuOpen && (
               <div
-                onMouseLeave={() => setHeaderMenuOpen(false)}
-                className="absolute right-0 top-9 z-30 w-48 rounded-xl bg-stratum-raised border border-hairline-strong py-1 text-xs"
+                role="menu"
+                aria-label="Chat options"
+                className="absolute right-0 top-10 z-30 w-64 rounded-xl bg-stratum-raised border border-hairline-strong shadow-lg py-1.5 text-[13.5px]"
               >
+                <div className="px-4 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted">
+                  Chat
+                </div>
                 <button
                   type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    if (onRenameSession) onRenameSession();
+                    else setRenameDialogOpen(true);
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
+                >
+                  <Edit3 className="w-4 h-4 text-signal-cyan shrink-0" /> Rename
+                </button>
+                {onForkSession && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onForkSession();
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
+                  >
+                    <GitFork className="w-4 h-4 text-signal-emerald shrink-0" /> Fork Chat
+                  </button>
+                )}
+                {onTogglePin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onTogglePin();
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
+                  >
+                    <Pin className="w-4 h-4 text-signal-amber shrink-0" />{' '}
+                    {session.pinned ? 'Unpin' : 'Pin'}
+                  </button>
+                )}
+                {onToggleArchive && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onToggleArchive();
+                    }}
+                    className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
+                  >
+                    <Archive className="w-4 h-4 text-ink-secondary shrink-0" />{' '}
+                    {session.archived ? 'Unarchive' : 'Archive'}
+                  </button>
+                )}
+                <div className="my-1 border-t border-hairline" />
+                <div className="px-4 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted">
+                  Workspace
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    setRulesModalOpen(true);
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
+                >
+                  <Shield className="w-4 h-4 text-signal-violet shrink-0" /> Project Rules
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
                   onClick={() => {
                     setHeaderMenuOpen(false);
                     const md = exportSessionToMarkdown(session, timeline);
@@ -1576,91 +1670,37 @@ export function ChatConsole({
                       void navigator.clipboard?.writeText(md);
                     }
                   }}
-                  className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                  className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5 text-signal-cyan" /> Export Markdown
+                  <Download className="w-4 h-4 text-signal-cyan shrink-0" /> Export Markdown
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    setRulesModalOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                >
-                  <Shield className="w-3.5 h-3.5 text-signal-cyan" /> Project Rules
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    if (onRenameSession) onRenameSession();
-                    else setRenameDialogOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-ink-secondary" /> Rename
-                </button>
-                {onForkSession && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onForkSession();
-                    }}
-                    className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                  >
-                    <GitFork className="w-3.5 h-3.5 text-ink-secondary" /> Fork Chat
-                  </button>
-                )}
-                {onTogglePin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onTogglePin();
-                    }}
-                    className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                  >
-                    <Pin className="w-3.5 h-3.5 text-ink-secondary" />{' '}
-                    {session.pinned ? 'Unpin' : 'Pin'}
-                  </button>
-                )}
-                {onToggleArchive && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onToggleArchive();
-                    }}
-                    className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                  >
-                    <Archive className="w-3.5 h-3.5 text-ink-secondary" />{' '}
-                    {session.archived ? 'Unarchive' : 'Archive'}
-                  </button>
-                )}
+                {(session.is_live && onCloseSession) || onDeletePermanent ? (
+                  <div className="my-1 border-t border-hairline" />
+                ) : null}
                 {session.is_live && onCloseSession && (
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setHeaderMenuOpen(false);
                       onCloseSession();
                     }}
-                    className="w-full px-3 py-2 text-left text-signal-amber hover:bg-signal-amber-dim/60 flex items-center gap-2"
+                    className="w-full px-4 py-2.5 text-left text-signal-amber hover:bg-signal-amber-dim/60 flex items-center gap-3 transition-colors"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Close Session
+                    <X className="w-4 h-4 shrink-0" /> Close Session
                   </button>
                 )}
                 {onDeletePermanent && (
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setHeaderMenuOpen(false);
                       onDeletePermanent();
                     }}
-                    className="w-full px-3 py-2 text-left text-signal-crimson hover:bg-signal-crimson-dim/60 flex items-center gap-2"
+                    className="w-full px-4 py-2.5 text-left text-signal-crimson hover:bg-signal-crimson-dim/60 flex items-center gap-3 transition-colors"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete Chat
+                    <Trash2 className="w-4 h-4 shrink-0" /> Delete Chat
                   </button>
                 )}
               </div>
