@@ -100,6 +100,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -107,10 +108,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.input.KeyboardType
@@ -132,6 +137,14 @@ import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
 import us.snakepit.gravitywell.ui.sessions.compactTimestamp
+
+private data class HeaderModeTone(
+    val label: String,
+    val color: Color,
+    val background: Color,
+    val border: Color,
+    val dot: Color,
+)
 
 @Composable
 fun ConsoleTopBar(
@@ -184,11 +197,35 @@ fun ConsoleTopBar(
     }
 
     val thoughtLabel = formatThoughtLevelLabel(thoughtLevel)
-    val (modePillLabel, modePillColor, modePillBg) = when (modeId) {
-        "auto" -> Triple(formatModeLabel("auto"), colors.signalAmber, colors.signalAmberDim)
-        "plan" -> Triple(formatModeLabel("plan"), colors.signalViolet, colors.signalVioletDim)
-        "accept-edits" -> Triple(formatModeLabel("accept-edits"), colors.signalCyan, colors.signalCyanDim)
-        else -> Triple(formatModeLabel("default"), colors.inkSecondary, colors.stratumRaised)
+    val modeTone = when (modeId) {
+        "auto" -> HeaderModeTone(
+            label = formatModeLabel("auto"),
+            color = colors.signalAmber,
+            background = colors.signalAmberDim,
+            border = colors.signalAmber.copy(alpha = 0.45f),
+            dot = colors.signalAmber,
+        )
+        "plan" -> HeaderModeTone(
+            label = formatModeLabel("plan"),
+            color = colors.signalViolet,
+            background = colors.signalVioletDim,
+            border = colors.signalViolet.copy(alpha = 0.45f),
+            dot = colors.signalViolet,
+        )
+        "accept-edits" -> HeaderModeTone(
+            label = formatModeLabel("accept-edits"),
+            color = colors.signalCyan,
+            background = colors.signalCyanDim,
+            border = colors.signalCyan.copy(alpha = 0.45f),
+            dot = colors.signalCyan,
+        )
+        else -> HeaderModeTone(
+            label = formatModeLabel("default"),
+            color = colors.inkSecondary,
+            background = colors.stratumRaised,
+            border = colors.hairline,
+            dot = colors.inkMuted,
+        )
     }
 
     Column(
@@ -287,21 +324,43 @@ fun ConsoleTopBar(
                     modifier = Modifier
                         .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                         .clip(shapes.pill)
-                        .clickable { modeMenuExpanded = true }
+                        .clickable(
+                            role = Role.DropdownList,
+                            onClickLabel = "Change approval mode",
+                        ) { modeMenuExpanded = true }
+                        .semantics { contentDescription = "Approval mode: ${modeTone.label}" }
                         .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
+                            .height(34.dp)
                             .clip(shapes.pill)
-                            .background(modePillBg)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                            .background(modeTone.background)
+                            .border(spacing.hairlineWidth, modeTone.border, shapes.pill)
+                            .padding(start = 10.dp, end = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(modeTone.dot),
+                        )
                         Text(
-                            text = modePillLabel,
-                            style = type.labelSmallUi,
-                            color = modePillColor,
+                            text = modeTone.label,
+                            style = type.labelUi,
+                            color = modeTone.color,
                             maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = modeTone.color.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .size(15.dp)
+                                .rotate(if (modeMenuExpanded) 180f else 0f),
                         )
                     }
                 }
@@ -314,19 +373,60 @@ fun ConsoleTopBar(
                     shape = shapes.md,
                     border = BorderStroke(spacing.hairlineWidth, colors.hairline),
                 ) {
+                    Text(
+                        text = "APPROVAL MODE",
+                        style = type.monoMicro,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
                     listOf(
-                        "default" to formatModeLabel("default"),
-                        "accept-edits" to formatModeLabel("accept-edits"),
-                        "auto" to formatModeLabel("auto"),
-                        "plan" to formatModeLabel("plan"),
-                    ).forEach { (key, label) ->
+                        Triple("default", formatModeLabel("default"), "Ask before mutating tools"),
+                        Triple("accept-edits", formatModeLabel("accept-edits"), "Auto-accept workspace edits"),
+                        Triple("auto", formatModeLabel("auto"), "Auto-approve all tool calls"),
+                        Triple("plan", formatModeLabel("plan"), "Read-only planning mode"),
+                    ).forEach { (key, label, subtitle) ->
+                        val isSelected = key == modeId || (key == "default" && modeId.isBlank())
+                        val itemDot = when (key) {
+                            "auto" -> colors.signalAmber
+                            "plan" -> colors.signalViolet
+                            "accept-edits" -> colors.signalCyan
+                            else -> colors.inkMuted
+                        }
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = label,
-                                    style = type.bodyCompact,
-                                    color = if (key == modeId) colors.signalCyan else colors.inkPrimary,
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(itemDot),
                                 )
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = label,
+                                        style = type.bodyCompact,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) colors.signalCyan else colors.inkPrimary,
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        style = type.labelSmallUi,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = colors.signalCyan,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
                             },
                             onClick = {
                                 modeMenuExpanded = false
@@ -338,26 +438,46 @@ fun ConsoleTopBar(
             }
 
             if (isTurnActive) {
-                OutlinedButton(
-                    onClick = onCancelTurn,
-                    shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.signalCrimsonDim,
-                        contentColor = colors.signalCrimson,
-                    ),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                        .clip(shapes.pill)
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onCancelTurn,
+                        )
+                        .semantics { contentDescription = "Stop response" }
+                        .padding(horizontal = 2.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Stop,
-                        contentDescription = "Stop response",
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Stop", style = type.labelUi)
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(shapes.pill)
+                            .background(colors.signalCrimsonDim)
+                            .border(
+                                spacing.hairlineWidth,
+                                colors.signalCrimson.copy(alpha = 0.55f),
+                                shapes.pill,
+                            )
+                            .padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Stop,
+                            contentDescription = null,
+                            tint = colors.signalCrimson,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "Stop",
+                            style = type.labelUi,
+                            color = colors.signalCrimson,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(2.dp))
             } else {
                 IconButton(
                     onClick = onToggleVoiceMode,

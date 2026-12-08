@@ -687,4 +687,96 @@ describe('GatewayClient', () => {
     expect(headers.get('Authorization')).toBe('Bearer tok-123');
     fetchMock.mockRestore();
   });
+
+  it('ChatConsole header renders consistent Stop button and approval mode picker', async () => {
+    const client = new GatewayClient('tok');
+    const cancelSpy = vi.spyOn(client, 'cancelTurn').mockResolvedValue({
+      session_id: 's-header',
+      status: 'idle',
+    });
+    const configSpy = vi.spyOn(client, 'updateSessionConfig').mockResolvedValue({
+      session_id: 's-header',
+      title: 'Header Test',
+      cwd: '/tmp/repo',
+      status: 'running',
+      is_live: true,
+      config_options: [
+        {
+          id: 'mode',
+          name: 'Mode',
+          category: 'mode',
+          currentValue: 'auto',
+          options: [
+            { value: 'default', name: 'Ask', description: 'Ask before running mutating tools' },
+            { value: 'accept-edits', name: 'Accept edits', description: 'Auto-approve file edits' },
+            { value: 'auto', name: 'Auto', description: 'Auto-approve all tool calls' },
+            { value: 'plan', name: 'Plan', description: 'Read-only planning mode' },
+          ],
+        },
+      ],
+      available_models: [],
+      available_commands: [],
+      usage: { used: 0, size: 100000 },
+      pending_permissions: [],
+      pending_questions: [],
+      queued_followups: [],
+      updated_at: '2026-12-01T14:00:00Z',
+    });
+
+    render(
+      <ChatConsole
+        client={client}
+        session={{
+          session_id: 's-header',
+          title: 'Header Test',
+          cwd: '/tmp/repo',
+          status: 'running',
+          is_live: true,
+          config_options: [
+            {
+              id: 'mode',
+              name: 'Mode',
+              category: 'mode',
+              currentValue: 'default',
+              options: [
+                { value: 'default', name: 'Ask', description: 'Ask before running mutating tools' },
+                { value: 'accept-edits', name: 'Accept edits', description: 'Auto-approve file edits' },
+                { value: 'auto', name: 'Auto', description: 'Auto-approve all tool calls' },
+                { value: 'plan', name: 'Plan', description: 'Read-only planning mode' },
+              ],
+            },
+          ],
+          available_models: [],
+          available_commands: [],
+          usage: { used: 0, size: 100000 },
+          pending_permissions: [],
+          pending_questions: [],
+          queued_followups: [],
+          updated_at: '2026-12-01T14:00:00Z',
+        }}
+        events={[]}
+        streamState="live"
+        latestCursor={0}
+        onSessionUpdated={() => {}}
+        onRefreshEvents={() => {}}
+      />
+    );
+
+    const stopBtn = screen.getByRole('button', { name: 'Stop response' });
+    expect(stopBtn).toHaveTextContent('Stop');
+    fireEvent.click(stopBtn);
+    expect(cancelSpy).toHaveBeenCalledWith('s-header');
+
+    const modeBtn = screen.getByRole('button', { name: 'Approval mode: Ask' });
+    fireEvent.click(modeBtn);
+    const askItem = screen.getByRole('menuitemradio', { name: /Ask/i });
+    expect(askItem).toHaveAttribute('aria-checked', 'true');
+
+    const autoItem = screen.getByRole('menuitemradio', { name: /Auto-approve all tool calls/i });
+    fireEvent.click(autoItem);
+    expect(configSpy).toHaveBeenCalledWith('s-header', { mode: 'auto' });
+
+    cancelSpy.mockRestore();
+    configSpy.mockRestore();
+  });
 });

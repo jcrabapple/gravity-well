@@ -797,6 +797,25 @@ export function ChatConsole({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const modeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (modeMenuRef.current && !modeMenuRef.current.contains(e.target as Node)) {
+        setModeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModeMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [modeMenuOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fullscreenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1353,14 +1372,33 @@ export function ChatConsole({
     return { users, replies, tools, thoughts };
   }, [timeline]);
 
-  const modePillClass =
-    currentMode === 'auto'
-      ? 'bg-signal-amber-dim border-signal-amber/50 text-signal-amber'
-      : currentMode === 'plan'
-        ? 'bg-signal-violet-dim border-signal-violet/50 text-signal-violet'
-        : currentMode === 'accept-edits'
-          ? 'bg-signal-emerald-dim border-signal-emerald/50 text-signal-emerald'
-          : 'bg-stratum-raised border-hairline text-ink-secondary';
+  const modePillTone = (modeVal: string) => {
+    switch (modeVal) {
+      case 'auto':
+        return {
+          pill: 'bg-signal-amber-dim border-signal-amber/50 text-signal-amber hover:border-signal-amber',
+          dot: 'bg-signal-amber',
+        };
+      case 'plan':
+        return {
+          pill: 'bg-signal-violet-dim border-signal-violet/50 text-signal-violet hover:border-signal-violet',
+          dot: 'bg-signal-violet',
+        };
+      case 'accept-edits':
+        return {
+          pill: 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan hover:border-signal-cyan',
+          dot: 'bg-signal-cyan',
+        };
+      default:
+        return {
+          pill: 'bg-stratum-raised border-hairline text-ink-secondary hover:border-hairline-strong hover:text-ink-primary',
+          dot: 'bg-ink-muted',
+        };
+    }
+  };
+  const currentModeTone = modePillTone(currentMode);
+  const currentModeLabel =
+    modeChoices.find((m) => m.value === currentMode)?.name || currentMode;
 
   return (
     <div className="flex flex-col h-full bg-chassis-void relative">
@@ -1400,46 +1438,80 @@ export function ChatConsole({
             <button
               type="button"
               onClick={() => void client.cancelTurn(session.session_id)}
-              className="h-8 px-3 rounded-full border border-signal-crimson text-signal-crimson bg-signal-crimson-dim/60 text-xs font-mono inline-flex items-center gap-1"
+              title="Stop response"
+              aria-label="Stop response"
+              className="h-8 px-3 rounded-full border border-signal-crimson/60 text-signal-crimson bg-signal-crimson-dim hover:bg-signal-crimson/20 hover:border-signal-crimson text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Square className="w-3 h-3 fill-current" /> Cancel
+              <Square className="w-3 h-3 fill-current shrink-0" />
+              <span>Stop</span>
             </button>
           )}
 
           {/* Mode Quick-Switcher Pill */}
           {session.is_live && (
-            <div className="relative hidden sm:block">
+            <div ref={modeMenuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setModeMenuOpen((v) => !v)}
-                className={`h-8 px-2.5 rounded-full border text-[11px] font-mono inline-flex items-center gap-1 ${modePillClass}`}
+                aria-haspopup="menu"
+                aria-expanded={modeMenuOpen}
+                aria-label={`Approval mode: ${currentModeLabel}`}
+                title="Approval mode"
+                className={`h-8 px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer ${currentModeTone.pill}`}
               >
-                {modeChoices.find((m) => m.value === currentMode)?.name || currentMode}
-                <ChevronDown className="w-3 h-3" />
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentModeTone.dot}`} />
+                <span className="truncate max-w-[104px]">{currentModeLabel}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                    modeMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
               {modeMenuOpen && (
                 <div
-                  onMouseLeave={() => setModeMenuOpen(false)}
-                  className="absolute right-0 top-9 z-30 w-52 rounded-xl bg-stratum-raised border border-hairline-strong py-1 text-xs"
+                  role="menu"
+                  aria-label="Approval modes"
+                  className="absolute right-0 top-9 z-30 w-60 rounded-xl bg-stratum-raised border border-hairline-strong shadow-lg py-1.5 text-xs"
                 >
-                  {modeChoices.map((ch) => (
-                    <button
-                      key={ch.value}
-                      type="button"
-                      onClick={() => {
-                        setModeMenuOpen(false);
-                        void handleConfigUpdate({ mode: ch.value });
-                      }}
-                      className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex flex-col gap-0.5 ${
-                        ch.value === currentMode ? 'text-signal-cyan' : 'text-ink-primary'
-                      }`}
-                    >
-                      <span className="font-mono">{ch.name || ch.label || ch.value}</span>
-                      {ch.description && (
-                        <span className="text-[10.5px] text-ink-muted">{ch.description}</span>
-                      )}
-                    </button>
-                  ))}
+                  <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted">
+                    Approval mode
+                  </div>
+                  {modeChoices.map((ch) => {
+                    const isSelected = ch.value === currentMode;
+                    const tone = modePillTone(ch.value);
+                    return (
+                      <button
+                        key={ch.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isSelected}
+                        onClick={() => {
+                          setModeMenuOpen(false);
+                          void handleConfigUpdate({ mode: ch.value });
+                        }}
+                        className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-start gap-2 transition-colors ${
+                          isSelected ? 'bg-stratum-well/60 text-ink-primary' : 'text-ink-primary'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full shrink-0 mt-1 ${tone.dot}`} />
+                        <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                          <span
+                            className={`font-mono flex items-center justify-between gap-2 ${
+                              isSelected ? 'text-signal-cyan font-medium' : 'text-ink-primary'
+                            }`}
+                          >
+                            <span>{ch.name || ch.label || ch.value}</span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-signal-cyan shrink-0" />}
+                          </span>
+                          {ch.description && (
+                            <span className="text-[11px] text-ink-muted leading-snug">
+                              {ch.description}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
