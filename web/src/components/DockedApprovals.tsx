@@ -1,7 +1,61 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
-import type { PendingPermission, PendingQuestion } from '../api/types';
+import type { AutoReviewMetadata, PendingPermission, PendingQuestion } from '../api/types';
 import { pathBasename } from '../utils/format';
+
+export interface AutoReviewDisplay {
+  badge: string;
+  detail?: string;
+  escalated: boolean;
+}
+
+export function formatAutoReview(ar?: AutoReviewMetadata | null): AutoReviewDisplay | null {
+  if (!ar || typeof ar !== 'object') return null;
+  const decisionRaw = typeof ar.decision === 'string' ? ar.decision.trim().toLowerCase() : '';
+  const escalated = decisionRaw === 'escalated' || decisionRaw === 'ask' || decisionRaw === 'review';
+  const approved =
+    decisionRaw === 'approved' ||
+    decisionRaw === 'auto_approved' ||
+    decisionRaw === 'allowed' ||
+    decisionRaw === 'allow';
+  const mode = typeof ar.mode === 'string' && ar.mode.trim() ? ar.mode.trim() : '';
+
+  let triggerText = '';
+  if (typeof ar.reason === 'string' && ar.reason.trim()) {
+    triggerText = ar.reason.trim();
+  } else if (typeof ar.trigger === 'string' && ar.trigger.trim()) {
+    triggerText = ar.trigger.trim().replace(/_/g, ' ');
+  } else if (ar.trigger && typeof ar.trigger === 'object') {
+    const t = ar.trigger;
+    if (typeof t.reason === 'string' && t.reason.trim()) {
+      triggerText = t.reason.trim();
+    } else if (typeof t.detail === 'string' && t.detail.trim()) {
+      triggerText = t.detail.trim();
+    } else if (typeof t.rule === 'string' && t.rule.trim()) {
+      triggerText = t.rule.trim();
+    } else if (typeof t.type === 'string' && t.type.trim()) {
+      triggerText = t.type.trim().replace(/_/g, ' ');
+    }
+  }
+
+  const badge = escalated
+    ? 'Escalated'
+    : approved
+      ? 'Auto-approved'
+      : decisionRaw
+        ? decisionRaw.replace(/_/g, ' ')
+        : 'Auto Review';
+
+  const parts: string[] = [];
+  if (mode) parts.push(`${mode} mode`);
+  if (triggerText) parts.push(triggerText);
+
+  return {
+    badge,
+    detail: parts.length > 0 ? parts.join(' · ') : undefined,
+    escalated,
+  };
+}
 
 interface DockedApprovalsProps {
   permissions: PendingPermission[];
@@ -240,6 +294,7 @@ export function DockedApprovals({
         const showAlwaysAllow = options.length === 0 || Boolean(allowAlwaysOpt);
         const isExpanded = Boolean(expandedDetails[perm.request_id]);
         const isLongInput = inputText.length > 220 || inputText.split('\n').length > 4;
+        const autoReviewInfo = formatAutoReview(perm.auto_review);
 
         return (
           <div
@@ -261,6 +316,14 @@ export function DockedApprovals({
                         {perm.tool_call.kind}
                       </span>
                     )}
+                    {autoReviewInfo && (
+                      <span
+                        data-testid="auto-review-badge"
+                        className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-signal-amber-dim border border-signal-amber/40 text-signal-amber"
+                      >
+                        {autoReviewInfo.badge}
+                      </span>
+                    )}
                     {workspace && (
                       <span className="text-[10px] font-mono text-ink-muted">
                         Scoped to {pathBasename(workspace)}
@@ -270,6 +333,14 @@ export function DockedApprovals({
                   <div className="text-sm font-medium text-ink-primary mt-0.5 truncate">
                     {perm.tool_call?.title || 'Tool execution'}
                   </div>
+                  {autoReviewInfo?.detail && (
+                    <div
+                      data-testid="auto-review-detail"
+                      className="text-[11px] font-mono text-ink-secondary mt-0.5 truncate"
+                    >
+                      Auto Review: {autoReviewInfo.detail}
+                    </div>
+                  )}
                 </div>
               </div>
               {inputText && isLongInput && (

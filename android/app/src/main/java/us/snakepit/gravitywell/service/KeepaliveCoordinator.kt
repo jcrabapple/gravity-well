@@ -11,6 +11,7 @@ import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.cache.CachedPendingApproval
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.WsServerFrame
+import us.snakepit.gravitywell.ui.console.parseAutoReview
 
 data class KeepaliveWatchSnapshot(
     val hostId: String,
@@ -476,7 +477,13 @@ class KeepaliveCoordinator(
                 else -> "Tool permission requested"
             }
             val prefix = kind.uppercase().ifBlank { "TOOL" }
-            return GravityWellNotifications.sanitizeSummaryText("$prefix · $detail")
+            val arDetail = parseAutoReview(payload["auto_review"] as? JsonObject)?.detail
+            val raw = if (!arDetail.isNullOrBlank()) {
+                "$prefix · $detail ($arDetail)"
+            } else {
+                "$prefix · $detail"
+            }
+            return GravityWellNotifications.sanitizeSummaryText(raw)
         }
 
         fun extractQuestionSummary(payload: JsonObject): String {

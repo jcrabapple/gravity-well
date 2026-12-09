@@ -79,21 +79,45 @@ class QueueItem:
         }
 
 
+def _extract_auto_review(
+    primary: Any,
+    fallback: Any = None,
+) -> dict[str, Any] | None:
+    """Extract `_meta.antigravity.autoReview` metadata from ACP notifications/requests."""
+    for candidate in (primary, fallback):
+        if not isinstance(candidate, dict):
+            continue
+        meta = candidate.get("_meta")
+        if not isinstance(meta, dict):
+            continue
+        ag = meta.get("antigravity")
+        if not isinstance(ag, dict):
+            continue
+        ar = ag.get("autoReview")
+        if isinstance(ar, dict) and ar:
+            return dict(ar)
+    return None
+
+
 @dataclass
 class PendingPermission:
     request_id: str
     tool_call: dict[str, Any]
     options: list[dict[str, Any]]
     future: asyncio.Future[dict[str, Any]]
+    auto_review: dict[str, Any] | None = None
     created_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "request_id": self.request_id,
             "tool_call": self.tool_call,
             "options": self.options,
             "created_at": self.created_at,
         }
+        if self.auto_review is not None:
+            out["auto_review"] = self.auto_review
+        return out
 
 
 @dataclass
@@ -453,6 +477,8 @@ class SessionSupervisor:
         self._storage = storage
         self._sessions: dict[str, LiveSession] = {}
         self._agy_version_cache: str | None = None
+        self._acp_auto_review: bool = False
+        self._acp_prompt_audio: bool = False
         self._sleep_inhibitor = sleep_inhibitor or SleepInhibitor(
             enabled=config.prevent_sleep,
             grace_seconds=config.prevent_sleep_grace_seconds,
@@ -505,6 +531,9 @@ class SessionSupervisor:
             "elicitation": True,
             "remote_control": True,
             "actions": bool(self._config.actions_enabled),
+            "auto_review": self._acp_auto_review,
+            "prompt_audio": self._acp_prompt_audio,
+            "prompt_media": True,
         }
 
     def get_default_config_options(self) -> list[dict[str, Any]]:
@@ -598,7 +627,19 @@ class SessionSupervisor:
             },
             timeout=15.0,
         )
-        return res if isinstance(res, dict) else {}
+        if isinstance(res, dict):
+            caps = res.get("agentCapabilities")
+            if isinstance(caps, dict):
+                prompt_caps = caps.get("promptCapabilities")
+                if isinstance(prompt_caps, dict) and "audio" in prompt_caps:
+                    self._acp_prompt_audio = bool(prompt_caps["audio"])
+                meta = caps.get("_meta")
+                if isinstance(meta, dict):
+                    ag = meta.get("antigravity")
+                    if isinstance(ag, dict) and "autoReview" in ag:
+                        self._acp_auto_review = bool(ag["autoReview"])
+            return res
+        return {}
 
     def _apply_acp_session_metadata(self, session: LiveSession, result: Any) -> None:
         if not isinstance(result, dict):
@@ -666,6 +707,9 @@ class SessionSupervisor:
                 "status": tc_status,
                 "raw_input": update.get("rawInput") if isinstance(update.get("rawInput"), dict) else {},
             }
+            auto_review = _extract_auto_review(update)
+            if auto_review is not None:
+                payload["auto_review"] = auto_review
             self._emit_session_event(session, "tool_call", payload)
             if (
                 session.max_tool_calls is not None
@@ -699,6 +743,9 @@ class SessionSupervisor:
                 payload["diff"] = update["diff"]
             elif isinstance(payload["raw_output"], dict) and "diff" in payload["raw_output"]:
                 payload["diff"] = payload["raw_output"]["diff"]
+            auto_review = _extract_auto_review(update)
+            if auto_review is not None:
+                payload["auto_review"] = auto_review
             self._emit_session_event(session, "tool_call_update", payload)
 
         elif kind == "usage_update":
@@ -792,6 +839,7 @@ class SessionSupervisor:
     ) -> dict[str, Any]:
         raw_tc = params.get("toolCall")
         tool_call: dict[str, Any] = raw_tc if isinstance(raw_tc, dict) else {}
+        auto_review = _extract_auto_review(params, tool_call)
         raw_opts = params.get("options")
         options: list[dict[str, Any]] = (
             [o for o in raw_opts if isinstance(o, dict)] if isinstance(raw_opts, list) else []
@@ -897,29 +945,34 @@ class SessionSupervisor:
             tool_call=tool_call,
             options=options,
             future=fut,
+            auto_review=auto_review,
         )
         session.pending_permissions[request_id] = pending
         session.status = "awaiting_approval"
         self._emit_session_event(session, "session_status", {"status": "awaiting_approval"})
+        perm_event_payload: dict[str, Any] = {
+            "request_id": request_id,
+            "tool_call": tool_call,
+            "options": options,
+        }
+        if auto_review is not None:
+            perm_event_payload["auto_review"] = auto_review
         self._emit_session_event(
             session,
             "permission_requested",
-            {
-                "request_id": request_id,
-                "tool_call": tool_call,
-                "options": options,
-            },
+            perm_event_payload,
         )
         if session.on_permission_requested is not None:
             try:
-                await session.on_permission_requested(
-                    {
-                        "request_id": request_id,
-                        "session_id": session.session_id,
-                        "tool_call": tool_call,
-                        "options": options,
-                    }
-                )
+                hook_payload: dict[str, Any] = {
+                    "request_id": request_id,
+                    "session_id": session.session_id,
+                    "tool_call": tool_call,
+                    "options": options,
+                }
+                if auto_review is not None:
+                    hook_payload["auto_review"] = auto_review
+                await session.on_permission_requested(hook_payload)
             except Exception:
                 pass
         try:
@@ -2118,10 +2171,14 @@ class SessionSupervisor:
                     live.active_turn_id = None
                     if live.status not in ("closing", "closed"):
                         live.status = "error"
+                        if isinstance(exc, AcpRpcError) and exc.code == -32602:
+                            reason_text = f"Invalid prompt or media attachment: {exc.message}"
+                        else:
+                            reason_text = str(exc)
                         self._emit_session_event(
                             live,
                             "session_status",
-                            {"status": "error", "reason": redact_text(str(exc))},
+                            {"status": "error", "reason": redact_text(reason_text)},
                         )
                         self._emit_session_event(
                             live,

@@ -322,6 +322,7 @@ object ConsoleStreamReducer {
                 val kind = payload["kind"]?.jsonPrimitive?.contentOrNull ?: "other"
                 val status = payload["status"]?.jsonPrimitive?.contentOrNull ?: "pending"
                 val rawInput = payload["raw_input"] as? JsonObject ?: JsonObject(emptyMap())
+                val autoReview = parseAutoReview(payload["auto_review"] as? JsonObject)
                 val diff = DiffEngine.extractFromToolPayload(rawInput, null, payload["diff"])
                 val (isSwarm, workerName) = detectSubagentWorker(kind, title, rawInput)
                 val parsedPlanSteps = extractPlanSteps(title, kind, rawInput)
@@ -329,6 +330,7 @@ object ConsoleStreamReducer {
                 val existingIdx = settled.indexOfFirst {
                     it is LedgerItem.ToolCallBlock && it.toolCallId == toolId
                 }
+                val prevBlock = settled.getOrNull(existingIdx) as? LedgerItem.ToolCallBlock
                 val item = LedgerItem.ToolCallBlock(
                     id = if (existingIdx >= 0) settled[existingIdx].id else "tool_${toolId}_$nextSeq",
                     seq = if (existingIdx >= 0) settled[existingIdx].seq else nextSeq,
@@ -338,10 +340,11 @@ object ConsoleStreamReducer {
                     kind = kind,
                     status = status,
                     rawInputSummary = formatJsonCompact(rawInput),
-                    rawOutputSummary = (settled.getOrNull(existingIdx) as? LedgerItem.ToolCallBlock)?.rawOutputSummary.orEmpty(),
-                    parsedDiff = diff ?: (settled.getOrNull(existingIdx) as? LedgerItem.ToolCallBlock)?.parsedDiff,
+                    rawOutputSummary = prevBlock?.rawOutputSummary.orEmpty(),
+                    parsedDiff = diff ?: prevBlock?.parsedDiff,
                     isSubagentWorker = isSwarm,
                     workerLabel = workerName,
+                    autoReview = autoReview ?: prevBlock?.autoReview,
                 )
                 if (existingIdx >= 0) {
                     settled[existingIdx] = item
@@ -364,6 +367,7 @@ object ConsoleStreamReducer {
                 val kind = payload["kind"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val rawOutput = payload["raw_output"] as? JsonObject
                 val explicitDiff: JsonElement? = payload["diff"]
+                val autoReview = parseAutoReview(payload["auto_review"] as? JsonObject)
 
                 val existingIdx = list.indexOfFirst {
                     it is LedgerItem.ToolCallBlock && it.toolCallId == toolId
@@ -387,6 +391,7 @@ object ConsoleStreamReducer {
                         parsedDiff = newDiff,
                         isSubagentWorker = prev.isSubagentWorker || isSwarm,
                         workerLabel = prev.workerLabel ?: workerName,
+                        autoReview = autoReview ?: prev.autoReview,
                     )
                 } else {
                     val newDiff = DiffEngine.extractFromToolPayload(null, rawOutput, explicitDiff)
@@ -406,6 +411,7 @@ object ConsoleStreamReducer {
                         parsedDiff = newDiff,
                         isSubagentWorker = isSwarm,
                         workerLabel = workerName,
+                        autoReview = autoReview,
                     )
                 }
                 base.copy(
@@ -452,6 +458,7 @@ object ConsoleStreamReducer {
                     requestId = reqId,
                     toolCall = tc,
                     options = opts,
+                    autoReview = payload["auto_review"] as? JsonObject,
                     createdAt = ts,
                 )
                 val updated = base.pendingPermissions.filterNot { it.requestId == reqId } + dto

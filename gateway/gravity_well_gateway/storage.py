@@ -80,6 +80,28 @@ BINARY_EXT_TO_MIME: dict[str, str] = {
     ".gif": "image/gif",
     ".webp": "image/webp",
     ".pdf": "application/pdf",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".flac": "audio/flac",
+    ".weba": "audio/webm",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+}
+
+_DECLARED_MIME_ALIASES: dict[str, str] = {
+    "image/jpg": "image/jpeg",
+    "audio/x-wav": "audio/wav",
+    "audio/wave": "audio/wav",
+    "audio/x-m4a": "audio/mp4",
+    "audio/m4a": "audio/mp4",
+    "audio/mp3": "audio/mpeg",
+    "audio/x-flac": "audio/flac",
+    "audio/opus": "audio/ogg",
 }
 
 TEXT_EXT_TO_MIME: dict[str, str] = {
@@ -106,7 +128,7 @@ TEXT_EXT_TO_MIME: dict[str, str] = {
 }
 
 
-def _sniff_binary_magic(data: bytes) -> str | None:
+def _sniff_binary_magic(data: bytes, ext: str = "", declared_base: str = "") -> str | None:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if data.startswith(b"\xff\xd8\xff"):
@@ -115,8 +137,31 @@ def _sniff_binary_magic(data: bytes) -> str | None:
         return "image/gif"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "audio/wav"
     if data.startswith(b"%PDF-"):
         return "application/pdf"
+    if data.startswith(b"fLaC"):
+        return "audio/flac"
+    if data.startswith(b"OggS"):
+        return "audio/ogg"
+    if len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xF6) == 0xF0:
+        return "audio/aac"
+    if data.startswith(b"ID3") or (
+        len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0 and (data[1] & 0x06) != 0x00
+    ):
+        return "audio/mpeg"
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        brand = data[8:12]
+        if brand == b"qt  ":
+            return "video/quicktime"
+        if brand in (b"M4A ", b"M4B ") or ext == ".m4a" or declared_base == "audio/mp4":
+            return "audio/mp4"
+        return "video/mp4"
+    if data.startswith(b"\x1a\x45\xdf\xa3"):
+        if ext == ".weba" or declared_base == "audio/webm":
+            return "audio/webm"
+        return "video/webm"
     return None
 
 
@@ -159,14 +204,13 @@ def sniff_and_validate_attachment(
     declared_base = ""
     if declared_content_type:
         declared_base = declared_content_type.split(";", 1)[0].strip().lower()
-        if declared_base == "image/jpg":
-            declared_base = "image/jpeg"
+        declared_base = _DECLARED_MIME_ALIASES.get(declared_base, declared_base)
 
     expected_binary_mime = BINARY_EXT_TO_MIME.get(ext)
     if expected_binary_mime is None and declared_base in BINARY_EXT_TO_MIME.values():
         expected_binary_mime = declared_base
 
-    sniffed_binary = _sniff_binary_magic(data)
+    sniffed_binary = _sniff_binary_magic(data, ext=ext, declared_base=declared_base)
 
     if expected_binary_mime is not None:
         if sniffed_binary != expected_binary_mime:
@@ -1252,7 +1296,15 @@ class StorageManager:
                         "data": base64.b64encode(raw_bytes).decode("ascii"),
                     }
                 )
-            elif mime == "application/pdf":
+            elif mime.startswith("audio/"):
+                blocks.append(
+                    {
+                        "type": "audio",
+                        "mimeType": mime,
+                        "data": base64.b64encode(raw_bytes).decode("ascii"),
+                    }
+                )
+            elif mime == "application/pdf" or mime.startswith("video/"):
                 blocks.append(
                     {
                         "type": "resource",

@@ -37,6 +37,28 @@ object AttachmentSniffer {
         ".gif" to "image/gif",
         ".webp" to "image/webp",
         ".pdf" to "application/pdf",
+        ".mp3" to "audio/mpeg",
+        ".wav" to "audio/wav",
+        ".ogg" to "audio/ogg",
+        ".opus" to "audio/ogg",
+        ".m4a" to "audio/mp4",
+        ".aac" to "audio/aac",
+        ".flac" to "audio/flac",
+        ".weba" to "audio/webm",
+        ".mp4" to "video/mp4",
+        ".webm" to "video/webm",
+        ".mov" to "video/quicktime",
+    )
+
+    private val declaredMimeAliases: Map<String, String> = mapOf(
+        "image/jpg" to "image/jpeg",
+        "audio/x-wav" to "audio/wav",
+        "audio/wave" to "audio/wav",
+        "audio/x-m4a" to "audio/mp4",
+        "audio/m4a" to "audio/mp4",
+        "audio/mp3" to "audio/mpeg",
+        "audio/x-flac" to "audio/flac",
+        "audio/opus" to "audio/ogg",
     )
 
     private val textExtToMime: Map<String, String> = mapOf(
@@ -100,12 +122,12 @@ object AttachmentSniffer {
             ?.substringBefore(';')
             ?.trim()
             ?.lowercase()
-            ?.let { if (it == "image/jpg") "image/jpeg" else it }
+            ?.let { declaredMimeAliases[it] ?: it }
             .orEmpty()
 
         val expectedBinaryMime = binaryExtToMime[ext]
             ?: declaredBase.takeIf { it in binaryExtToMime.values }
-        val sniffedBinary = sniffBinaryMagic(data)
+        val sniffedBinary = sniffBinaryMagic(data, ext = ext, declaredBase = declaredBase)
 
         if (expectedBinaryMime != null) {
             if (sniffedBinary != expectedBinaryMime) {
@@ -168,7 +190,11 @@ object AttachmentSniffer {
         )
     }
 
-    internal fun sniffBinaryMagic(data: ByteArray): String? {
+    internal fun sniffBinaryMagic(
+        data: ByteArray,
+        ext: String = "",
+        declaredBase: String = "",
+    ): String? {
         if (startsWith(data, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)) {
             return "image/png"
         }
@@ -187,8 +213,56 @@ object AttachmentSniffer {
         ) {
             return "image/webp"
         }
+        if (data.size >= 12 &&
+            startsWithAscii(data, "RIFF") &&
+            data[8] == 'W'.code.toByte() &&
+            data[9] == 'A'.code.toByte() &&
+            data[10] == 'V'.code.toByte() &&
+            data[11] == 'E'.code.toByte()
+        ) {
+            return "audio/wav"
+        }
         if (startsWithAscii(data, "%PDF-")) {
             return "application/pdf"
+        }
+        if (startsWithAscii(data, "fLaC")) {
+            return "audio/flac"
+        }
+        if (startsWithAscii(data, "OggS")) {
+            return "audio/ogg"
+        }
+        if (data.size >= 2 &&
+            (data[0].toInt() and 0xFF) == 0xFF &&
+            ((data[1].toInt() and 0xF6) == 0xF0)
+        ) {
+            return "audio/aac"
+        }
+        if (startsWithAscii(data, "ID3") || (
+                data.size >= 2 &&
+                    (data[0].toInt() and 0xFF) == 0xFF &&
+                    ((data[1].toInt() and 0xE0) == 0xE0) &&
+                    ((data[1].toInt() and 0x06) != 0x00)
+                )
+        ) {
+            return "audio/mpeg"
+        }
+        if (data.size >= 12 &&
+            data[4] == 'f'.code.toByte() &&
+            data[5] == 't'.code.toByte() &&
+            data[6] == 'y'.code.toByte() &&
+            data[7] == 'p'.code.toByte()
+        ) {
+            val brand = String(data, 8, 4, StandardCharsets.US_ASCII)
+            if (brand == "qt  ") {
+                return "video/quicktime"
+            }
+            if (brand == "M4A " || brand == "M4B " || ext == ".m4a" || declaredBase == "audio/mp4") {
+                return "audio/mp4"
+            }
+            return "video/mp4"
+        }
+        if (startsWith(data, 0x1A, 0x45, 0xDF, 0xA3)) {
+            return if (ext == ".weba" || declaredBase == "audio/webm") "audio/webm" else "video/webm"
         }
         return null
     }

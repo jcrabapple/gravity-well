@@ -17,6 +17,55 @@ import us.snakepit.gravitywell.net.PendingQuestionDto
 import us.snakepit.gravitywell.net.QueueItemDto
 import us.snakepit.gravitywell.net.UsageDto
 
+@Immutable
+data class AutoReviewInfo(
+    val badge: String,
+    val detail: String?,
+    val escalated: Boolean,
+)
+
+fun parseAutoReview(obj: JsonObject?): AutoReviewInfo? {
+    if (obj == null || obj.isEmpty()) return null
+    val decisionRaw = (obj["decision"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase().orEmpty()
+    val escalated = decisionRaw == "escalated" || decisionRaw == "ask" || decisionRaw == "review"
+    val approved = decisionRaw == "approved" ||
+        decisionRaw == "auto_approved" ||
+        decisionRaw == "allowed" ||
+        decisionRaw == "allow"
+    val mode = (obj["mode"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+    val triggerElem = obj["trigger"]
+    val triggerText = (obj["reason"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: when (triggerElem) {
+            is JsonPrimitive -> triggerElem.contentOrNull?.trim()?.replace('_', ' ').orEmpty()
+            is JsonObject -> {
+                (triggerElem["reason"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: (triggerElem["detail"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: (triggerElem["rule"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: (triggerElem["type"] as? JsonPrimitive)?.contentOrNull?.trim()?.replace('_', ' ').orEmpty()
+            }
+            else -> ""
+        }
+
+    val badge = when {
+        escalated -> "Escalated"
+        approved -> "Auto-approved"
+        decisionRaw.isNotEmpty() -> decisionRaw.replace('_', ' ')
+        else -> "Auto Review"
+    }
+
+    val parts = buildList {
+        if (mode.isNotEmpty()) add("$mode mode")
+        if (triggerText.isNotEmpty()) add(triggerText)
+    }
+
+    return AutoReviewInfo(
+        badge = badge,
+        detail = parts.takeIf { it.isNotEmpty() }?.joinToString(" · "),
+        escalated = escalated,
+    )
+}
+
 enum class ConsoleStreamIndicator {
     LIVE,
     REPLAYING,
@@ -79,6 +128,7 @@ sealed interface LedgerItem {
         val parsedDiff: ParsedDiff? = null,
         val isSubagentWorker: Boolean = false,
         val workerLabel: String? = null,
+        val autoReview: AutoReviewInfo? = null,
     ) : LedgerItem {
         val normalizedKindBadge: String
             get() = when (kind.lowercase().trim()) {

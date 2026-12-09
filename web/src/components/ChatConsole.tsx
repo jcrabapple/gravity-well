@@ -15,8 +15,12 @@ import {
   Copy,
   Download,
   Edit3,
+  FileAudio,
+  FileText,
+  Film,
   GitBranch,
   GitFork,
+  Image as ImageIcon,
   ListChecks,
   Loader2,
   Maximize2,
@@ -43,6 +47,7 @@ import {
 import type { GatewayClient } from '../api/client';
 import type {
   AttachmentUploadResponse,
+  AutoReviewMetadata,
   ConfigOptionChoice,
   EcosystemModelItem,
   GatewayEvent,
@@ -61,7 +66,7 @@ import {
 import { getSpeechRecognitionCtor, type BrowserSpeechRecognition } from '../utils/voice';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView, extractToolDiff } from './DiffView';
-import { DockedApprovals } from './DockedApprovals';
+import { DockedApprovals, formatAutoReview } from './DockedApprovals';
 import { MarkdownMessage } from './MarkdownMessage';
 import {
   SessionToolsDrawer,
@@ -84,6 +89,7 @@ export interface TimelineEntry {
   rawInput?: unknown;
   rawOutput?: unknown;
   diff?: string;
+  autoReview?: AutoReviewMetadata;
   noticeLabel?: string;
   noticeCommand?: string;
   noticeTone?: 'info' | 'warning' | 'error';
@@ -443,6 +449,10 @@ export function reduceEventsToTimeline(events: GatewayEvent[]): TimelineEntry[] 
       const rawInput = p.raw_input !== undefined ? p.raw_input : p.rawInput;
       const rawOutput = p.raw_output !== undefined ? p.raw_output : p.rawOutput;
       const diff = extractToolDiff(p, rawInput, rawOutput);
+      const autoReview =
+        p.auto_review && typeof p.auto_review === 'object'
+          ? (p.auto_review as AutoReviewMetadata)
+          : undefined;
       if (existingIdx !== undefined) {
         const prev = entries[existingIdx];
         const nextInput = rawInput !== undefined ? rawInput : prev.rawInput;
@@ -455,6 +465,7 @@ export function reduceEventsToTimeline(events: GatewayEvent[]): TimelineEntry[] 
           rawInput: nextInput,
           rawOutput: nextOutput,
           diff: diff || prev.diff || extractToolDiff(undefined, nextInput, nextOutput),
+          autoReview: autoReview ?? prev.autoReview,
         };
       } else {
         toolIndexById.set(toolCallId, entries.length);
@@ -470,6 +481,7 @@ export function reduceEventsToTimeline(events: GatewayEvent[]): TimelineEntry[] 
           rawInput,
           rawOutput,
           diff,
+          autoReview,
         });
       }
     }
@@ -682,6 +694,22 @@ function CollapsibleToolCard({
               {entry.toolKind}
             </span>
           )}
+          {(() => {
+            const arInfo = formatAutoReview(entry.autoReview);
+            if (!arInfo) return null;
+            return (
+              <span
+                title={arInfo.detail ? `Auto Review: ${arInfo.detail}` : arInfo.badge}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono shrink-0 ${
+                  arInfo.escalated
+                    ? 'bg-signal-amber-dim border border-signal-amber/40 text-signal-amber'
+                    : 'bg-signal-cyan-dim border border-signal-cyan/40 text-signal-cyan'
+                }`}
+              >
+                {arInfo.badge}
+              </span>
+            );
+          })()}
           {(diffCounts.additions > 0 || diffCounts.deletions > 0) && (
             <span className="px-1.5 py-0.5 rounded bg-stratum-well text-[10px] font-mono tnum shrink-0">
               <span className="text-signal-emerald">+{diffCounts.additions}</span>{' '}
@@ -2074,15 +2102,28 @@ export function ChatConsole({
                       <div className="rounded-[20px] rounded-br-[6px] bg-stratum-user border border-hairline px-4 py-2.5 text-[15px] leading-[22px] text-ink-primary whitespace-pre-wrap space-y-1.5">
                         {entry.attachments && entry.attachments.length > 0 && (
                           <div className="flex flex-wrap gap-1">
-                            {entry.attachments.map((att, aIdx) => (
-                              <span
-                                key={att.attachment_id || aIdx}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-chassis-void/60 border border-hairline text-[11px] font-mono text-ink-secondary"
-                              >
-                                <Paperclip className="w-3 h-3 text-signal-cyan" />
-                                {att.filename}
-                              </span>
-                            ))}
+                            {entry.attachments.map((att, aIdx) => {
+                              const mime = (att.mime_type || '').toLowerCase();
+                              return (
+                                <span
+                                  key={att.attachment_id || aIdx}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-chassis-void/60 border border-hairline text-[11px] font-mono text-ink-secondary"
+                                >
+                                  {mime.startsWith('image/') ? (
+                                    <ImageIcon className="w-3 h-3 text-signal-cyan" />
+                                  ) : mime.startsWith('audio/') ? (
+                                    <FileAudio className="w-3 h-3 text-signal-amber" />
+                                  ) : mime.startsWith('video/') ? (
+                                    <Film className="w-3 h-3 text-signal-violet" />
+                                  ) : mime === 'application/pdf' ? (
+                                    <FileText className="w-3 h-3 text-signal-crimson" />
+                                  ) : (
+                                    <Paperclip className="w-3 h-3 text-signal-cyan" />
+                                  )}
+                                  {att.filename}
+                                </span>
+                              );
+                            })}
                           </div>
                         )}
                         {entry.text && <div>{entry.text}</div>}
@@ -2545,13 +2586,19 @@ export function ChatConsole({
                     : 'bg-stratum-raised border-hairline text-ink-secondary'
                 }`}
               >
-                {att.previewUrl && (
+                {att.previewUrl ? (
                   <img
                     src={att.previewUrl}
                     alt={att.filename}
                     className="w-4 h-4 rounded object-cover"
                   />
-                )}
+                ) : att.mimeType.startsWith('audio/') ? (
+                  <FileAudio className="w-3.5 h-3.5 text-signal-amber shrink-0" />
+                ) : att.mimeType.startsWith('video/') ? (
+                  <Film className="w-3.5 h-3.5 text-signal-violet shrink-0" />
+                ) : att.mimeType === 'application/pdf' ? (
+                  <FileText className="w-3.5 h-3.5 text-signal-crimson shrink-0" />
+                ) : null}
                 {att.status === 'uploading' && (
                   <Loader2 className="w-3 h-3 animate-spin text-signal-cyan" />
                 )}

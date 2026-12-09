@@ -44,6 +44,9 @@ export interface GatewayCapabilities {
   elicitation?: boolean;
   remote_control?: boolean;
   actions?: boolean;
+  auto_review?: boolean;
+  prompt_audio?: boolean;
+  prompt_media?: boolean;
   [key: string]: boolean | undefined;
 }
 
@@ -110,6 +113,22 @@ export interface PermissionOption {
   kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' | string;
 }
 
+export interface AutoReviewTrigger {
+  type?: string;
+  reason?: string;
+  detail?: string;
+  rule?: string;
+  [key: string]: unknown;
+}
+
+export interface AutoReviewMetadata {
+  decision?: string;
+  mode?: string;
+  trigger?: AutoReviewTrigger | string;
+  reason?: string;
+  [key: string]: unknown;
+}
+
 export interface PendingPermission {
   request_id: string;
   tool_call: {
@@ -122,6 +141,7 @@ export interface PendingPermission {
     content?: unknown;
   };
   options: PermissionOption[];
+  auto_review?: AutoReviewMetadata;
   created_at?: string;
 }
 

@@ -1270,6 +1270,24 @@ fun ToolGutterStratum(
                 )
             }
 
+            if (item.autoReview != null) {
+                val arBg = if (item.autoReview.escalated) colors.signalAmberDim else colors.signalCyanDim
+                val arFg = if (item.autoReview.escalated) colors.signalAmber else colors.signalCyan
+                Box(
+                    modifier = Modifier
+                        .clip(shapes.pill)
+                        .background(arBg)
+                        .border(spacing.hairlineWidth, arFg.copy(alpha = 0.45f), shapes.pill)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = item.autoReview.badge,
+                        style = type.monoMicro,
+                        color = arFg,
+                    )
+                }
+            }
+
             if (item.parsedDiff != null) {
                 Row(
                     modifier = Modifier
@@ -1615,6 +1633,7 @@ fun DockedPermissionGateBar(
     val allowOnceOpt = permission.options.firstOrNull { it.kind == "allow_once" }
     val allowAlwaysOpt = permission.options.firstOrNull { it.kind == "allow_always" }
     val rejectOpt = permission.options.firstOrNull { it.kind == "reject_once" || it.kind == "reject_always" }
+    val autoReviewInfo = remember(permission.autoReview) { parseAutoReview(permission.autoReview) }
 
     Column(
         modifier = Modifier
@@ -1658,6 +1677,21 @@ fun DockedPermissionGateBar(
                         color = colors.signalAmber,
                     )
                 }
+                if (autoReviewInfo != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.pill)
+                            .background(colors.signalAmberDim)
+                            .border(spacing.hairlineWidth, colors.signalAmber.copy(alpha = 0.5f), shapes.pill)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = autoReviewInfo.badge,
+                            style = type.labelSmallUi,
+                            color = colors.signalAmber,
+                        )
+                    }
+                }
             }
             TextButton(
                 onClick = { expandedPreview = !expandedPreview },
@@ -1669,6 +1703,16 @@ fun DockedPermissionGateBar(
                     color = colors.inkSecondary,
                 )
             }
+        }
+
+        if (autoReviewInfo?.detail != null) {
+            Text(
+                text = "Auto Review: ${autoReviewInfo.detail}",
+                style = type.labelSmallUi,
+                color = colors.inkSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         Box(

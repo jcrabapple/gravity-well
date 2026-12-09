@@ -36,6 +36,9 @@ data class CapabilitiesDto(
     val elicitation: Boolean = false,
     @SerialName("remote_control") val remoteControl: Boolean = false,
     val actions: Boolean = false,
+    @SerialName("auto_review") val autoReview: Boolean = false,
+    @SerialName("prompt_audio") val promptAudio: Boolean = false,
+    @SerialName("prompt_media") val promptMedia: Boolean = false,
 )
 
 @Serializable
@@ -126,6 +129,7 @@ data class PendingPermissionDto(
     @SerialName("request_id") val requestId: String,
     @SerialName("tool_call") val toolCall: JsonObject = JsonObject(emptyMap()),
     val options: List<PermissionOptionDto> = emptyList(),
+    @SerialName("auto_review") val autoReview: JsonObject? = null,
     @SerialName("created_at") val createdAt: String = "",
 )
 
