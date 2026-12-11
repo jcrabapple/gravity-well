@@ -268,6 +268,55 @@ def build_fts5_match_query(raw_query: str) -> str:
     return " AND ".join(f'"{tok}"*' for tok in tokens)
 
 
+def _derive_conversation_title(
+    custom_title: Any,
+    raw_title: Any,
+    preview: Any,
+    *,
+    max_len: int = 80,
+) -> tuple[str, str]:
+    """Resolve display title and source, falling back to first preview line before 'Untitled Conversation'."""
+    if isinstance(custom_title, str) and custom_title.strip():
+        return custom_title.strip(), "gateway"
+    if isinstance(raw_title, str) and raw_title.strip():
+        return raw_title.strip(), "acp"
+    if isinstance(preview, str) and preview.strip():
+        for raw_line in preview.splitlines():
+            collapsed = " ".join(raw_line.split())
+            if collapsed:
+                if len(collapsed) > max_len:
+                    collapsed = collapsed[: max_len - 1].rstrip() + "…"
+                return collapsed, "acp"
+    return "Untitled Conversation", "acp"
+
+
+def _top_level_conversation_where(
+    conn: sqlite3.Connection,
+    tables: set[str],
+    *,
+    table_alias: str = "conversation_summaries",
+) -> str:
+    """Return SQL predicate excluding child/subagent rows across schema variants."""
+    cols = {
+        str(r["name"])
+        for r in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()
+    }
+    clauses: list[str] = []
+    if "parent_conversation_id" in cols:
+        clauses.append(
+            f"({table_alias}.parent_conversation_id IS NULL OR {table_alias}.parent_conversation_id = '')"
+        )
+    if "nesting_depth" in cols:
+        clauses.append(
+            f"({table_alias}.nesting_depth IS NULL OR {table_alias}.nesting_depth = 0)"
+        )
+    if "conversation_parents" in tables:
+        clauses.append(
+            f"NOT EXISTS (SELECT 1 FROM conversation_parents cp WHERE cp.conversation_id = {table_alias}.conversation_id)"
+        )
+    return " AND ".join(clauses) if clauses else "1=1"
+
+
 def _parse_workspace_uris(raw_uris: str | None) -> list[str]:
     if not raw_uris:
         return []
@@ -389,6 +438,13 @@ class StorageManager:
         if upload_dir.is_dir():
             shutil.rmtree(upload_dir, ignore_errors=True)
 
+    def _is_allowed_workspace_path(self, real_path: str) -> bool:
+        """Return True iff `real_path` is inside allowed_roots and not inside denied_dirs."""
+        for denied in self._config.denied_dirs:
+            if is_subpath(real_path, denied):
+                return False
+        return any(is_subpath(real_path, root) for root in self._config.allowed_roots)
+
     def _open_summaries_ro(self) -> sqlite3.Connection | None:
         db_path = self.summaries_db_path
         if not db_path.is_file():
@@ -434,6 +490,11 @@ class StorageManager:
                 for p in _parse_workspace_uris(row["workspace_uris"])
             ]
             custom_title = meta.get("title") if meta else None
+            resolved_title, title_source = _derive_conversation_title(
+                custom_title,
+                row["title"],
+                row["preview"],
+            )
             meta_cwd = meta.get("cwd") if meta and meta.get("cwd") else None
             resolved_cwd = (
                 self._config.to_logical_path(os.path.realpath(str(meta_cwd)))
@@ -442,8 +503,8 @@ class StorageManager:
             )
             return {
                 "conversation_id": row["conversation_id"],
-                "title": custom_title or row["title"] or "Untitled Conversation",
-                "title_source": "gateway" if custom_title else "acp",
+                "title": resolved_title,
+                "title_source": title_source,
                 "preview": row["preview"] or "",
                 "workspace_paths": ws_paths,
                 "cwd": resolved_cwd,
@@ -644,6 +705,7 @@ class StorageManager:
                 return {"items": [], "total": 0, "limit": clamped_limit or 0, "offset": clamped_offset}
 
             has_fts = "conversations_fts" in tables
+            top_level_where = _top_level_conversation_where(conn, tables)
             fts_expr = build_fts5_match_query(q) if q and q.strip() else ""
             raw_rows: list[dict[str, Any]] = []
             seen_ids: set[str] = set()
@@ -679,7 +741,7 @@ class StorageManager:
                             f"""
                             SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
                             FROM conversation_summaries
-                            WHERE conversation_id IN ({placeholders})
+                            WHERE conversation_id IN ({placeholders}) AND {top_level_where}
                             """,
                             ordered_cids,
                         ).fetchall()
@@ -718,7 +780,7 @@ class StorageManager:
                         f"""
                         SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
                         FROM conversation_summaries
-                        WHERE conversation_id IN ({placeholders})
+                        WHERE conversation_id IN ({placeholders}) AND {top_level_where}
                         ORDER BY last_modified_time DESC
                         """,
                         matching_override_ids,
@@ -739,10 +801,10 @@ class StorageManager:
             elif q and q.strip():
                 like_pat = f"%{q.strip()}%"
                 rows = conn.execute(
-                    """
+                    f"""
                     SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
                     FROM conversation_summaries
-                    WHERE title LIKE ? OR preview LIKE ?
+                    WHERE (title LIKE ? OR preview LIKE ?) AND {top_level_where}
                     ORDER BY last_modified_time DESC
                     """,
                     (like_pat, like_pat),
@@ -762,9 +824,10 @@ class StorageManager:
                     )
             else:
                 rows = conn.execute(
-                    """
+                    f"""
                     SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
                     FROM conversation_summaries
+                    WHERE {top_level_where}
                     ORDER BY last_modified_time DESC
                     """
                 ).fetchall()
@@ -794,21 +857,53 @@ class StorageManager:
                     if cwd_real not in norm_ws:
                         continue
                 ws_paths = [self._config.to_logical_path(p) for p in norm_ws]
-                custom_title = meta.get("title") if isinstance(meta, dict) else None
+                custom_title = str(meta.get("title") or "").strip() if isinstance(meta, dict) else ""
+                raw_title = str(r["title"] or "").strip()
+                raw_preview = str(r["preview"] or "").strip()
                 is_pinned = bool(meta.get("pinned", False)) if isinstance(meta, dict) else False
                 pinned_at = meta.get("pinned_at") if isinstance(meta, dict) else None
                 explicit_archived = bool(meta.get("archived", False)) if isinstance(meta, dict) else False
                 hidden_from_chats = bool(meta.get("hidden_from_chats", False)) if isinstance(meta, dict) else False
                 origin = str(meta.get("origin") or "chat") if isinstance(meta, dict) else "chat"
+                step_count = int(r["step_count"] or 0)
+
+                # Hide empty zero-step abandoned stubs unless explicitly annotated in Gravity Well.
+                if (
+                    step_count <= 0
+                    and not custom_title
+                    and not raw_title
+                    and not raw_preview
+                    and not is_pinned
+                    and not explicit_archived
+                ):
+                    continue
+
+                # Hide untitled headless/shim runs targeting disallowed workspaces
+                # (e.g. /tmp/agy-shim-*, /tmp/agy-work, ~/.hermes/...) unless annotated.
+                if (
+                    not custom_title
+                    and not raw_title
+                    and not is_pinned
+                    and not explicit_archived
+                    and norm_ws
+                    and not any(self._is_allowed_workspace_path(p) for p in norm_ws)
+                ):
+                    continue
+
+                resolved_title, title_source = _derive_conversation_title(
+                    custom_title,
+                    raw_title,
+                    raw_preview,
+                )
                 items.append(
                     {
                         "conversation_id": cid,
-                        "title": custom_title or r["title"] or "Untitled Conversation",
-                        "title_source": "gateway" if custom_title else "acp",
+                        "title": resolved_title,
+                        "title_source": title_source,
                         "preview": r["preview"] or "",
                         "snippet": r["snippet"] or "",
                         "workspace_paths": ws_paths,
-                        "step_count": int(r["step_count"] or 0),
+                        "step_count": step_count,
                         "last_modified_time": r["last_modified_time"] or "",
                         "archived": bool(r["archived"]),
                         "explicit_archived": explicit_archived,

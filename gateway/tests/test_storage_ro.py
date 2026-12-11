@@ -394,3 +394,137 @@ def test_symlinked_home_preserves_logical_workspace_paths_and_containment(tmp_pa
     assert len(files) == 1
     assert files[0]["path"] == "README.md"
     assert files[0]["root"] == str(logical_proj)
+
+
+def test_search_conversations_filters_subagents_empty_stubs_and_disallowed_untitled_runs(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    sandbox: SandboxEnv,
+) -> None:
+    db_path = sandbox.agy_cli_dir / "conversation_summaries.db"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            """
+            CREATE TABLE conversation_summaries (
+                conversation_id TEXT PRIMARY KEY,
+                title TEXT,
+                preview TEXT,
+                step_count INTEGER,
+                last_modified_time TEXT,
+                workspace_uris TEXT,
+                agent_name TEXT DEFAULT '',
+                parent_conversation_id TEXT DEFAULT '',
+                nesting_depth INTEGER DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE conversation_parents (
+                conversation_id TEXT PRIMARY KEY,
+                parent_id TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIRTUAL TABLE conversations_fts USING fts5(
+                conversation_id UNINDEXED,
+                chunk_index UNINDEXED,
+                last_modified_time UNINDEXED,
+                step_count UNINDEXED,
+                archived UNINDEXED,
+                title,
+                workspace,
+                project,
+                user_body,
+                agent_body
+            )
+            """
+        )
+
+        allowed_ws = json.dumps([f"file://{sandbox.workspace.resolve()}"])
+        hermes_ws = json.dumps([f"file://{(sandbox.home / '.hermes' / 'cache').resolve()}"])
+        tmp_ws = json.dumps(["file:///tmp/agy-shim-abc123"])
+        mixed_ws = json.dumps(["file:///tmp/scratch", f"file://{sandbox.workspace.resolve()}"])
+
+        rows = [
+            # 1. Normal titled parent conversation -> kept
+            ("parent-01", "Parent Feature Work", "Working on feature", 40, "2026-12-10T20:00:00Z", allowed_ws, "", "", 0),
+            # 2. Subagent via parent_conversation_id + nesting_depth -> excluded from top-level
+            ("sub-col-01", "", "", 95, "2026-12-10T20:05:00Z", allowed_ws, "research", "parent-01", 1),
+            # 3. Subagent via nesting_depth alone -> excluded
+            ("sub-depth-01", "", "Research findings", 50, "2026-12-10T20:04:00Z", allowed_ws, "research", "", 1),
+            # 4. Subagent via conversation_parents table alone -> excluded
+            ("sub-tbl-01", "", "", 20, "2026-12-10T20:03:00Z", allowed_ws, "research", "", 0),
+            # 5. Empty zero-step abandoned stub -> excluded
+            ("empty-stub-01", "", "", 0, "0001-01-01 00:00:00+00:00", allowed_ws, "", "", 0),
+            # 6. Untitled headless run in /tmp/agy-shim-* (outside allowed_roots) -> excluded
+            ("tmp-shim-01", "", "System: # Reviewer", 30, "2026-11-17T22:00:00Z", tmp_ws, "", "", 0),
+            # 7. Untitled headless run in ~/.hermes/... (inside denied_dirs) -> excluded
+            ("hermes-rev-01", "", "/plan Read-only code review", 12, "2026-11-17T21:00:00Z", hermes_ws, "", "", 0),
+            # 8. Titled session in /tmp -> still kept because it has a real title
+            ("tmp-titled-01", "PR Code Review Gate", "Reviewed PR", 60, "2026-10-18T14:00:00Z", tmp_ws, "", "", 0),
+            # 9. Older untitled conversation in allowed workspace with title in preview -> kept with preview title
+            ("legacy-ws-01", "", "Designing Modern UI/UX\nSecond line ignored", 120, "2026-02-12T16:00:00Z", allowed_ws, "", "", 0),
+            # 10. Older untitled conversation with empty workspace_uris and preview -> kept with preview title
+            ("legacy-nows-01", "", "Enigma Of The Glass Sponge", 16, "2026-07-28T14:00:00Z", "", "", "", 0),
+            # 11. Untitled conversation with mixed /tmp + allowed workspace -> kept with preview title
+            ("mixed-ws-01", "", "   Multi   workspace   summary   ", 10, "2026-10-19T12:00:00Z", mixed_ws, "", "", 0),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO conversation_summaries
+                (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, agent_name, parent_conversation_id, nesting_depth)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+        conn.execute("INSERT INTO conversation_parents (conversation_id, parent_id) VALUES (?, ?)", ("sub-tbl-01", "parent-01"))
+        for cid, title, preview, steps, mtime, _ws, _an, _pid, _nd in rows:
+            conn.execute(
+                """
+                INSERT INTO conversations_fts
+                    (conversation_id, chunk_index, last_modified_time, step_count, archived,
+                     title, workspace, project, user_body, agent_body)
+                VALUES (?, 0, ?, ?, 1, ?, '', 'default', ?, ?)
+                """,
+                (cid, mtime, steps, title, f"searchable {preview}", "searchable body"),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    expected_ids = {
+        "parent-01",
+        "tmp-titled-01",
+        "legacy-ws-01",
+        "legacy-nows-01",
+        "mixed-ws-01",
+    }
+
+    # Unfiltered /api/sessions list
+    sess_r = client.get("/api/sessions", headers=auth_headers)
+    assert sess_r.status_code == 200
+    sess_items = {x["session_id"]: x for x in sess_r.json()["items"]}
+    assert set(sess_items.keys()) == expected_ids
+    assert sess_items["legacy-ws-01"]["title"] == "Designing Modern UI/UX"
+    assert sess_items["legacy-nows-01"]["title"] == "Enigma Of The Glass Sponge"
+    assert sess_items["mixed-ws-01"]["title"] == "Multi workspace summary"
+
+    # FTS5 search must also exclude subagents, empty stubs, and disallowed untitled runs
+    fts_r = client.get("/api/storage/conversations", params={"q": "searchable"}, headers=auth_headers)
+    assert fts_r.status_code == 200
+    assert {x["conversation_id"] for x in fts_r.json()["items"]} == expected_ids
+
+    # Subagents remain accessible via the dedicated parent subagents endpoint
+    sub_r = client.get("/api/sessions/parent-01/subagents", headers=auth_headers)
+    assert sub_r.status_code == 200
+    assert {x["conversation_id"] for x in sub_r.json()["items"]} == {"sub-col-01", "sub-tbl-01"}
+
+    # Direct single-conversation lookup also derives preview fallback title
+    arch = client.app.state.storage.get_archived_conversation("legacy-ws-01")  # type: ignore[attr-defined]
+    assert arch is not None
+    assert arch["title"] == "Designing Modern UI/UX"
