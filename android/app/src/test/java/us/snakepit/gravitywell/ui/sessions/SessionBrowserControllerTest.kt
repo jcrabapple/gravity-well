@@ -20,6 +20,7 @@ import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -29,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import us.snakepit.gravitywell.cache.CachedHost
+import us.snakepit.gravitywell.cache.CachedSession
 import us.snakepit.gravitywell.cache.GravityWellDbHelper
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.NetworkModule
@@ -580,6 +582,109 @@ class SessionBrowserControllerTest {
         // Switching back to Default clears agent slug
         ctrl.selectAgentInNewSessionForm(null)
         assertEquals("", ctrl.state.value.newSessionForm.agent)
+    }
+
+    @Test
+    fun `refresh reconciles stale cached live sessions when server returns zero live sessions`() = runBlocking {
+        var totalOverride = 150
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when (request.url.encodedPath) {
+                    "/v1/sessions" -> {
+                        val status = request.url.queryParameter("status") ?: "all"
+                        if (status == "live") {
+                            MockResponse.Builder().code(200).body(
+                                """{"items":[],"total":0,"limit":100,"offset":0}""",
+                            ).build()
+                        } else {
+                            MockResponse.Builder().code(200).body(
+                                """
+                                {
+                                  "items": [
+                                    {
+                                      "session_id": "s_hist",
+                                      "title": "Historical Chat",
+                                      "preview": "Old summary",
+                                      "cwd": "/home/jason/projects/gravity-well",
+                                      "is_live": false,
+                                      "status": "archived",
+                                      "pinned": false,
+                                      "archived": false,
+                                      "step_count": 4,
+                                      "updated_at": "2026-12-01T10:00:00Z"
+                                    }
+                                  ],
+                                  "total": $totalOverride,
+                                  "limit": 100,
+                                  "offset": 0
+                                }
+                                """.trimIndent(),
+                            ).build()
+                        }
+                    }
+                    else -> MockResponse.Builder().code(200).body("""{"items":[]}""").build()
+                }
+        }
+        server.start()
+
+        val host = CachedHost(
+            hostId = "h_reconcile",
+            label = "aurora",
+            baseUrl = server.url("/").toString(),
+            defaultCwd = "/home/jason/projects/gravity-well",
+            isActive = true,
+            createdAt = "2026-12-01T10:00:00Z",
+            lastVerifiedAt = "2026-12-01T10:00:00Z",
+        )
+        cacheStore.upsertHost(host)
+        // Seed a ghost live session (e.g. hidden action run or remotely closed session missed by WS)
+        cacheStore.upsertSession(
+            CachedSession(
+                hostId = host.hostId,
+                sessionId = "s_ghost_action",
+                title = "Live Session",
+                cwd = "/home/jason/projects/gravity-well",
+                status = "running",
+                isLive = true,
+                updatedAt = "2026-12-01T12:00:00Z",
+            ),
+        )
+        assertEquals(1, cacheStore.listSessions(host.hostId, isLiveFilter = true).size)
+
+        var reconciledCallbacks = 0
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+        val ctrl = SessionBrowserController(
+            host = host,
+            gatewayApi = NetworkModule.createGatewayApi(server.url("/"), okHttp),
+            supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+            cacheStore = cacheStore,
+            scope = scope,
+            searchDebounceMs = 0L,
+            onSessionsReconciled = { reconciledCallbacks++ },
+        )
+
+        // Filtered workspace refresh must NOT prematurely clear cached live sessions
+        ctrl.selectWorkspace("/home/jason/other")
+        awaitCondition { !ctrl.state.value.isLoading }
+        assertEquals(1, cacheStore.listSessions(host.hostId, isLiveFilter = true).size)
+        assertEquals(0, reconciledCallbacks)
+
+        // Unfiltered ALL refresh (even with total=150 > items.size=1 because last item is unpinned & non-live)
+        // authoritatively clears the stale ghost live session.
+        ctrl.selectWorkspace(null)
+        awaitCondition { !ctrl.state.value.isLoading && reconciledCallbacks == 1 }
+        assertEquals(0, cacheStore.listSessions(host.hostId, isLiveFilter = true).size)
+        val ghostAfter = cacheStore.getSession(host.hostId, "s_ghost_action")
+        assertNotNull(ghostAfter)
+        assertFalse(ghostAfter!!.isLive)
+        assertEquals("closed", ghostAfter.status)
+
+        // Re-seed ghost live session and verify LIVE scope with empty items also clears it
+        cacheStore.upsertSession(ghostAfter.copy(isLive = true, status = "idle"))
+        totalOverride = 0
+        ctrl.setScope(SessionScopeFilter.LIVE)
+        awaitCondition { !ctrl.state.value.isLoading && reconciledCallbacks == 2 }
+        assertEquals(0, cacheStore.listSessions(host.hostId, isLiveFilter = true).size)
     }
 
     private fun assertNullOrCleared(v: String?) {

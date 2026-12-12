@@ -196,6 +196,47 @@ class OfflineCacheStore(
         return db.delete("sessions", "host_id = ? AND session_id = ?", arrayOf(hostId, sessionId))
     }
 
+    /**
+     * Marks any locally cached `is_live = 1` session on [hostId] whose ID is not in
+     * [liveSessionIds] as no longer live (`is_live = 0`), downgrading live statuses
+     * (`running`, `idle`, `awaiting_approval`, `awaiting_question`, etc.) to `closed`.
+     */
+    fun reconcileLiveSessions(hostId: String, liveSessionIds: Set<String>): Int {
+        val db = dbHelper.writableDatabase
+        var updated = 0
+        inTransaction(db) {
+            val staleSessions = mutableListOf<CachedSession>()
+            db.rawQuery(
+                "SELECT * FROM sessions WHERE host_id = ? AND is_live = 1",
+                arrayOf(hostId),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val sess = c.toCachedSession()
+                    if (sess.sessionId !in liveSessionIds) {
+                        staleSessions += sess
+                    }
+                }
+            }
+            for (sess in staleSessions) {
+                val nextStatus = when (sess.status) {
+                    "closed", "archived", "error" -> sess.status
+                    else -> "closed"
+                }
+                val values = ContentValues().apply {
+                    put("is_live", 0)
+                    put("status", nextStatus)
+                }
+                updated += db.update(
+                    "sessions",
+                    values,
+                    "host_id = ? AND session_id = ?",
+                    arrayOf(hostId, sess.sessionId),
+                )
+            }
+        }
+        return updated
+    }
+
     // ── Session Events (bounded to maxEventsPerSession = 1000) ──────────────
 
     fun insertSessionEvent(event: CachedSessionEvent) {

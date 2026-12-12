@@ -344,6 +344,17 @@ class ShellController(
             cacheStore = cacheStore,
             scope = scope,
             json = json,
+            onSessionsReconciled = {
+                keepaliveCoordinator.reconcileStaleHostApprovals(
+                    context = boundAppContext,
+                    hostId = host.hostId,
+                )
+                keepaliveCoordinator.syncServiceState(
+                    context = boundAppContext,
+                    host = host,
+                    attachedSessionId = _state.value.attachedSessionId,
+                )
+            },
         )
         _sessionBrowserController.value = browser
 
@@ -576,14 +587,8 @@ class ShellController(
         if (epochReset) {
             cacheStore.clearSessionEvents(host.hostId, sid)
         }
-        val updatedStatus = when (frame.type) {
-            "session_started" -> "idle"
-            "session_status" -> frame.payload["status"]?.jsonPrimitive?.contentOrNull ?: existing?.status ?: "running"
-            "session_closed" -> "closed"
-            "permission_requested" -> "awaiting_approval"
-            "question_requested" -> "awaiting_question"
-            else -> existing?.status ?: "running"
-        }
+        val transition = KeepaliveCoordinator.resolveBackgroundEventSessionState(existing, frame)
+        val updatedStatus = transition.status
         val updatedTitle = if (frame.type == "session_info_update") {
             frame.payload["title"]?.jsonPrimitive?.contentOrNull ?: existing?.title ?: "Live Session"
         } else {
@@ -604,11 +609,7 @@ class ShellController(
         } else {
             existing?.pinnedAt
         }
-        val updatedArchived = when (frame.type) {
-            "session_started" -> false
-            "session_info_update" -> frame.payload["archived"]?.jsonPrimitive?.booleanOrNull ?: existing?.isArchived ?: false
-            else -> existing?.isArchived ?: false
-        }
+        val updatedArchived = transition.isArchived
         cacheStore.upsertSession(
             (existing ?: CachedSession(
                 hostId = host.hostId,
@@ -617,7 +618,7 @@ class ShellController(
                 titleSource = updatedSource,
                 cwd = host.defaultCwd.orEmpty(),
                 status = updatedStatus,
-                isLive = updatedStatus != "closed",
+                isLive = transition.isLive,
                 isPinned = updatedPinned,
                 pinnedAt = updatedPinnedAt,
                 isArchived = updatedArchived,
@@ -626,7 +627,7 @@ class ShellController(
                 title = updatedTitle,
                 titleSource = updatedSource,
                 status = updatedStatus,
-                isLive = updatedStatus != "closed" && updatedStatus != "archived",
+                isLive = transition.isLive,
                 isPinned = updatedPinned,
                 pinnedAt = updatedPinnedAt,
                 isArchived = updatedArchived,

@@ -248,6 +248,7 @@ class GravityWellKeepaliveService : Service() {
             fallbackBoundHostId = host.hostId
             fallbackWsClient = ws
 
+            val gwApi = NetworkModule.createGatewayApi(parsedBaseUrl, okHttp)
             val coordinator = KeepaliveCoordinator(
                 cacheStore = runtime.cacheStore,
                 preferences = KeepalivePreferences.get(applicationContext),
@@ -259,15 +260,28 @@ class GravityWellKeepaliveService : Service() {
                         teardownFallbackWs()
                         return@collect
                     }
-                    if (frame is WsServerFrame.Event) {
-                        runtime.cacheStore.updateHostLastCursor(host.hostId, frame.cursor)
-                        persistFallbackSessionState(runtime, host, frame)
-                        coordinator.onWebSocketEvent(
-                            context = applicationContext,
-                            host = host,
-                            attachedSessionId = null,
-                            frame = frame,
-                        )
+                    when (frame) {
+                        is WsServerFrame.Event -> {
+                            runtime.cacheStore.updateHostLastCursor(host.hostId, frame.cursor)
+                            persistFallbackSessionState(runtime, host, frame)
+                            coordinator.onWebSocketEvent(
+                                context = applicationContext,
+                                host = host,
+                                attachedSessionId = null,
+                                frame = frame,
+                            )
+                        }
+                        is WsServerFrame.ResyncRequired -> {
+                            reconcileFallbackLiveSessions(runtime, host, gwApi, coordinator)
+                        }
+                        is WsServerFrame.Hello -> {
+                            val currentCursor = runtime.cacheStore.getHost(host.hostId)?.lastCursor ?: host.lastCursor
+                            if (frame.latestCursor < currentCursor) {
+                                runtime.cacheStore.setHostLastCursor(host.hostId, frame.latestCursor)
+                                reconcileFallbackLiveSessions(runtime, host, gwApi, coordinator)
+                            }
+                        }
+                        else -> Unit
                     }
                 }
             }
@@ -276,32 +290,64 @@ class GravityWellKeepaliveService : Service() {
         wsToConnect.connect(afterCursor = if (host.lastCursor > 0L) host.lastCursor else null)
     }
 
+    private suspend fun reconcileFallbackLiveSessions(
+        runtime: GravityWellRuntime,
+        host: CachedHost,
+        gatewayApi: us.snakepit.gravitywell.net.GatewayApi,
+        coordinator: KeepaliveCoordinator,
+    ) {
+        val res = runCatching {
+            gatewayApi.listSessions(status = "live", limit = 100, offset = 0)
+        }.getOrNull() ?: return
+        if (res.items.size < res.total) return
+        val liveIds = res.items.asSequence()
+            .filter { it.isLive }
+            .map { it.sessionId }
+            .toSet()
+        runtime.cacheStore.reconcileLiveSessions(host.hostId, liveIds)
+        coordinator.reconcileStaleHostApprovals(
+            context = applicationContext,
+            hostId = host.hostId,
+        )
+        coordinator.syncServiceState(
+            context = applicationContext,
+            host = host,
+            attachedSessionId = null,
+        )
+    }
+
     private fun persistFallbackSessionState(
         runtime: GravityWellRuntime,
         host: CachedHost,
         frame: WsServerFrame.Event,
     ) {
         val sid = frame.sessionId ?: return
+        if (frame.type == "session_deleted") {
+            runtime.cacheStore.deleteSession(host.hostId, sid)
+            return
+        }
         val existing = runtime.cacheStore.getSession(host.hostId, sid)
-        val updatedStatus = when (frame.type) {
-            "session_status" -> frame.payload["status"]?.jsonPrimitive?.contentOrNull ?: existing?.status ?: "running"
-            "session_closed" -> "closed"
-            "permission_requested" -> "awaiting_approval"
-            "question_requested" -> "awaiting_question"
-            else -> existing?.status ?: "running"
+        val transition = KeepaliveCoordinator.resolveBackgroundEventSessionState(existing, frame)
+        val updatedTitle = if (frame.type == "session_info_update") {
+            frame.payload["title"]?.jsonPrimitive?.contentOrNull ?: existing?.title ?: "Live Session"
+        } else {
+            existing?.title ?: "Live Session"
         }
         runtime.cacheStore.upsertSession(
             (existing ?: CachedSession(
                 hostId = host.hostId,
                 sessionId = sid,
-                title = "Live Session",
+                title = updatedTitle,
                 cwd = host.defaultCwd.orEmpty(),
-                status = updatedStatus,
-                isLive = updatedStatus != "closed",
+                status = transition.status,
+                isLive = transition.isLive,
+                isArchived = transition.isArchived,
                 updatedAt = frame.ts.ifBlank { Instant.now().toString() },
             )).copy(
-                status = updatedStatus,
-                isLive = updatedStatus != "closed" && updatedStatus != "archived",
+                title = updatedTitle,
+                status = transition.status,
+                isLive = transition.isLive,
+                isArchived = transition.isArchived,
                 lastCursor = maxOf(existing?.lastCursor ?: 0L, frame.cursor),
                 lastSeq = maxOf(existing?.lastSeq ?: 0L, frame.seq),
                 updatedAt = frame.ts.ifBlank { existing?.updatedAt ?: Instant.now().toString() },

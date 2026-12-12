@@ -1157,6 +1157,158 @@ class KeepaliveAndNotificationTest {
         }
     }
 
+    @Test
+    fun `background WS state transitions and watch snapshot never leave phantom live sessions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbHelper = GravityWellDbHelper(context, File(tempFolder.root, "phantom_live.db").absolutePath)
+        val cacheStore = OfflineCacheStore(dbHelper)
+        val prefs = KeepalivePreferences.inMemory(initialEnabled = true)
+        var serviceRunning = false
+
+        val driver = object : KeepaliveCoordinator.ServiceDriver {
+            override fun startOrUpdateKeepalive(context: Context, snapshot: KeepaliveWatchSnapshot) {
+                serviceRunning = true
+            }
+            override fun stopKeepalive(context: Context) {
+                serviceRunning = false
+            }
+            override fun postGateAlert(
+                context: Context,
+                hostId: String,
+                sessionId: String,
+                sessionTitle: String,
+                requestId: String,
+                kind: String,
+                summary: String,
+            ) = Unit
+            override fun cancelGateAlert(context: Context, hostId: String, sessionId: String, requestId: String) = Unit
+            override fun cancelAllNotifications(context: Context) = Unit
+        }
+
+        try {
+            // Singular vs plural notification body formatting
+            assertEquals("1 live session · 0 awaiting gate", GravityWellNotifications.formatOngoingBody(1, 0))
+            assertEquals("2 live sessions · 1 awaiting gate", GravityWellNotifications.formatOngoingBody(2, 1))
+
+            // 1. session_status = "error" must mark session non-live
+            val liveRow = CachedSession(
+                hostId = "h1",
+                sessionId = "s_err",
+                title = "Errored",
+                cwd = "/tmp",
+                status = "running",
+                isLive = true,
+                updatedAt = "2026-12-12T10:00:00Z",
+            )
+            val errTransition = KeepaliveCoordinator.resolveBackgroundEventSessionState(
+                existing = liveRow,
+                frame = WsServerFrame.Event(
+                    cursor = 1L,
+                    seq = 1L,
+                    sessionId = "s_err",
+                    type = "session_status",
+                    ts = "2026-12-12T10:00:01Z",
+                    payload = buildJsonObject { put("status", "error") },
+                ),
+            )
+            assertEquals("error", errTransition.status)
+            assertFalse("error status must not keep session live", errTransition.isLive)
+
+            // 2. session_info_update for an uncached historical session must NOT fabricate isLive=true
+            val uncachedRename = KeepaliveCoordinator.resolveBackgroundEventSessionState(
+                existing = null,
+                frame = WsServerFrame.Event(
+                    cursor = 2L,
+                    seq = 1L,
+                    sessionId = "s_hist_remote",
+                    type = "session_info_update",
+                    ts = "2026-12-12T10:00:02Z",
+                    payload = buildJsonObject { put("title", "Renamed Historical Chat") },
+                ),
+            )
+            assertFalse("Uncached session_info_update must not create a live session", uncachedRename.isLive)
+            assertEquals("archived", uncachedRename.status)
+
+            // 3. session_info_update with archived=true clears isLive on an existing live row
+            val archivedTransition = KeepaliveCoordinator.resolveBackgroundEventSessionState(
+                existing = liveRow,
+                frame = WsServerFrame.Event(
+                    cursor = 3L,
+                    seq = 2L,
+                    sessionId = "s_err",
+                    type = "session_info_update",
+                    ts = "2026-12-12T10:00:03Z",
+                    payload = buildJsonObject { put("archived", true) },
+                ),
+            )
+            assertTrue(archivedTransition.isArchived)
+            assertFalse(archivedTransition.isLive)
+
+            // 4. Trailing streaming event after session_closed must not resurrect isLive=true
+            val closedRow = liveRow.copy(status = "closed", isLive = false)
+            val trailingTransition = KeepaliveCoordinator.resolveBackgroundEventSessionState(
+                existing = closedRow,
+                frame = WsServerFrame.Event(
+                    cursor = 4L,
+                    seq = 3L,
+                    sessionId = "s_err",
+                    type = "turn_completed",
+                    ts = "2026-12-12T10:00:04Z",
+                    payload = buildJsonObject {},
+                ),
+            )
+            assertFalse("Trailing event must not resurrect closed session", trailingTransition.isLive)
+
+            // 5. computeWatchSnapshot ignores error rows and stale approvals on non-live rows,
+            // and stops keepalive once reconcileLiveSessions clears stale live entries.
+            val host = CachedHost(
+                hostId = "h1",
+                label = "aurora",
+                baseUrl = "https://aurora.example/",
+                defaultCwd = "/tmp",
+                isActive = true,
+                createdAt = "2026-12-12T10:00:00Z",
+                lastVerifiedAt = "2026-12-12T10:00:00Z",
+            )
+            cacheStore.upsertHost(host)
+            cacheStore.upsertSession(liveRow.copy(sessionId = "s_corrupt_err", status = "error", isLive = true))
+            cacheStore.upsertSession(closedRow.copy(sessionId = "s_closed_gate", status = "closed", isLive = false))
+            cacheStore.upsertPendingApproval(
+                CachedPendingApproval(
+                    hostId = "h1",
+                    sessionId = "s_closed_gate",
+                    requestId = "stale_req",
+                    kind = "permission",
+                    title = "ls",
+                    payloadJson = "{}",
+                    createdAt = "2026-12-12T10:00:05Z",
+                ),
+            )
+
+            val coordinator = KeepaliveCoordinator(
+                cacheStore = cacheStore,
+                preferences = prefs,
+                isForegroundProvider = { true },
+                serviceController = driver,
+            )
+            val snap = coordinator.computeWatchSnapshot(host)
+            assertEquals(0, snap.liveSessionCount)
+            assertEquals(0, snap.awaitingGateCount)
+            assertFalse(snap.hasWatchedWork)
+
+            // Stale running row starts keepalive, then reconcileLiveSessions(emptySet()) stops it
+            cacheStore.upsertSession(liveRow.copy(sessionId = "s_stale_ghost", status = "running", isLive = true))
+            coordinator.syncServiceState(context, host)
+            assertTrue(serviceRunning)
+
+            assertEquals(2, cacheStore.reconcileLiveSessions("h1", emptySet()))
+            coordinator.syncServiceState(context, host)
+            assertFalse("Keepalive must stop once stale live sessions are reconciled", serviceRunning)
+        } finally {
+            dbHelper.close()
+        }
+    }
+
     private fun findAppDir(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").canonicalFile
         while (dir != null) {

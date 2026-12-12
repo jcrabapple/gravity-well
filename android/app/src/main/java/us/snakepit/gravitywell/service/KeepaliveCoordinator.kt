@@ -166,8 +166,9 @@ class KeepaliveCoordinator(
         attachedSessionId: String? = null,
     ): KeepaliveWatchSnapshot {
         val liveSessions = cacheStore.listSessions(host.hostId, isLiveFilter = true)
+            .filter { it.status !in NON_LIVE_SESSION_STATUSES }
         val pendingApprovalSessionIds = LinkedHashSet<String>()
-        for (sess in cacheStore.listSessions(host.hostId)) {
+        for (sess in liveSessions) {
             if (sess.status == "awaiting_approval" || sess.status == "awaiting_question") {
                 pendingApprovalSessionIds += sess.sessionId
             }
@@ -346,7 +347,7 @@ class KeepaliveCoordinator(
                 }
             }
 
-            "session_closed" -> {
+            "session_closed", "session_deleted" -> {
                 if (!sid.isNullOrBlank()) {
                     val existingApprovals = cacheStore.listPendingApprovals(host.hostId, sid)
                     cacheStore.replacePendingApprovals(host.hostId, sid, emptyList())
@@ -448,16 +449,135 @@ class KeepaliveCoordinator(
         }
     }
 
+    internal data class BackgroundSessionTransition(
+        val status: String,
+        val isLive: Boolean,
+        val isArchived: Boolean,
+    )
+
     companion object {
+        internal val NON_LIVE_SESSION_STATUSES = setOf("closed", "archived", "error")
+
+        private val LIVE_STREAMING_EVENTS = setOf(
+            "agent_message_chunk",
+            "agent_thought_chunk",
+            "user_message_chunk",
+            "tool_call",
+            "tool_call_update",
+            "turn_completed",
+            "turn_stalled",
+            "usage_update",
+            "available_commands_update",
+            "config_option_update",
+            "permission_resolved",
+            "question_resolved",
+            "system_notice",
+        )
+
         private val LIFECYCLE_OR_GATE_EVENTS = setOf(
             "session_started",
             "session_status",
+            "session_info_update",
             "session_closed",
+            "session_deleted",
             "permission_requested",
             "permission_resolved",
             "question_requested",
             "question_resolved",
         )
+
+        internal fun resolveBackgroundEventSessionState(
+            existing: us.snakepit.gravitywell.cache.CachedSession?,
+            frame: WsServerFrame.Event,
+        ): BackgroundSessionTransition {
+            return when (frame.type) {
+                "session_started" -> BackgroundSessionTransition(
+                    status = "idle",
+                    isLive = true,
+                    isArchived = false,
+                )
+                "session_status" -> {
+                    val status = frame.payload["status"]?.jsonPrimitive?.contentOrNull
+                        ?: existing?.status
+                        ?: "running"
+                    val archived = existing?.isArchived ?: false
+                    BackgroundSessionTransition(
+                        status = status,
+                        isLive = !archived && status !in NON_LIVE_SESSION_STATUSES,
+                        isArchived = archived,
+                    )
+                }
+                "session_closed" -> BackgroundSessionTransition(
+                    status = "closed",
+                    isLive = false,
+                    isArchived = existing?.isArchived ?: false,
+                )
+                "permission_requested" -> {
+                    val archived = existing?.isArchived ?: false
+                    BackgroundSessionTransition(
+                        status = "awaiting_approval",
+                        isLive = !archived,
+                        isArchived = archived,
+                    )
+                }
+                "question_requested" -> {
+                    val archived = existing?.isArchived ?: false
+                    BackgroundSessionTransition(
+                        status = "awaiting_question",
+                        isLive = !archived,
+                        isArchived = archived,
+                    )
+                }
+                "session_info_update" -> {
+                    val archived = frame.payload["archived"]?.jsonPrimitive?.booleanOrNull
+                        ?: existing?.isArchived
+                        ?: false
+                    val status = when {
+                        archived -> "archived"
+                        existing != null -> existing.status
+                        else -> "archived"
+                    }
+                    val live = !archived &&
+                        existing != null &&
+                        existing.isLive &&
+                        existing.status !in NON_LIVE_SESSION_STATUSES
+                    BackgroundSessionTransition(
+                        status = status,
+                        isLive = live,
+                        isArchived = archived,
+                    )
+                }
+                in LIVE_STREAMING_EVENTS -> {
+                    if (existing != null) {
+                        val archived = existing.isArchived
+                        BackgroundSessionTransition(
+                            status = existing.status,
+                            isLive = !archived && existing.isLive && existing.status !in NON_LIVE_SESSION_STATUSES,
+                            isArchived = archived,
+                        )
+                    } else {
+                        BackgroundSessionTransition(
+                            status = "running",
+                            isLive = true,
+                            isArchived = false,
+                        )
+                    }
+                }
+                else -> {
+                    val archived = existing?.isArchived ?: false
+                    val status = existing?.status ?: "archived"
+                    val live = !archived &&
+                        existing != null &&
+                        existing.isLive &&
+                        existing.status !in NON_LIVE_SESSION_STATUSES
+                    BackgroundSessionTransition(
+                        status = status,
+                        isLive = live,
+                        isArchived = archived,
+                    )
+                }
+            }
+        }
         fun extractPermissionSummary(payload: JsonObject): String {
             val toolObj = runCatching { payload["tool_call"]?.jsonObject }.getOrNull()
             val title = toolObj?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()

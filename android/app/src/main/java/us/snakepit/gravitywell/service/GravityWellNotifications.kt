@@ -129,7 +129,8 @@ object GravityWellNotifications {
     fun formatOngoingBody(liveSessionCount: Int, awaitingGateCount: Int): String {
         val safeLive = liveSessionCount.coerceAtLeast(0)
         val safeGate = awaitingGateCount.coerceAtLeast(0)
-        return "$safeLive live sessions · $safeGate awaiting gate"
+        val liveLabel = if (safeLive == 1) "live session" else "live sessions"
+        return "$safeLive $liveLabel · $safeGate awaiting gate"
     }
 
     fun notificationIdForGate(hostId: String, sessionId: String, requestId: String): Int {

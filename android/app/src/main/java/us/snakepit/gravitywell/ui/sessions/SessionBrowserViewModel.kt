@@ -154,6 +154,7 @@ class SessionBrowserController(
     private val scope: CoroutineScope,
     private val json: Json = NetworkModule.defaultJson,
     private val searchDebounceMs: Long = 250L,
+    private val onSessionsReconciled: () -> Unit = {},
 ) {
     private val hostCaps: CapabilitiesDto = runCatching {
         json.decodeFromString<CapabilitiesDto>(host.capabilitiesJson)
@@ -225,6 +226,25 @@ class SessionBrowserController(
                     val titleSource = existing?.titleSource ?: "acp"
                     cacheStore.upsertSession(dto.toCachedSession(host.hostId, existing))
                     dto.toBrowserItem(titleSource = titleSource)
+                }
+                val hasUnfilteredHostScope =
+                    snap.searchQuery.trim().isEmpty() && snap.selectedWorkspaceCwd == null
+                val coversAllLiveSessions = hasUnfilteredHostScope && when (snap.scope) {
+                    SessionScopeFilter.LIVE -> res.items.size >= res.total
+                    SessionScopeFilter.ALL ->
+                        res.items.size >= res.total ||
+                            res.items.lastOrNull()?.let { !it.pinned && !it.isLive } == true
+                    SessionScopeFilter.ARCHIVED -> false
+                }
+                if (coversAllLiveSessions) {
+                    val serverLiveIds = res.items.asSequence()
+                        .filter { it.isLive }
+                        .map { it.sessionId }
+                        .toSet()
+                    val reconciled = cacheStore.reconcileLiveSessions(host.hostId, serverLiveIds)
+                    if (reconciled > 0) {
+                        onSessionsReconciled()
+                    }
                 }
                 val allKnownCwds = (cacheStore.listSessions(host.hostId).map { it.cwd } + mapped.map { it.cwd })
                 val workspaces = collectWorkspaces(allKnownCwds, host.defaultCwd)
