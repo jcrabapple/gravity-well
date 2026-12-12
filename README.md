@@ -2,7 +2,7 @@
 
 Native Android chat client and self-hosted ACP gateway for **Google Antigravity (`agy`)**.
 
-**Website:** [jcrabapple.com/gravity-well](https://jcrabapple.com/gravity-well/) · **Latest Release:** [v3.4.0](https://github.com/jcrabapple/gravity-well/releases/tag/v3.4.0)
+**Website:** [jcrabapple.com/gravity-well](https://jcrabapple.com/gravity-well/) · **Latest Release:** [v3.4.1](https://github.com/jcrabapple/gravity-well/releases/tag/v3.4.1)
 
 Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) with a lightweight Python FastAPI/WebSocket gateway (`gateway/`) that supervises `agy acp --stdio` sessions on your Linux workstation—so you can chat with Antigravity, design custom agents in **Agent Studio**, install or export one-tap **Workflow Bundles**, run proactive scheduled Actions, approve tool executions, review diffs, attach files, monitor quotas, and manage MCP servers, skills, rules, and plugins from your phone or tablet.
 
@@ -149,7 +149,7 @@ Your gateway URL will be `https://<machine>.<tailnet>.ts.net`.
    ```
 2. Install on your Android device (Android 8.0 / API 26+):
    - Sideload the APK directly on-device, **or**
-   - Install via ADB: `adb install -r gravity-well-v3.4.0.apk`
+   - Install via ADB: `adb install -r gravity-well-v3.4.1.apk`
 
 ### Pair With Your Gateway
 
