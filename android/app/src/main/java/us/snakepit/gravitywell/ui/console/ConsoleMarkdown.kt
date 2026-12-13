@@ -54,6 +54,7 @@ sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class Paragraph(val text: String) : MarkdownBlock
     data class CodeFence(val language: String, val code: String, val isClosed: Boolean) : MarkdownBlock
+    data class MathBlock(val latex: String, val isClosed: Boolean) : MarkdownBlock
     data class ListBlock(val ordered: Boolean, val items: List<String>, val startNumber: Int = 1) : MarkdownBlock
     data class BlockQuote(val text: String) : MarkdownBlock
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MarkdownBlock
@@ -101,6 +102,52 @@ object ConsoleMarkdownParser {
                 blocks += MarkdownBlock.CodeFence(
                     language = lang,
                     code = codeLines.joinToString("\n"),
+                    isClosed = closed,
+                )
+                continue
+            }
+
+            // 1b. Display math block ($$ ... $$ or \[ ... \])
+            if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+                val isDollar = trimmed.startsWith("$$")
+                val closeMarker = if (isDollar) "$$" else "\\]"
+                val afterOpen = trimmed.drop(2)
+                val sameLineClose = afterOpen.indexOf(closeMarker)
+                if (sameLineClose >= 0) {
+                    val expr = afterOpen.substring(0, sameLineClose).trim()
+                    if (expr.isNotEmpty()) {
+                        blocks += MarkdownBlock.MathBlock(latex = expr, isClosed = true)
+                    }
+                    i++
+                    continue
+                }
+                val mathLines = mutableListOf<String>()
+                if (afterOpen.isNotBlank()) {
+                    mathLines += afterOpen
+                }
+                var closed = false
+                i++
+                while (i < lines.size) {
+                    val curLine = lines[i]
+                    val curTrim = curLine.trim()
+                    if (curTrim == closeMarker) {
+                        closed = true
+                        i++
+                        break
+                    }
+                    val closeIdx = curLine.indexOf(closeMarker)
+                    if (closeIdx >= 0) {
+                        val before = curLine.substring(0, closeIdx)
+                        if (before.isNotBlank()) mathLines += before
+                        closed = true
+                        i++
+                        break
+                    }
+                    mathLines += curLine
+                    i++
+                }
+                blocks += MarkdownBlock.MathBlock(
+                    latex = mathLines.joinToString("\n").trim(),
                     isClosed = closed,
                 )
                 continue
@@ -209,6 +256,8 @@ object ConsoleMarkdownParser {
         return cur.isBlank() ||
             curTrim.startsWith("```") ||
             curTrim.startsWith("~~~") ||
+            curTrim.startsWith("$$") ||
+            curTrim.startsWith("\\[") ||
             headingRegex.matches(cur) ||
             hrRegex.matches(cur) ||
             curTrim.startsWith(">") ||
@@ -301,6 +350,54 @@ object ConsoleMarkdownParser {
                     }
                 }
 
+                // Inline math \(...\)
+                text.startsWith("\\(", idx) -> {
+                    val close = text.indexOf("\\)", idx + 2)
+                    if (close > idx + 2 && !text.substring(idx + 2, close).contains('\n')) {
+                        val rendered = formatInlineLatex(text.substring(idx + 2, close))
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Serif,
+                                fontStyle = FontStyle.Italic,
+                                color = colors.signalCyan,
+                            ),
+                        ) {
+                            append(rendered)
+                        }
+                        idx = close + 2
+                    } else {
+                        append("\\(")
+                        idx += 2
+                    }
+                }
+
+                // Inline math $...$ (ignoring currency like $10 or $99.99)
+                text[idx] == '$' && (idx == 0 || text[idx - 1] != '\\') && !text.startsWith("$$", idx) -> {
+                    val nextChar = text.getOrNull(idx + 1)
+                    val close = if (nextChar != null && !nextChar.isWhitespace()) {
+                        findClosingInlineDollar(text, idx + 1)
+                    } else {
+                        -1
+                    }
+                    if (close > idx + 1) {
+                        val expr = text.substring(idx + 1, close)
+                        val rendered = formatInlineLatex(expr)
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Serif,
+                                fontStyle = FontStyle.Italic,
+                                color = colors.signalCyan,
+                            ),
+                        ) {
+                            append(rendered)
+                        }
+                        idx = close + 1
+                    } else {
+                        append('$')
+                        idx++
+                    }
+                }
+
                 // Link [label](url)
                 text[idx] == '[' -> {
                     val closeBracket = text.indexOf(']', idx + 1)
@@ -346,6 +443,78 @@ object ConsoleMarkdownParser {
                 }
             }
         }
+    }
+
+    private fun findClosingInlineDollar(text: String, startIdx: Int): Int {
+        var j = startIdx
+        while (j < text.length) {
+            val c = text[j]
+            if (c == '\n') return -1
+            if (c == '$' && text[j - 1] != '\\') {
+                if (j > startIdx && !text[j - 1].isWhitespace()) {
+                    val candidate = text.substring(startIdx, j)
+                    // Reject currency spans like "$10 per month or $100"
+                    val looksLikeCurrencySpan =
+                        candidate.firstOrNull()?.isDigit() == true &&
+                            candidate.contains(' ') &&
+                            !candidate.contains('\\') &&
+                            !candidate.contains('=') &&
+                            !candidate.contains('^') &&
+                            !candidate.contains('_') &&
+                            !candidate.contains('+') &&
+                            !candidate.contains('-') &&
+                            !candidate.contains('*') &&
+                            !candidate.contains('/')
+                    return if (looksLikeCurrencySpan) -1 else j
+                }
+                return -1
+            }
+            j++
+        }
+        return -1
+    }
+
+    internal fun formatInlineLatex(raw: String): String {
+        var s = raw.trim()
+        // Replace \frac{a}{b} with (a)/(b)
+        val fracRegex = Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}""")
+        while (fracRegex.containsMatchIn(s)) {
+            s = fracRegex.replace(s) { m -> "${m.groupValues[1]}/${m.groupValues[2]}" }
+        }
+        val sqrtRegex = Regex("""\\sqrt\{([^{}]+)\}""")
+        s = sqrtRegex.replace(s) { m -> "√(${m.groupValues[1]})" }
+
+        val symbols = listOf(
+            "\\alpha" to "α", "\\beta" to "β", "\\gamma" to "γ", "\\delta" to "δ",
+            "\\epsilon" to "ε", "\\theta" to "θ", "\\lambda" to "λ", "\\mu" to "μ",
+            "\\pi" to "π", "\\sigma" to "σ", "\\tau" to "τ", "\\phi" to "φ", "\\omega" to "ω",
+            "\\Delta" to "Δ", "\\Sigma" to "Σ", "\\Omega" to "Ω", "\\Pi" to "Π",
+            "\\infty" to "∞", "\\sum" to "∑", "\\prod" to "∏", "\\int" to "∫",
+            "\\partial" to "∂", "\\nabla" to "∇", "\\pm" to "±", "\\mp" to "∓",
+            "\\times" to "×", "\\cdot" to "·", "\\div" to "÷",
+            "\\leq" to "≤", "\\le" to "≤", "\\geq" to "≥", "\\ge" to "≥",
+            "\\neq" to "≠", "\\ne" to "≠", "\\approx" to "≈", "\\equiv" to "≡",
+            "\\rightarrow" to "→", "\\to" to "→", "\\leftarrow" to "←", "\\Rightarrow" to "⇒",
+            "\\in" to "∈", "\\notin" to "∉", "\\subset" to "⊂", "\\subseteq" to "⊆",
+            "\\cup" to "∪", "\\cap" to "∩", "\\forall" to "∀", "\\exists" to "∃",
+            "\\," to " ", "\\;" to " ", "\\!" to "",
+        )
+        for ((cmd, sym) in symbols) {
+            s = s.replace(cmd, sym)
+        }
+        val supMap = mapOf(
+            '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
+            '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
+            '+' to '⁺', '-' to '⁻', 'n' to 'ⁿ', 'i' to 'ⁱ',
+        )
+        s = Regex("""\^\{([0-9+\-ni]+)\}""").replace(s) { m ->
+            m.groupValues[1].map { supMap[it] ?: it }.joinToString("")
+        }
+        s = Regex("""\^([0-9ni])""").replace(s) { m ->
+            val ch = m.groupValues[1][0]
+            (supMap[ch] ?: ch).toString()
+        }
+        return s.replace("{", "").replace("}", "")
     }
 }
 
@@ -439,10 +608,38 @@ fun MarkdownStratumContent(
                         }
                     }
 
+                    is MarkdownBlock.MathBlock -> {
+                        if (block.isClosed && block.latex.isNotBlank()) {
+                            KatexMathCard(
+                                latex = block.latex,
+                                horizontalMargin = horizontalMargin,
+                            )
+                        } else {
+                            Text(
+                                text = block.latex.ifBlank { "$$" },
+                                style = type.monoCode,
+                                color = colors.inkSecondary,
+                                modifier = Modifier
+                                    .padding(horizontal = horizontalMargin)
+                                    .fillMaxWidth()
+                                    .clip(shapes.md)
+                                    .background(colors.stratumWell)
+                                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+                                    .padding(spacing.md),
+                            )
+                        }
+                    }
+
                     is MarkdownBlock.CodeFence -> {
-                        if (block.language.trim().equals("mermaid", ignoreCase = true) && block.isClosed && block.code.isNotBlank()) {
+                        val lowerLang = block.language.trim().lowercase()
+                        if (lowerLang == "mermaid" && block.isClosed && block.code.isNotBlank()) {
                             MermaidDiagramCard(
                                 code = block.code,
+                                horizontalMargin = horizontalMargin,
+                            )
+                        } else if (lowerLang in setOf("math", "latex", "tex") && block.isClosed && block.code.isNotBlank()) {
+                            KatexMathCard(
+                                latex = block.code,
                                 horizontalMargin = horizontalMargin,
                             )
                         } else {

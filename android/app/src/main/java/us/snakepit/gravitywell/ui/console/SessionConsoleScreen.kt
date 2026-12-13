@@ -187,6 +187,7 @@ fun SessionConsoleScreen(
     var showFullscreenComposer by remember(state.session.sessionId) { mutableStateOf(false) }
     var dismissedRescueAtPct by remember(state.session.sessionId) { mutableStateOf<Int?>(null) }
     var dismissedStallMessage by remember(state.session.sessionId) { mutableStateOf<String?>(null) }
+    var dismissedSuggestionTurnId by remember(state.session.sessionId) { mutableStateOf<String?>(null) }
     LaunchedEffect(state.session.stalledMessage, state.session.isTurnActive) {
         if (state.session.stalledMessage == null || !state.session.isTurnActive) {
             dismissedStallMessage = null
@@ -499,6 +500,31 @@ fun SessionConsoleScreen(
             contextSize = usageContextSize,
             isTurnActive = state.session.isTurnActive,
             dismissedAtPct = dismissedRescueAtPct,
+        )
+    }
+
+    val promptSuggestionSummary = remember(
+        state.session.ledger,
+        state.session.isTurnActive,
+        state.isSubmittingPrompt,
+        state.session.pendingPermissions.size,
+        state.session.pendingQuestions.size,
+        state.draftText,
+        state.draftAttachments.size,
+        state.session.modeId,
+        state.session.planSteps.size,
+        dismissedSuggestionTurnId,
+    ) {
+        PromptSuggestionsEngine.extractForSession(
+            ledger = state.session.ledger,
+            isTurnActive = state.session.isTurnActive,
+            isSubmitting = state.isSubmittingPrompt,
+            hasPendingGates = state.session.pendingPermissions.isNotEmpty() ||
+                state.session.pendingQuestions.isNotEmpty(),
+            hasDraft = state.draftText.isNotBlank() || state.draftAttachments.isNotEmpty(),
+            mode = state.session.modeId,
+            hasPlanSteps = state.session.planSteps.isNotEmpty(),
+            dismissedTurnId = dismissedSuggestionTurnId,
         )
     }
 
@@ -919,6 +945,24 @@ fun SessionConsoleScreen(
                     }
                 },
                 onDismiss = { dismissedRescueAtPct = contextRescue.percent },
+            )
+        }
+
+        // 5e. Contextual Next-Prompt Suggestion Chips
+        if (promptSuggestionSummary.suggestions.isNotEmpty()) {
+            PromptSuggestionChipsBar(
+                suggestions = promptSuggestionSummary.suggestions,
+                onFillDraft = { prompt ->
+                    onDraftChange(prompt, prompt.length)
+                },
+                onSendNow = { prompt ->
+                    onSubmitSpokenPrompt(prompt) { err ->
+                        onAppendVoiceNotice("SUGGESTION", err)
+                    }
+                },
+                onDismiss = {
+                    dismissedSuggestionTurnId = promptSuggestionSummary.lastAgentEntryId
+                },
             )
         }
 

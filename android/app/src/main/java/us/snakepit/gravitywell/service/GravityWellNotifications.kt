@@ -170,6 +170,148 @@ object GravityWellNotifications {
         )
     }
 
+    private const val COLOR_SEGMENT_COMPLETE = 0xFF34D399.toInt() // signalEmerald
+    private const val COLOR_SEGMENT_ACTIVE = 0xFF38BDF8.toInt()   // signalCyan
+    private const val COLOR_SEGMENT_GATE = 0xFFF59E0B.toInt()     // signalAmber
+    private const val COLOR_SEGMENT_PENDING = 0xFF364257.toInt()  // hairlineStrong
+
+    data class LiveUpdateSegment(
+        val length: Int,
+        val colorArgb: Int,
+    )
+
+    data class LiveUpdateProgressSpec(
+        val title: String,
+        val body: String,
+        val shortCriticalText: String,
+        val progress: Int,
+        val segments: List<LiveUpdateSegment>,
+    )
+
+    fun computeLiveUpdateProgressSpec(
+        hostLabel: String,
+        liveSessionCount: Int,
+        awaitingGateCount: Int,
+        activePhase: LiveTurnPhase = LiveTurnPhase.IDLE,
+        activeStepLabel: String = "",
+        completedSteps: Int = 0,
+        totalSteps: Int = 0,
+    ): LiveUpdateProgressSpec {
+        val safeLive = liveSessionCount.coerceAtLeast(0)
+        val safeGate = awaitingGateCount.coerceAtLeast(0)
+        val cleanStep = sanitizeSummaryText(activeStepLabel)
+        val effectivePhase = when {
+            safeGate > 0 -> LiveTurnPhase.AWAITING_GATE
+            else -> activePhase
+        }
+
+        val title = formatOngoingTitle(hostLabel)
+        val baseSummary = formatOngoingBody(safeLive, safeGate)
+        val body = when {
+            cleanStep.isNotBlank() -> "$cleanStep · $baseSummary"
+            activePhase == LiveTurnPhase.IDLE -> baseSummary
+            effectivePhase == LiveTurnPhase.THINKING -> "Thinking · $baseSummary"
+            effectivePhase == LiveTurnPhase.TOOL_RUNNING -> "Running tool · $baseSummary"
+            effectivePhase == LiveTurnPhase.AWAITING_GATE -> "Awaiting approval · $baseSummary"
+            effectivePhase == LiveTurnPhase.RESPONDING -> "Writing reply · $baseSummary"
+            else -> baseSummary
+        }
+
+        val shortCritical = when {
+            safeGate > 0 -> "Gate $safeGate"
+            totalSteps > 0 -> "${completedSteps.coerceIn(0, totalSteps)}/$totalSteps"
+            effectivePhase == LiveTurnPhase.THINKING -> "Think"
+            effectivePhase == LiveTurnPhase.TOOL_RUNNING -> "Tool"
+            effectivePhase == LiveTurnPhase.RESPONDING -> "Reply"
+            safeLive > 0 -> "Live $safeLive"
+            else -> "Idle"
+        }.take(7)
+
+        val progress: Int
+        val segments: List<LiveUpdateSegment>
+        if (totalSteps > 0) {
+            val done = completedSteps.coerceIn(0, totalSteps)
+            val activeStepCount = if (done < totalSteps) 1 else 0
+            val remaining = (totalSteps - done - activeStepCount).coerceAtLeast(0)
+            val segList = mutableListOf<LiveUpdateSegment>()
+            val perStep = (100 / totalSteps).coerceAtLeast(1)
+            if (done > 0) {
+                segList += LiveUpdateSegment(done * perStep, COLOR_SEGMENT_COMPLETE)
+            }
+            if (activeStepCount > 0) {
+                val activeColor = if (effectivePhase == LiveTurnPhase.AWAITING_GATE) {
+                    COLOR_SEGMENT_GATE
+                } else {
+                    COLOR_SEGMENT_ACTIVE
+                }
+                segList += LiveUpdateSegment(perStep, activeColor)
+            }
+            if (remaining > 0) {
+                segList += LiveUpdateSegment(remaining * perStep, COLOR_SEGMENT_PENDING)
+            }
+            val totalLen = segList.sumOf { it.length }.coerceAtLeast(1)
+            progress = ((done * perStep) + if (activeStepCount > 0) perStep / 2 else 0)
+                .coerceIn(0, totalLen)
+            segments = segList
+        } else {
+            // 4-stage lifecycle bar: Think (25) -> Tool (25) -> Gate/Verify (25) -> Reply (25)
+            val stageColor = if (effectivePhase == LiveTurnPhase.AWAITING_GATE) {
+                COLOR_SEGMENT_GATE
+            } else {
+                COLOR_SEGMENT_ACTIVE
+            }
+            when (effectivePhase) {
+                LiveTurnPhase.THINKING -> {
+                    progress = 20
+                    segments = listOf(
+                        LiveUpdateSegment(25, COLOR_SEGMENT_ACTIVE),
+                        LiveUpdateSegment(75, COLOR_SEGMENT_PENDING),
+                    )
+                }
+                LiveTurnPhase.TOOL_RUNNING -> {
+                    progress = 50
+                    segments = listOf(
+                        LiveUpdateSegment(25, COLOR_SEGMENT_COMPLETE),
+                        LiveUpdateSegment(35, COLOR_SEGMENT_ACTIVE),
+                        LiveUpdateSegment(40, COLOR_SEGMENT_PENDING),
+                    )
+                }
+                LiveTurnPhase.AWAITING_GATE -> {
+                    progress = 65
+                    segments = listOf(
+                        LiveUpdateSegment(50, COLOR_SEGMENT_COMPLETE),
+                        LiveUpdateSegment(25, stageColor),
+                        LiveUpdateSegment(25, COLOR_SEGMENT_PENDING),
+                    )
+                }
+                LiveTurnPhase.RESPONDING -> {
+                    progress = 88
+                    segments = listOf(
+                        LiveUpdateSegment(75, COLOR_SEGMENT_COMPLETE),
+                        LiveUpdateSegment(25, COLOR_SEGMENT_ACTIVE),
+                    )
+                }
+                LiveTurnPhase.IDLE -> {
+                    progress = if (safeLive > 0) 100 else 0
+                    segments = listOf(
+                        LiveUpdateSegment(
+                            100,
+                            if (safeLive > 0) COLOR_SEGMENT_COMPLETE else COLOR_SEGMENT_PENDING,
+                        ),
+                    )
+                }
+            }
+        }
+
+        return LiveUpdateProgressSpec(
+            title = title,
+            body = sanitizeSummaryText(body),
+            shortCriticalText = shortCritical,
+            progress = progress,
+            segments = segments,
+        )
+    }
+
     fun buildOngoingNotification(
         context: Context,
         hostId: String?,
@@ -177,6 +319,10 @@ object GravityWellNotifications {
         attachedSessionId: String?,
         liveSessionCount: Int,
         awaitingGateCount: Int,
+        activePhase: LiveTurnPhase = LiveTurnPhase.IDLE,
+        activeStepLabel: String = "",
+        completedSteps: Int = 0,
+        totalSteps: Int = 0,
     ): Notification {
         ensureChannels(context)
         val contentPi = buildMainActivityPendingIntent(
@@ -194,10 +340,49 @@ object GravityWellNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val spec = computeLiveUpdateProgressSpec(
+            hostLabel = hostLabel,
+            liveSessionCount = liveSessionCount,
+            awaitingGateCount = awaitingGateCount,
+            activePhase = activePhase,
+            activeStepLabel = activeStepLabel,
+            completedSteps = completedSteps,
+            totalSteps = totalSteps,
+        )
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            val progressStyle = Notification.ProgressStyle()
+                .setStyledByProgress(false)
+                .setProgress(spec.progress)
+            for (seg in spec.segments) {
+                progressStyle.addProgressSegment(
+                    Notification.ProgressStyle.Segment(seg.length).setColor(seg.colorArgb),
+                )
+            }
+            val stopAction = Notification.Action.Builder(null, "Stop", stopPi).build()
+            val promotedExtras = android.os.Bundle().apply {
+                putBoolean("android.requestPromotedOngoing", true)
+            }
+            return Notification.Builder(context, CHANNEL_KEEPALIVE)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(spec.title)
+                .setContentText(spec.body)
+                .setContentIntent(contentPi)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .addExtras(promotedExtras)
+                .setShortCriticalText(spec.shortCriticalText)
+                .setStyle(progressStyle)
+                .addAction(stopAction)
+                .build()
+        }
+
         return NotificationCompat.Builder(context, CHANNEL_KEEPALIVE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(formatOngoingTitle(hostLabel))
-            .setContentText(formatOngoingBody(liveSessionCount, awaitingGateCount))
+            .setContentTitle(spec.title)
+            .setContentText(spec.body)
             .setContentIntent(contentPi)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -286,6 +471,10 @@ object GravityWellNotifications {
         attachedSessionId: String?,
         liveSessionCount: Int,
         awaitingGateCount: Int,
+        activePhase: LiveTurnPhase = LiveTurnPhase.IDLE,
+        activeStepLabel: String = "",
+        completedSteps: Int = 0,
+        totalSteps: Int = 0,
     ) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val notification = buildOngoingNotification(
@@ -295,6 +484,10 @@ object GravityWellNotifications {
             attachedSessionId = attachedSessionId,
             liveSessionCount = liveSessionCount,
             awaitingGateCount = awaitingGateCount,
+            activePhase = activePhase,
+            activeStepLabel = activeStepLabel,
+            completedSteps = completedSteps,
+            totalSteps = totalSteps,
         )
         if (
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||

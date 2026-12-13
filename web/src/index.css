@@ -234,3 +234,21 @@ body,
   padding: 1px 5px;
   color: var(--color-ink-primary);
 }
+.gw-prose .katex {
+  color: var(--color-ink-primary);
+  font-size: 1.05em;
+}
+.gw-prose .katex-display {
+  margin: 0.75em 0;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: var(--color-stratum-well);
+  border: 1px solid var(--color-hairline);
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+.gw-prose .katex-display > .katex {
+  display: inline-block;
+  min-width: max-content;
+}

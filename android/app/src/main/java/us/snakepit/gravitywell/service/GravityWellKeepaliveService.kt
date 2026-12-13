@@ -116,6 +116,11 @@ class GravityWellKeepaliveService : Service() {
             return START_NOT_STICKY
         }
 
+        val activePhase = queuedSnapshot?.activePhase ?: computed.activePhase
+        val activeStepLabel = queuedSnapshot?.activeStepLabel ?: computed.activeStepLabel
+        val completedSteps = queuedSnapshot?.completedSteps ?: computed.completedSteps
+        val totalSteps = queuedSnapshot?.totalSteps ?: computed.totalSteps
+
         val notification = GravityWellNotifications.buildOngoingNotification(
             context = this,
             hostId = host.hostId,
@@ -123,6 +128,10 @@ class GravityWellKeepaliveService : Service() {
             attachedSessionId = attachedSessionId,
             liveSessionCount = liveCount,
             awaitingGateCount = gateCount,
+            activePhase = activePhase,
+            activeStepLabel = activeStepLabel,
+            completedSteps = completedSteps,
+            totalSteps = totalSteps,
         )
 
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -491,6 +500,10 @@ class GravityWellKeepaliveService : Service() {
                     attachedSessionId = snapshot.attachedSessionId,
                     liveSessionCount = snapshot.liveSessionCount,
                     awaitingGateCount = snapshot.awaitingGateCount,
+                    activePhase = snapshot.activePhase,
+                    activeStepLabel = snapshot.activeStepLabel,
+                    completedSteps = snapshot.completedSteps,
+                    totalSteps = snapshot.totalSteps,
                 )
                 return
             }
@@ -518,6 +531,10 @@ class GravityWellKeepaliveService : Service() {
                     attachedSessionId = snapshot.attachedSessionId,
                     liveSessionCount = snapshot.liveSessionCount,
                     awaitingGateCount = snapshot.awaitingGateCount,
+                    activePhase = snapshot.activePhase,
+                    activeStepLabel = snapshot.activeStepLabel,
+                    completedSteps = snapshot.completedSteps,
+                    totalSteps = snapshot.totalSteps,
                 )
                 val updated = runCatching { appCtx.startService(intent) }.isSuccess
                 if (updated) return
@@ -545,6 +562,10 @@ class GravityWellKeepaliveService : Service() {
                     attachedSessionId = snapshot.attachedSessionId,
                     liveSessionCount = snapshot.liveSessionCount,
                     awaitingGateCount = snapshot.awaitingGateCount,
+                    activePhase = snapshot.activePhase,
+                    activeStepLabel = snapshot.activeStepLabel,
+                    completedSteps = snapshot.completedSteps,
+                    totalSteps = snapshot.totalSteps,
                 )
             }
         }

@@ -13,12 +13,24 @@ import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.WsServerFrame
 import us.snakepit.gravitywell.ui.console.parseAutoReview
 
+enum class LiveTurnPhase {
+    IDLE,
+    THINKING,
+    TOOL_RUNNING,
+    AWAITING_GATE,
+    RESPONDING,
+}
+
 data class KeepaliveWatchSnapshot(
     val hostId: String,
     val hostLabel: String,
     val attachedSessionId: String?,
     val liveSessionCount: Int,
     val awaitingGateCount: Int,
+    val activePhase: LiveTurnPhase = LiveTurnPhase.IDLE,
+    val activeStepLabel: String = "",
+    val completedSteps: Int = 0,
+    val totalSteps: Int = 0,
 ) {
     val hasWatchedWork: Boolean
         get() = liveSessionCount > 0 || awaitingGateCount > 0
@@ -150,12 +162,26 @@ class KeepaliveCoordinator(
         }
     }
 
+    private data class LiveTurnProgress(
+        val phase: LiveTurnPhase = LiveTurnPhase.IDLE,
+        val stepLabel: String = "",
+        val completedSteps: Int = 0,
+        val totalSteps: Int = 0,
+    )
+
+    private val progressLock = Any()
+    private val sessionProgress = LinkedHashMap<String, LiveTurnProgress>()
+
     private data class WatchSyncKey(
         val hostId: String,
         val attachedSessionId: String?,
         val liveSessionCount: Int,
         val awaitingGateCount: Int,
         val keepaliveEnabled: Boolean,
+        val activePhase: LiveTurnPhase = LiveTurnPhase.IDLE,
+        val activeStepLabel: String = "",
+        val completedSteps: Int = 0,
+        val totalSteps: Int = 0,
     )
 
     @Volatile
@@ -177,12 +203,26 @@ class KeepaliveCoordinator(
                 pendingApprovalSessionIds += sess.sessionId
             }
         }
+        val focusSessionId = attachedSessionId?.takeIf { sid -> liveSessions.any { it.sessionId == sid } }
+            ?: liveSessions.firstOrNull { it.status == "running" || it.status == "awaiting_approval" || it.status == "awaiting_question" }?.sessionId
+            ?: liveSessions.firstOrNull()?.sessionId
+        val progress = synchronized(progressLock) {
+            focusSessionId?.let { sessionProgress[it] }
+        } ?: LiveTurnProgress()
+        val effectivePhase = when {
+            pendingApprovalSessionIds.isNotEmpty() -> LiveTurnPhase.AWAITING_GATE
+            else -> progress.phase
+        }
         return KeepaliveWatchSnapshot(
             hostId = host.hostId,
             hostLabel = host.label,
             attachedSessionId = attachedSessionId,
             liveSessionCount = liveSessions.size,
             awaitingGateCount = pendingApprovalSessionIds.size,
+            activePhase = effectivePhase,
+            activeStepLabel = progress.stepLabel,
+            completedSteps = progress.completedSteps,
+            totalSteps = progress.totalSteps,
         )
     }
 
@@ -207,6 +247,10 @@ class KeepaliveCoordinator(
             liveSessionCount = snapshot.liveSessionCount,
             awaitingGateCount = snapshot.awaitingGateCount,
             keepaliveEnabled = preferences.isKeepaliveEnabled,
+            activePhase = snapshot.activePhase,
+            activeStepLabel = snapshot.activeStepLabel,
+            completedSteps = snapshot.completedSteps,
+            totalSteps = snapshot.totalSteps,
         )
         if (snapshot.hasWatchedWork) {
             serviceController.startOrUpdateKeepalive(ctx, snapshot)
@@ -376,18 +420,81 @@ class KeepaliveCoordinator(
                 }
             }
 
-            "agent_message_chunk",
-            "agent_thought_chunk",
-            "tool_call",
-            "tool_call_update",
-            "turn_completed",
-            -> {
-                if (!sid.isNullOrBlank() && context != null) {
-                    serviceController.cancelStallAlert(context, host.hostId, sid)
+            "agent_thought_chunk" -> {
+                if (!sid.isNullOrBlank()) {
+                    if (context != null) serviceController.cancelStallAlert(context, host.hostId, sid)
+                    synchronized(progressLock) {
+                        val cur = sessionProgress[sid] ?: LiveTurnProgress()
+                        if (cur.phase != LiveTurnPhase.THINKING) {
+                            sessionProgress[sid] = cur.copy(
+                                phase = LiveTurnPhase.THINKING,
+                                stepLabel = cur.stepLabel.ifBlank { "Thinking" },
+                            )
+                        }
+                    }
+                }
+            }
+
+            "tool_call", "tool_call_update" -> {
+                if (!sid.isNullOrBlank()) {
+                    if (context != null) serviceController.cancelStallAlert(context, host.hostId, sid)
+                    val title = frame.payload["title"]?.jsonPrimitive?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: frame.payload["kind"]?.jsonPrimitive?.contentOrNull?.trim()
+                        ?: "Running tool"
+                    val toolStatus = frame.payload["status"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
+                    synchronized(progressLock) {
+                        val cur = sessionProgress[sid] ?: LiveTurnProgress()
+                        val isNewCall = frame.type == "tool_call"
+                        val isDone = toolStatus in setOf("completed", "done", "failed", "error")
+                        val nextTotal = if (isNewCall) (cur.totalSteps + 1).coerceAtMost(20) else cur.totalSteps
+                        val nextDone = if (isDone && cur.completedSteps < nextTotal) {
+                            cur.completedSteps + 1
+                        } else {
+                            cur.completedSteps
+                        }
+                        sessionProgress[sid] = cur.copy(
+                            phase = LiveTurnPhase.TOOL_RUNNING,
+                            stepLabel = GravityWellNotifications.sanitizeSummaryText(title),
+                            completedSteps = nextDone,
+                            totalSteps = nextTotal,
+                        )
+                    }
+                }
+            }
+
+            "agent_message_chunk" -> {
+                if (!sid.isNullOrBlank()) {
+                    if (context != null) serviceController.cancelStallAlert(context, host.hostId, sid)
+                    synchronized(progressLock) {
+                        val cur = sessionProgress[sid] ?: LiveTurnProgress()
+                        if (cur.phase != LiveTurnPhase.RESPONDING) {
+                            sessionProgress[sid] = cur.copy(
+                                phase = LiveTurnPhase.RESPONDING,
+                                stepLabel = "Writing reply",
+                            )
+                        }
+                    }
+                }
+            }
+
+            "turn_completed" -> {
+                if (!sid.isNullOrBlank()) {
+                    if (context != null) serviceController.cancelStallAlert(context, host.hostId, sid)
+                    synchronized(progressLock) {
+                        sessionProgress.remove(sid)
+                    }
                 }
             }
         }
-        if (frame.type in LIFECYCLE_OR_GATE_EVENTS) {
+        if (frame.type == "session_closed" || frame.type == "session_deleted") {
+            if (!sid.isNullOrBlank()) {
+                synchronized(progressLock) {
+                    sessionProgress.remove(sid)
+                }
+            }
+        }
+        if (frame.type in LIFECYCLE_OR_GATE_EVENTS || frame.type in PROGRESS_UPDATE_EVENTS) {
             val snapshot = computeWatchSnapshot(host, attachedSessionId)
             val key = WatchSyncKey(
                 hostId = snapshot.hostId,
@@ -395,6 +502,10 @@ class KeepaliveCoordinator(
                 liveSessionCount = snapshot.liveSessionCount,
                 awaitingGateCount = snapshot.awaitingGateCount,
                 keepaliveEnabled = preferences.isKeepaliveEnabled,
+                activePhase = snapshot.activePhase,
+                activeStepLabel = snapshot.activeStepLabel,
+                completedSteps = snapshot.completedSteps,
+                totalSteps = snapshot.totalSteps,
             )
             if (key != lastSyncedKey) {
                 syncServiceState(context, host, attachedSessionId)
@@ -472,6 +583,12 @@ class KeepaliveCoordinator(
             "permission_resolved",
             "question_resolved",
             "system_notice",
+        )
+
+        private val PROGRESS_UPDATE_EVENTS = setOf(
+            "tool_call",
+            "tool_call_update",
+            "turn_completed",
         )
 
         private val LIFECYCLE_OR_GATE_EVENTS = setOf(

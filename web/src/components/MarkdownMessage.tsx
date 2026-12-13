@@ -10,7 +10,11 @@ import {
   type ReactNode,
 } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
+import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import { Check, Code2, Copy, Eye, WrapText } from 'lucide-react';
 import {
   getAppThemeOption,
@@ -282,6 +286,152 @@ function CodeBlock({
   );
 }
 
+function KatexMathBlock({
+  code,
+  isStreaming,
+}: {
+  code: string;
+  isStreaming?: boolean;
+}) {
+  const [showSource, setShowSource] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const renderedHtml = useMemo(() => {
+    if (isStreaming || !code.trim()) return null;
+    try {
+      return katex.renderToString(code, {
+        displayMode: true,
+        throwOnError: false,
+        strict: false,
+      });
+    } catch {
+      return null;
+    }
+  }, [code, isStreaming]);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard denial
+    }
+  }
+
+  const displayingSource = isStreaming || showSource || !renderedHtml;
+
+  return (
+    <div className="my-2.5 rounded-[10px] bg-stratum-well border border-hairline overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-stratum-base border-b border-hairline">
+        <span className="text-[10.5px] font-mono uppercase tracking-wider text-signal-cyan">
+          math
+          {isStreaming && <span className="text-ink-muted ml-1.5">· streaming</span>}
+        </span>
+        <div className="flex items-center gap-2.5">
+          {!isStreaming && renderedHtml && (
+            <button
+              type="button"
+              onClick={() => setShowSource((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
+            >
+              {showSource ? (
+                <>
+                  <Eye className="w-3 h-3" /> Rendered
+                </>
+              ) : (
+                <>
+                  <Code2 className="w-3 h-3" /> Source
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3 h-3 text-signal-emerald" /> Copied
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3" /> Copy
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {displayingSource ? (
+        <pre className="p-3 font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 overflow-x-auto">
+          <code>{code}</code>
+        </pre>
+      ) : (
+        <div
+          className="p-3 overflow-x-auto text-center text-ink-primary"
+          dangerouslySetInnerHTML={{ __html: renderedHtml }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Normalizes LaTeX `\[ ... \]` and `\( ... \)` delimiters to `$$ ... $$` and `$ ... $`
+ * outside fenced code blocks and inline code spans, and escapes standalone currency tokens
+ * like `$10` or `$99.99` so remark-math doesn't misparse prose prices as inline math.
+ */
+export function normalizeLatexDelimiters(markdown: string): string {
+  if (
+    !markdown.includes('\\[') &&
+    !markdown.includes('\\(') &&
+    !markdown.includes('$')
+  ) {
+    return markdown;
+  }
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const out: string[] = [];
+  let inFence: string | null = null;
+
+  for (const line of lines) {
+    const trimmed = line.trimStart();
+    if (!inFence && (trimmed.startsWith('```') || trimmed.startsWith('~~~'))) {
+      inFence = trimmed.slice(0, 3);
+      out.push(line);
+      continue;
+    }
+    if (inFence && trimmed.startsWith(inFence)) {
+      inFence = null;
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+    // Split on inline code spans (`...`) to avoid rewriting LaTeX inside backticks
+    const parts = line.split(/(`+[^`]*`+)/g);
+    const rewritten = parts
+      .map((part, idx) => {
+        if (idx % 2 === 1) return part;
+        return part
+          .replace(/\\\[/g, () => '$$')
+          .replace(/\\\]/g, () => '$$')
+          .replace(/\\\((.+?)\\\)/g, (_m, expr: string) => `$${expr}$`)
+          // Escape standalone currency like "$10", "$99.99", "$1,000" followed by space/punctuation/end
+          .replace(
+            /(^|[\s([{"'])\$(\d[\d,.]*(?:[kKmMbB])?)(?=$|[\s.,;:!?)\]}"'])/g,
+            (_m, prefix: string, num: string) => `${prefix}\\$${num}`,
+          );
+      })
+      .join('');
+    out.push(rewritten);
+  }
+  return out.join('\n');
+}
+
 function MarkdownCodeNode({
   className,
   children,
@@ -306,6 +456,15 @@ function MarkdownCodeNode({
         />
       );
     }
+    const lowerLang = lang?.toLowerCase();
+    if (lowerLang === 'math' || lowerLang === 'latex' || lowerLang === 'tex') {
+      return (
+        <KatexMathBlock
+          code={cleanCode}
+          isStreaming={isThisBlockStreaming}
+        />
+      );
+    }
     return (
       <CodeBlock
         language={lang}
@@ -321,7 +480,8 @@ function MarkdownCodeNode({
   );
 }
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfm, remarkMath];
+const REHYPE_PLUGINS = [[rehypeKatex, { strict: false, throwOnError: false }]] as const;
 
 const MARKDOWN_COMPONENTS: Components = {
   a({ href, children, ...props }) {
@@ -342,11 +502,12 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   content,
   streaming = false,
 }: MarkdownMessageProps) {
-  const fenceCount = (content.match(/^```/gm) || []).length;
+  const normalizedContent = useMemo(() => normalizeLatexDelimiters(content), [content]);
+  const fenceCount = (normalizedContent.match(/^```/gm) || []).length;
   const hasUnclosedFence = streaming && fenceCount % 2 === 1;
   const fenceContext = useMemo<StreamingFenceState>(
-    () => ({ hasUnclosedFence, contentLength: content.length }),
-    [hasUnclosedFence, content.length],
+    () => ({ hasUnclosedFence, contentLength: normalizedContent.length }),
+    [hasUnclosedFence, normalizedContent.length],
   );
 
   return (
@@ -354,9 +515,10 @@ export const MarkdownMessage = memo(function MarkdownMessage({
       <StreamingFenceContext.Provider value={fenceContext}>
         <ReactMarkdown
           remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={REHYPE_PLUGINS as never}
           components={MARKDOWN_COMPONENTS}
         >
-          {content}
+          {normalizedContent}
         </ReactMarkdown>
       </StreamingFenceContext.Provider>
     </div>

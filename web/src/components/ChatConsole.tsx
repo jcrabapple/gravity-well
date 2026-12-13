@@ -38,6 +38,7 @@ import {
   ShieldAlert,
   Slash,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   Wrench,
@@ -64,6 +65,7 @@ import {
   statusTextClass,
 } from '../utils/format';
 import { getSpeechRecognitionCtor, type BrowserSpeechRecognition } from '../utils/voice';
+import { buildPromptSuggestions } from '../utils/promptSuggestions';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView, extractToolDiff } from './DiffView';
 import { DockedApprovals, formatAutoReview } from './DockedApprovals';
@@ -808,6 +810,9 @@ export function ChatConsole({
   const [fullscreenComposerOpen, setFullscreenComposerOpen] = useState(false);
   const [dismissedRescueAtPct, setDismissedRescueAtPct] = useState<number | null>(null);
   const [dismissedStallKey, setDismissedStallKey] = useState<string | null>(null);
+  const [dismissedSuggestionTurnId, setDismissedSuggestionTurnId] = useState<string | null>(null);
+  const suggestionHoldTimerRef = useRef<number | null>(null);
+  const suggestionHoldFiredRef = useRef(false);
 
   const [dictating, setDictating] = useState(false);
   const dictationRef = useRef<BrowserSpeechRecognition | null>(null);
@@ -954,9 +959,16 @@ export function ChatConsole({
   useEffect(() => {
     setDismissedRescueAtPct(null);
     setDismissedStallKey(null);
+    setDismissedSuggestionTurnId(null);
     setTurnOutlineOpen(false);
     setTurnOutlineFilter('');
     setFullscreenComposerOpen(false);
+    return () => {
+      if (suggestionHoldTimerRef.current !== null) {
+        window.clearTimeout(suggestionHoldTimerRef.current);
+        suggestionHoldTimerRef.current = null;
+      }
+    };
   }, [session.session_id]);
 
   // Keep active turn synced to latest when pinned to bottom
@@ -1388,6 +1400,66 @@ export function ChatConsole({
     () => extractActiveStallAlert(events, isRunning),
     [events, isRunning]
   );
+
+  const latestTurnInfo = useMemo(() => {
+    let lastAgentEntryId: string | null = null;
+    let lastAgentText = '';
+    const lastTurnTools: Array<{
+      kind?: string;
+      title?: string;
+      status?: string;
+      hasDiff?: boolean;
+    }> = [];
+    for (let i = timeline.length - 1; i >= 0; i--) {
+      const entry = timeline[i];
+      if (entry.kind === 'user') break;
+      if (entry.kind === 'agent' && !lastAgentEntryId) {
+        lastAgentEntryId = entry.id;
+        lastAgentText = entry.text;
+      } else if (entry.kind === 'tool') {
+        lastTurnTools.push({
+          kind: entry.toolKind,
+          title: entry.toolTitle,
+          status: entry.toolStatus,
+          hasDiff: Boolean(entry.diff),
+        });
+      }
+    }
+    return { lastAgentEntryId, lastAgentText, lastTurnTools };
+  }, [timeline]);
+
+  const hasPendingGates =
+    (session.pending_permissions?.length ?? 0) > 0 ||
+    (session.pending_questions?.length ?? 0) > 0;
+
+  const promptSuggestions = useMemo(() => {
+    if (
+      latestTurnInfo.lastAgentEntryId &&
+      dismissedSuggestionTurnId === latestTurnInfo.lastAgentEntryId
+    ) {
+      return [];
+    }
+    return buildPromptSuggestions({
+      isRunning: isRunning || sending,
+      hasPendingGates,
+      hasDraft: draft.trim().length > 0 || pendingAttachments.length > 0,
+      mode: currentMode,
+      hasPlanSteps: planSteps.length > 0,
+      lastTurnTools: latestTurnInfo.lastTurnTools,
+      lastAgentText: latestTurnInfo.lastAgentText,
+      lastAgentEntryId: latestTurnInfo.lastAgentEntryId,
+    });
+  }, [
+    latestTurnInfo,
+    dismissedSuggestionTurnId,
+    isRunning,
+    sending,
+    hasPendingGates,
+    draft,
+    pendingAttachments.length,
+    currentMode,
+    planSteps.length,
+  ]);
 
   useEffect(() => {
     if (!isRunning) {
@@ -2491,6 +2563,83 @@ export function ChatConsole({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Next-Prompt Suggestion Chips */}
+      {promptSuggestions.length > 0 && (
+        <div
+          className="shrink-0 px-3 py-1.5 bg-stratum-base/90 border-t border-hairline flex items-center gap-1.5 overflow-x-auto"
+          role="region"
+          aria-label="Suggested follow-up prompts"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-signal-cyan shrink-0" aria-hidden="true" />
+          <div className="flex items-center gap-1.5 flex-1 min-w-0 overflow-x-auto">
+            {promptSuggestions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                title="Click to fill composer · Hold or Shift+Click to send immediately"
+                onPointerDown={() => {
+                  suggestionHoldFiredRef.current = false;
+                  if (suggestionHoldTimerRef.current !== null) {
+                    window.clearTimeout(suggestionHoldTimerRef.current);
+                  }
+                  suggestionHoldTimerRef.current = window.setTimeout(() => {
+                    suggestionHoldFiredRef.current = true;
+                    suggestionHoldTimerRef.current = null;
+                    void sendTextPrompt(item.prompt).catch((err) => {
+                      setErrorBanner(err instanceof Error ? err.message : 'Failed to send suggestion');
+                    });
+                  }, 550);
+                }}
+                onPointerUp={() => {
+                  if (suggestionHoldTimerRef.current !== null) {
+                    window.clearTimeout(suggestionHoldTimerRef.current);
+                    suggestionHoldTimerRef.current = null;
+                  }
+                }}
+                onPointerLeave={() => {
+                  if (suggestionHoldTimerRef.current !== null) {
+                    window.clearTimeout(suggestionHoldTimerRef.current);
+                    suggestionHoldTimerRef.current = null;
+                  }
+                }}
+                onPointerCancel={() => {
+                  if (suggestionHoldTimerRef.current !== null) {
+                    window.clearTimeout(suggestionHoldTimerRef.current);
+                    suggestionHoldTimerRef.current = null;
+                  }
+                }}
+                onClick={(e) => {
+                  if (suggestionHoldFiredRef.current) {
+                    suggestionHoldFiredRef.current = false;
+                    return;
+                  }
+                  if (e.shiftKey) {
+                    void sendTextPrompt(item.prompt).catch((err) => {
+                      setErrorBanner(err instanceof Error ? err.message : 'Failed to send suggestion');
+                    });
+                    return;
+                  }
+                  setDraft(item.prompt);
+                  setCursorPos(item.prompt.length);
+                  window.setTimeout(() => textareaRef.current?.focus(), 0);
+                }}
+                className="shrink-0 h-7 px-2.5 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong hover:bg-stratum-well text-xs font-mono text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissedSuggestionTurnId(latestTurnInfo.lastAgentEntryId)}
+            aria-label="Dismiss suggestions"
+            className="p-1 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-raised shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
