@@ -21,8 +21,8 @@ android {
         applicationId = "us.snakepit.gravitywell"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "3.4.1"
+        versionCode = 16
+        versionName = "3.5.0"
     }
 
     buildFeatures {
