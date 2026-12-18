@@ -18,7 +18,7 @@ import us.snakepit.gravitywell.security.TokenVault
 
 /**
  * Non-exported BroadcastReceiver (`android:exported="false"`) handling notification shade
- * quick-actions: `Approve Once`, `Deny`, and `Stop` (SPEC.md D16).
+ * quick-actions: `Approve Once`, `Deny`, and `Dismiss` (SPEC.md D16).
  *
  * Security invariants:
  * - Never accepts or dispatches `allow_rule` from a notification action.
@@ -31,11 +31,11 @@ class KeepaliveActionReceiver : BroadcastReceiver() {
         if (intent == null) return
         val appCtx = context.applicationContext
         if (intent.action == ACTION_STOP) {
-            val prefs = KeepalivePreferences.get(appCtx)
-            prefs.setKeepaliveEnabled(false)
+            // Dismissing the ongoing keepalive notification stops only the active
+            // foreground notification/service without disabling the user's persistent
+            // "Keep connection alive" toggle or cancelling periodic/gate notifications.
             GravityWellKeepaliveService.stop(appCtx)
-            ActionsSyncJobService.cancelPeriodicSync(appCtx)
-            GravityWellNotifications.cancelAll(appCtx)
+            GravityWellNotifications.cancelOngoingNotification(appCtx)
             return
         }
 
@@ -88,9 +88,8 @@ class KeepaliveActionReceiver : BroadcastReceiver() {
             },
         ): Boolean {
             if (intent.action == ACTION_STOP) {
-                preferences.setKeepaliveEnabled(false)
                 GravityWellKeepaliveService.stop(context)
-                GravityWellNotifications.cancelAll(context)
+                GravityWellNotifications.cancelOngoingNotification(context)
                 return true
             }
 

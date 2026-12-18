@@ -180,7 +180,7 @@ class KeepaliveAndNotificationTest {
         assertEquals("Gravity Well · aurora", ongoing.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("2 live sessions · 1 awaiting gate", ongoing.extras.getString(Notification.EXTRA_TEXT))
         assertEquals(1, ongoing.actions.size)
-        assertEquals("Stop", ongoing.actions[0].title.toString())
+        assertEquals("Dismiss", ongoing.actions[0].title.toString())
 
         val secretBearingSummary = "EXECUTE · curl -H 'Authorization: Bearer ya29.super_secret_val' sk-1234567890abcdef"
         val permNotif = GravityWellNotifications.buildPriorityGateNotification(
@@ -393,7 +393,8 @@ class KeepaliveAndNotificationTest {
             assertTrue(cacheStore.listPendingApprovals("h1", "sess_1").isEmpty())
             assertEquals("running", cacheStore.getSession("h1", "sess_1")?.status)
 
-            // Stop -> disables keepalive preference
+            // Dismiss/Stop notification action -> stops active keepalive notification
+            // without disabling the user's persistent keepalive preference.
             assertTrue(prefs.isKeepaliveEnabled)
             val stopRes = KeepaliveActionReceiver.processActionIntent(
                 context = context,
@@ -403,11 +404,55 @@ class KeepaliveAndNotificationTest {
                 preferences = prefs,
             )
             assertTrue(stopRes)
-            assertFalse(prefs.isKeepaliveEnabled)
+            assertTrue(
+                "Dismissing the ongoing notification must keep background notifications enabled",
+                prefs.isKeepaliveEnabled,
+            )
         } finally {
             dbHelper.close()
             server.close()
         }
+    }
+
+    @Test
+    fun `KeepaliveActionReceiver onReceive ACTION_STOP keeps preference enabled and only cancels ongoing notification`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = KeepalivePreferences.get(context)
+        prefs.setKeepaliveEnabled(true)
+
+        val nm = context.getSystemService(NotificationManager::class.java)!!
+        val shadowNm = shadowOf(nm)
+        nm.cancelAll()
+
+        GravityWellNotifications.postOngoingNotification(
+            context = context,
+            hostId = "h1",
+            hostLabel = "aurora",
+            attachedSessionId = "sess_1",
+            liveSessionCount = 1,
+            awaitingGateCount = 1,
+        )
+        GravityWellNotifications.postPriorityGateNotification(
+            context = context,
+            hostId = "h1",
+            sessionId = "sess_1",
+            sessionTitle = "Build Lane",
+            requestId = "req_keep_1",
+            kind = "permission",
+            summary = "EXECUTE · ./gradlew test",
+        )
+        assertNotNull(shadowNm.getNotification(GravityWellNotifications.NOTIFICATION_ID_KEEPALIVE))
+        val gateId = GravityWellNotifications.notificationIdForGate("h1", "sess_1", "req_keep_1")
+        assertNotNull(shadowNm.getNotification(gateId))
+
+        KeepaliveActionReceiver().onReceive(context, Intent(KeepaliveActionReceiver.ACTION_STOP))
+
+        // Ongoing notification is dismissed, gate notification stays, and preference stays enabled across reload
+        assertNull(shadowNm.getNotification(GravityWellNotifications.NOTIFICATION_ID_KEEPALIVE))
+        assertNotNull(shadowNm.getNotification(gateId))
+        assertTrue(prefs.isKeepaliveEnabled)
+        prefs.reload()
+        assertTrue("Keepalive preference must remain persisted as enabled after ACTION_STOP", prefs.isKeepaliveEnabled)
     }
 
     @Test

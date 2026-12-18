@@ -207,6 +207,8 @@ class ShellController(
         keepalivePrefs = KeepalivePreferences.get(appCtx)
         chatListPrefs = ChatListPreferences.get(appCtx)
         themePrefs = ThemePreferences.get(appCtx)
+        _keepaliveEnabled.value = keepalivePrefs.isKeepaliveEnabled
+        _chatListDensity.value = chatListPrefs.currentDensity
         _appTheme.value = themePrefs.currentTheme
         keepaliveCoordinator = KeepaliveCoordinator(
             cacheStore = cacheStore,

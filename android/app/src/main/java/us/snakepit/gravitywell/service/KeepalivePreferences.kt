@@ -24,7 +24,7 @@ class KeepalivePreferences private constructor(
         get() = _keepaliveEnabled.value
 
     fun setKeepaliveEnabled(enabled: Boolean) {
-        prefs?.edit { putBoolean(KEY_KEEPALIVE_ENABLED, enabled) }
+        prefs?.edit(commit = true) { putBoolean(KEY_KEEPALIVE_ENABLED, enabled) }
         _keepaliveEnabled.value = enabled
     }
 

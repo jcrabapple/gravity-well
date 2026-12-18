@@ -359,7 +359,7 @@ object GravityWellNotifications {
                     Notification.ProgressStyle.Segment(seg.length).setColor(seg.colorArgb),
                 )
             }
-            val stopAction = Notification.Action.Builder(null, "Stop", stopPi).build()
+            val dismissAction = Notification.Action.Builder(null, "Dismiss", stopPi).build()
             val promotedExtras = android.os.Bundle().apply {
                 putBoolean("android.requestPromotedOngoing", true)
             }
@@ -375,7 +375,7 @@ object GravityWellNotifications {
                 .addExtras(promotedExtras)
                 .setShortCriticalText(spec.shortCriticalText)
                 .setStyle(progressStyle)
-                .addAction(stopAction)
+                .addAction(dismissAction)
                 .build()
         }
 
@@ -389,7 +389,7 @@ object GravityWellNotifications {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(0, "Stop", stopPi)
+            .addAction(0, "Dismiss", stopPi)
             .build()
     }
 
