@@ -696,7 +696,7 @@ class ActionsManager:
             "add_dirs": add_dirs,
             "prompt": prompt,
             "agent": agent,
-            "model": str(merged.get("model") or "gemini-3.8-flash").strip(),
+            "model": str(merged.get("model") or "gemini-helium").strip(),
             "thought_level": str(merged.get("thought_level") or "low").strip(),
             "session_mode": session_mode,
             "permission_policy": permission_policy,

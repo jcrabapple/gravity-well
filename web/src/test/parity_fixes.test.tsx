@@ -7,6 +7,7 @@ import { ActionsView } from '../components/actions/ActionsView';
 import { DiffView, extractToolDiff } from '../components/DiffView';
 import { DockedApprovals } from '../components/DockedApprovals';
 import { SettingsView } from '../components/settings/SettingsView';
+import { formatModelFamilyLabel } from '../utils/format';
 import {
   formatTextForSpeech,
   isDestructivePermission,
@@ -35,7 +36,7 @@ describe('Android-Web parity regression tests', () => {
       add_dirs: [],
       prompt: 'Check status',
       agent: null,
-      model: 'gemini-3.8-flash',
+      model: 'gemini-helium',
       thought_level: 'low',
       session_mode: 'rolling',
       permission_policy: 'ask_with_timeout',
@@ -87,6 +88,7 @@ describe('Android-Web parity regression tests', () => {
 
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
     expect(createSpy.mock.calls[0][0]).toMatchObject({
+      model: 'gemini-helium',
       session_mode: 'rolling',
       permission_policy: 'auto_sandbox',
       notify_on: 'attention_and_errors',
@@ -313,7 +315,7 @@ describe('Android-Web parity regression tests', () => {
           add_dirs: [],
           prompt: 'Check',
           agent: null,
-          model: 'gemini-3.8-flash',
+          model: 'gemini-helium',
           thought_level: 'low',
           session_mode: 'ephemeral',
           permission_policy: 'auto_sandbox',
@@ -368,5 +370,15 @@ describe('Android-Web parity regression tests', () => {
     mgr.start();
     await waitFor(() => expect(states).toContain('auth_failed'));
     mgr.stop();
+  });
+
+  it('formatModelFamilyLabel strips effort suffixes while preserving orchestrator variants', () => {
+    expect(formatModelFamilyLabel('Gemini Helium (High)', 'gemini-helium')).toBe('Gemini Helium');
+    expect(formatModelFamilyLabel('Gemini Helium (Low)', 'gemini-helium')).toBe('Gemini Helium');
+    expect(formatModelFamilyLabel('Gemini 4 Neon (XHigh)', 'gemini-4-neon')).toBe('Gemini 4 Neon');
+    expect(formatModelFamilyLabel('Orchestrator (Neon)', 'gemini-pro-orchestrator-neon')).toBe(
+      'Orchestrator (Neon)'
+    );
+    expect(formatModelFamilyLabel('', 'gemini-helium')).toBe('gemini-helium');
   });
 });

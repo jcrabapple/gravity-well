@@ -26,7 +26,7 @@ class CreateActionJobRequest(BaseModel):
     add_dirs: list[str] = Field(default_factory=list)
     prompt: str
     agent: str | None = None
-    model: str = "gemini-3.8-flash"
+    model: str = "gemini-helium"
     thought_level: str = "low"
     session_mode: str = "ephemeral"
     permission_policy: str = "auto_sandbox"

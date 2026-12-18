@@ -185,3 +185,17 @@ export function quotaTextClass(percent: number): string {
   if (percent < 30) return 'text-signal-amber';
   return 'text-signal-emerald';
 }
+
+const THOUGHT_SUFFIX_RE = /\s*\((?:low|medium|high|xhigh)\)\s*$/i;
+
+export function formatModelFamilyLabel(
+  displayName?: string | null,
+  fallback?: string | null
+): string {
+  const raw = (displayName || '').trim();
+  if (raw) {
+    const cleaned = raw.replace(THOUGHT_SUFFIX_RE, '').trim();
+    if (cleaned) return cleaned;
+  }
+  return (fallback || '').trim();
+}

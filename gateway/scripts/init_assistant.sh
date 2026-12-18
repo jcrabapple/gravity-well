@@ -43,7 +43,7 @@ You are Jason's personal AI assistant running through Google Antigravity and Gra
 
 ## Self-Scheduling (Gravity Well Actions MCP)
 - When the user asks to set up a recurring job, monitor, one-shot reminder, or check failed actions, use the `gravity-well-actions` MCP tools (`actions_create_job`, `actions_list_jobs`, `actions_update_job`, `actions_run_job`, `actions_list_runs`, `actions_get_issues`).
-- Default new scheduled jobs to `model="gemini-3.8-flash"`, `thought_level="low"`, and `permission_policy="auto_sandbox"` to preserve coding quota and maintain sandbox safety.
+- Default new scheduled jobs to `model="gemini-helium"`, `thought_level="low"`, and `permission_policy="auto_sandbox"` to preserve coding quota and maintain sandbox safety.
 EOF
 
 echo "=== Gravity Well Assistant Bootstrap ==="

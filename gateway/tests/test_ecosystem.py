@@ -57,7 +57,8 @@ if argv == ["--version"]:
 if argv == ["models"]:
     print("gemini-4-neon-high\\tGemini 4 Neon (High) (default)")
     print("gemini-4-neon-xhigh\\tGemini 4 Neon (XHigh)")
-    print("gemini-3.8-flash-medium\\tGemini 3.8 Flash (Medium)")
+    print("gemini-helium-high\\tGemini Helium (High)")
+    print("gemini-helium-xhigh\\tGemini Helium (XHigh)")
     sys.exit(0)
 
 if argv == ["agent"]:
@@ -228,10 +229,14 @@ def test_ecosystem_models_and_gateway_default_prefs(
         assert r_list.status_code == 200
         d = r_list.json()
         assert d["default_model_id"] == "gemini-4-neon-high"
-        assert len(d["items"]) == 3
+        assert len(d["items"]) == 4
         assert d["items"][0]["family"] == "gemini-4-neon"
         assert d["items"][0]["thought_level"] == "high"
         assert d["items"][0]["is_default"] is True
+        assert d["items"][2]["family"] == "gemini-helium"
+        assert d["items"][2]["thought_level"] == "high"
+        assert d["items"][3]["family"] == "gemini-helium"
+        assert d["items"][3]["thought_level"] == "xhigh"
 
         # Reject invalid thought_level & flag injection
         bad_tl = tc.put(
@@ -251,19 +256,19 @@ def test_ecosystem_models_and_gateway_default_prefs(
         r_set = tc.put(
             "/api/ecosystem/models/default",
             headers=auth_headers,
-            json={"model": "gemini-3.8-flash", "thought_level": "medium"},
+            json={"model": "gemini-helium", "thought_level": "medium"},
         )
         assert r_set.status_code == 200
-        assert r_set.json() == {"model": "gemini-3.8-flash", "thought_level": "medium"}
+        assert r_set.json() == {"model": "gemini-helium", "thought_level": "medium"}
 
         r_list2 = tc.get("/api/ecosystem/models", headers=auth_headers)
-        assert r_list2.json()["gateway_default_model"] == "gemini-3.8-flash"
+        assert r_list2.json()["gateway_default_model"] == "gemini-helium"
         assert r_list2.json()["gateway_default_thought_level"] == "medium"
 
         # Reflects into /api/info default_config_options
         info = tc.get("/api/info", headers=auth_headers).json()
         opts = {o["id"]: o["currentValue"] for o in info["default_config_options"]}
-        assert opts["model"] == "gemini-3.8-flash"
+        assert opts["model"] == "gemini-helium"
         assert opts["thought_level"] == "medium"
 
 

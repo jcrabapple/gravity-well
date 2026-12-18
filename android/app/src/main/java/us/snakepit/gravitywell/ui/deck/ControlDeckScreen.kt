@@ -2316,7 +2316,7 @@ private fun DefaultModelPanel(
             if (!gatewayDefaultModel.isNullOrBlank()) add(gatewayDefaultModel)
             if (!defaultModelId.isNullOrBlank()) add(defaultModelId)
             if (isEmpty()) {
-                addAll(listOf("gemini-4-neon", "gemini-3.8-flash", "claude-sonnet-5-5"))
+                addAll(listOf("gemini-4-neon", "gemini-helium", "claude-sonnet-5-5"))
             }
         }.distinct()
     }

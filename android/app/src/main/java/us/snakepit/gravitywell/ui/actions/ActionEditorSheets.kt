@@ -400,79 +400,82 @@ fun ActionJobEditorSheet(
                 )
             }
 
-            // Thought Level & Session Mode
-            Row(
+            // Thought Level
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                Text("Reasoning", style = type.labelUi, color = colors.inkSecondary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Text("Reasoning", style = type.labelUi, color = colors.inkSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                        listOf("low" to "Low", "medium" to "Med", "high" to "High").forEach { (lvl, label) ->
-                            val sel = form.thoughtLevel == lvl
+                    listOf("low" to "Low", "medium" to "Med", "high" to "High", "xhigh" to "XHigh").forEach { (lvl, label) ->
+                        val sel = form.thoughtLevel == lvl
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                .clip(shapes.pill)
+                                .clickable { onUpdateForm { it.copy(thoughtLevel = lvl) } }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 36.dp)
                                     .clip(shapes.pill)
-                                    .clickable { onUpdateForm { it.copy(thoughtLevel = lvl) } }
-                                    .padding(vertical = 6.dp),
+                                    .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
+                                    .border(spacing.hairlineWidth, if (sel) colors.signalCyan else colors.hairline, shapes.pill),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 36.dp)
-                                        .clip(shapes.pill)
-                                        .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
-                                        .border(spacing.hairlineWidth, if (sel) colors.signalCyan else colors.hairline, shapes.pill),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = type.labelSmallUi,
-                                        color = if (sel) colors.signalCyan else colors.inkSecondary,
-                                    )
-                                }
+                                Text(
+                                    text = label,
+                                    style = type.labelSmallUi,
+                                    color = if (sel) colors.signalCyan else colors.inkSecondary,
+                                )
                             }
                         }
                     }
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            }
+
+            // Session Mode
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                Text("Session mode", style = type.labelUi, color = colors.inkSecondary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Text("Session mode", style = type.labelUi, color = colors.inkSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                        listOf("ephemeral" to "Ephemeral", "rolling" to "Rolling").forEach { (id, label) ->
-                            val sel = form.sessionMode == id
+                    listOf("ephemeral" to "Ephemeral", "rolling" to "Rolling").forEach { (id, label) ->
+                        val sel = form.sessionMode == id
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                .clip(shapes.pill)
+                                .clickable { onUpdateForm { it.copy(sessionMode = id) } }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 36.dp)
                                     .clip(shapes.pill)
-                                    .clickable { onUpdateForm { it.copy(sessionMode = id) } }
-                                    .padding(vertical = 6.dp),
+                                    .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
+                                    .border(spacing.hairlineWidth, if (sel) colors.signalCyan else colors.hairline, shapes.pill),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 36.dp)
-                                        .clip(shapes.pill)
-                                        .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
-                                        .border(spacing.hairlineWidth, if (sel) colors.signalCyan else colors.hairline, shapes.pill),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = type.labelSmallUi,
-                                        color = if (sel) colors.signalCyan else colors.inkSecondary,
-                                    )
-                                }
+                                Text(
+                                    text = label,
+                                    style = type.labelSmallUi,
+                                    color = if (sel) colors.signalCyan else colors.inkSecondary,
+                                )
                             }
                         }
                     }

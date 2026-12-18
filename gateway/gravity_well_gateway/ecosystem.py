@@ -48,7 +48,7 @@ AGENT_ICONS: frozenset[str] = frozenset(
 )
 AGENT_COLORS: frozenset[str] = frozenset({"cyan", "violet", "emerald", "amber", "crimson"})
 AGENT_SCOPES: frozenset[str] = frozenset({"personal", "team"})
-DEFAULT_AGENT_DRAFT_MODEL = "gemini-3.8-flash"
+DEFAULT_AGENT_DRAFT_MODEL = "gemini-helium"
 
 _AGENT_DRAFT_SEMAPHORES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     weakref.WeakKeyDictionary()

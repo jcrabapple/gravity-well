@@ -86,7 +86,7 @@ fun SessionConfigSheet(
         hostAvailableModels.forEach { add(it) }
         if (session.modelId.isNotBlank()) add(session.modelId)
         if (isEmpty()) {
-            addAll(listOf("gemini-4-neon", "gemini-3.8-flash", "claude-sonnet-5-5"))
+            addAll(listOf("gemini-4-neon", "gemini-helium", "claude-sonnet-5-5"))
         }
     }.distinct()
 

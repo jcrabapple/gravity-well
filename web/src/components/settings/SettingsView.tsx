@@ -24,6 +24,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { GatewayClient } from '../../api/client';
+import { formatModelFamilyLabel } from '../../utils/format';
 import type {
   CliSettingsMap,
   EcosystemModelItem,
@@ -419,7 +420,10 @@ export function SettingsView({
     () =>
       Array.from(
         new Map(
-          modelsCatalog.map((m) => [m.family || m.model_id, m.display_name || m.family || m.model_id])
+          modelsCatalog.map((m) => {
+            const id = m.family || m.model_id;
+            return [id, formatModelFamilyLabel(m.display_name, id)];
+          })
         ).entries()
       ),
     [modelsCatalog]

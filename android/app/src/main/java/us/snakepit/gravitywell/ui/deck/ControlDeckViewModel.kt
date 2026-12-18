@@ -705,7 +705,7 @@ class ControlDeckController(
                             color = generated.color.ifBlank { cur.color },
                             description = generated.description.ifBlank { cur.description },
                             prompt = generated.prompt.ifBlank { cur.prompt },
-                            draftMessage = "Drafted with AI (${generated.modelUsed.ifBlank { "Flash" }}). Review and edit freely before saving.",
+                            draftMessage = "Drafted with AI (${generated.modelUsed.ifBlank { "Gemini Helium" }}). Review and edit freely before saving.",
                             formError = null,
                         ),
                     )

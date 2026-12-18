@@ -780,7 +780,7 @@ fun AgentStudioSheet(
                     title = "Goal & AI drafting",
                     subtitle = "Describe what you want — let AI write the prompt",
                     tooltipTitle = "Draft with AI",
-                    tooltipBody = "Describe your agent's job in plain English and tap 'Draft with AI'. Gravity Well runs a fast, read-only Flash prompt to generate a name, icon, summary, and detailed Markdown instructions you can review and edit.",
+                    tooltipBody = "Describe your agent's job in plain English and tap 'Draft with AI'. Gravity Well runs a fast, read-only Gemini Helium prompt to generate a name, icon, summary, and detailed Markdown instructions you can review and edit.",
                 )
 
                 OutlinedTextField(

@@ -10,6 +10,7 @@ import type {
   SessionSnapshot,
 } from '../api/types';
 import { getAgentColor, getAgentIcon } from '../utils/agentVisuals';
+import { formatModelFamilyLabel } from '../utils/format';
 import { FolderPickerModal } from './FolderPickerModal';
 import type { QuickNote } from './QuickNotesDrawer';
 
@@ -116,7 +117,7 @@ export function NewSessionModal({
       const id = m.family || m.model_id;
       if (id && !seen.has(id)) {
         seen.add(id);
-        out.push({ value: id, name: m.display_name || id });
+        out.push({ value: id, name: formatModelFamilyLabel(m.display_name, id) });
       }
     }
     return out;

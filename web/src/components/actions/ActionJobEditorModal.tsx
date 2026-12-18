@@ -78,7 +78,7 @@ export function ActionJobEditorModal({
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [prompt, setPrompt] = useState(existingJob?.prompt || '');
   const [agent, setAgent] = useState(existingJob?.agent || '');
-  const [model, setModel] = useState(existingJob?.model || 'gemini-3.8-flash');
+  const [model, setModel] = useState(existingJob?.model || 'gemini-helium');
   const [thoughtLevel, setThoughtLevel] = useState(existingJob?.thought_level || 'low');
   const [permissionPolicy, setPermissionPolicy] = useState(() => {
     const raw = existingJob?.permission_policy || 'auto_sandbox';
@@ -147,7 +147,7 @@ export function ActionJobEditorModal({
       cwd: cwd.trim() || defaultCwd,
       prompt: prompt.trim(),
       agent: agent || null,
-      model: model.trim() || 'gemini-3.8-flash',
+      model: model.trim() || 'gemini-helium',
       thought_level: thoughtLevel,
       permission_policy: permissionPolicy,
       quota_min_5h_percent: Number(quotaMin5h) || 0,

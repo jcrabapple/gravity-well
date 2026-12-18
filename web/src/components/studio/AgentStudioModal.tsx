@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GatewayClient } from '../../api/client';
+import { formatModelFamilyLabel } from '../../utils/format';
 import type {
   AgentColorId,
   AgentIconId,
@@ -315,7 +316,10 @@ export function AgentStudioModal({
 
   const uniqueModelFamilies = Array.from(
     new Map(
-      availModels.map((m) => [m.family || m.model_id, m.display_name || m.family || m.model_id])
+      availModels.map((m) => {
+        const id = m.family || m.model_id;
+        return [id, formatModelFamilyLabel(m.display_name, id)];
+      })
     ).entries()
   );
 

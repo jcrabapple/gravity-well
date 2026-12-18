@@ -1659,7 +1659,7 @@ private fun NewSessionBottomSheet(
             if (availableModels.isNotEmpty()) {
                 addAll(availableModels)
             } else {
-                addAll(listOf("gemini-4-neon", "gemini-3.8-flash", "claude-sonnet-5-5"))
+                addAll(listOf("gemini-4-neon", "gemini-helium", "claude-sonnet-5-5"))
             }
             if (form.model.isNotBlank()) add(form.model)
         }.distinct()

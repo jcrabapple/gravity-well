@@ -14,6 +14,7 @@ from typing import Any
 
 VALID_MODELS = {
     "gemini-4-neon",
+    "gemini-helium",
     "gemini-3.8-flash",
     "claude-sonnet-5-5",
 }
@@ -457,6 +458,7 @@ class FakeAcpServer:
                         "models": {
                             "availableModels": [
                                 {"modelId": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)"},
+                                {"modelId": "gemini-helium-high", "name": "Gemini Helium (High)"},
                                 {"modelId": "gemini-3.8-flash-medium", "name": "Gemini 3.8 Flash (Medium)"},
                             ],
                             "currentModelId": "gemini-4-neon-high",

@@ -27,6 +27,7 @@ class UiAuditFixesTest {
     fun `formatModelDisplayName joins adjacent numeric tokens with dots`() {
         assertEquals("Claude Sonnet 5.5", formatModelDisplayName("claude-sonnet-5-5"))
         assertEquals("Gemini 3.8 Flash", formatModelDisplayName("gemini-3.8-flash"))
+        assertEquals("Gemini Helium", formatModelDisplayName("gemini-helium"))
         assertEquals("Gemini 4 Neon", formatModelDisplayName("gemini-4-neon"))
         assertEquals("Gpt 4.5 Turbo", formatModelDisplayName("gpt-4-5-turbo"))
         assertEquals("Default model", formatModelDisplayName("   "))

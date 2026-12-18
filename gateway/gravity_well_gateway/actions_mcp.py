@@ -39,7 +39,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "actions_create_job",
         "description": (
-            "Create a new proactive Action job in Gravity Well. Defaults to model='gemini-3.8-flash', "
+            "Create a new proactive Action job in Gravity Well. Defaults to model='gemini-helium', "
             "thought_level='low', permission_policy='auto_sandbox'. Note: 'unrestricted' is forbidden via MCP."
         ),
         "inputSchema": {
@@ -68,7 +68,7 @@ TOOLS: list[dict[str, Any]] = [
                 "prompt": {"type": "string", "description": "Instructions Antigravity will execute when triggered."},
                 "cwd": {"type": "string", "description": "Absolute workspace directory (optional; defaults to gateway default_cwd)."},
                 "agent": {"type": "string", "description": "Optional custom agent slug (e.g. 'assistant')."},
-                "model": {"type": "string", "description": "Model family ID (default 'gemini-3.8-flash')."},
+                "model": {"type": "string", "description": "Model family ID (default 'gemini-helium')."},
                 "thought_level": {
                     "type": "string",
                     "enum": ["low", "medium", "high", "xhigh"],

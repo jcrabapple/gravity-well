@@ -60,6 +60,7 @@ import type {
 } from '../api/types';
 import {
   formatBytes,
+  formatModelFamilyLabel,
   formatTokenCount,
   statusColorClass,
   statusTextClass,
@@ -1362,7 +1363,8 @@ export function ChatConsole({
       add(m.model_id, m.display_name || m.name || m.model_id);
     }
     for (const m of ecoModels) {
-      add(m.family || m.model_id, m.display_name || m.family || m.model_id);
+      const id = m.family || m.model_id;
+      add(id, formatModelFamilyLabel(m.display_name, id));
     }
     return out;
   }, [modelOpt, session.available_models, ecoModels]);

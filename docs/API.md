@@ -576,7 +576,7 @@ Opt-in subsystem gated by `GRAVITY_WELL_ACTIONS_ENABLED=1` (advertised via `GET 
 - `GET /api/actions/summary`: unread inbox count, attention count, active/approval-waiting runs, broken/error issues count, enabled job count, and latest run watermark.
 - `POST /api/actions/cron/preview`: `{"cron_expr", "timezone", "count"}` -> previews next `N` UTC timestamps (DST-aware).
 - `GET /api/actions/jobs`: list all Action jobs (`cron`, `once`, `manual`, `webhook`).
-- `POST /api/actions/jobs`: create a new Action job (defaults: `model="gemini-3.8-flash"`, `thought_level="low"`, `permission_policy="auto_sandbox"`, `quota_min_5h_percent=20`, `quota_min_weekly_percent=15`, `max_duration_seconds=300`, `max_tool_calls=40`).
+- `POST /api/actions/jobs`: create a new Action job (defaults: `model="gemini-helium"`, `thought_level="low"`, `permission_policy="auto_sandbox"`, `quota_min_5h_percent=20`, `quota_min_weekly_percent=15`, `max_duration_seconds=300`, `max_tool_calls=40`).
 - `GET /api/actions/jobs/{job_id}`: single job + recent runs + next-runs preview.
 - `PATCH /api/actions/jobs/{job_id}`: update job config/schedule or toggle `enabled` (re-enabling clears `auto_paused_reason` and `failure_streak`).
 - `DELETE /api/actions/jobs/{job_id}`: delete job and cascade runs.

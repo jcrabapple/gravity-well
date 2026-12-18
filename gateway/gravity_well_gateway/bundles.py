@@ -113,7 +113,7 @@ BUILTIN_BUNDLES: tuple[dict[str, Any], ...] = (
                     "Summarize top priorities and any open items to review today."
                 ),
                 "agent": "assistant",
-                "model": "gemini-3.8-flash",
+                "model": "gemini-helium",
                 "thought_level": "low",
                 "permission_policy": "auto_sandbox",
             },
@@ -128,7 +128,7 @@ BUILTIN_BUNDLES: tuple[dict[str, Any], ...] = (
                     "unfinished threads to close out, and top 3 focus areas for next week."
                 ),
                 "agent": "assistant",
-                "model": "gemini-3.8-flash",
+                "model": "gemini-helium",
                 "thought_level": "low",
                 "permission_policy": "auto_sandbox",
             },
@@ -206,7 +206,7 @@ BUILTIN_BUNDLES: tuple[dict[str, Any], ...] = (
                     "If everything looks clean, respond with [SILENT]; otherwise summarize succinctly."
                 ),
                 "agent": "release-helper",
-                "model": "gemini-3.8-flash",
+                "model": "gemini-helium",
                 "thought_level": "low",
                 "permission_policy": "auto_sandbox",
             }
@@ -832,7 +832,7 @@ class BundlesManager:
                                 "cwd": validated_ws or str(self._config.default_cwd),
                                 "prompt": str(j.get("prompt") or jname),
                                 "agent": j.get("agent"),
-                                "model": str(j.get("model") or "gemini-3.8-flash"),
+                                "model": str(j.get("model") or "gemini-helium"),
                                 "thought_level": str(j.get("thought_level") or "low"),
                                 "permission_policy": str(j.get("permission_policy") or "auto_sandbox"),
                             }
@@ -1048,7 +1048,7 @@ class BundlesManager:
                             "cron_expr": j.get("cron_expr"),
                             "prompt": str(j.get("prompt") or ""),
                             "agent": j.get("agent"),
-                            "model": str(j.get("model") or "gemini-3.8-flash"),
+                            "model": str(j.get("model") or "gemini-helium"),
                             "thought_level": str(j.get("thought_level") or "low"),
                             "permission_policy": str(j.get("permission_policy") or "auto_sandbox"),
                         }
