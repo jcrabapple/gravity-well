@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.cache.OfflineCacheStore
+import us.snakepit.gravitywell.widget.GravityWellWidgets
 
 /**
  * Non-exported BroadcastReceiver (`android:exported="false"`) handling Quick Note
@@ -62,6 +63,7 @@ class QuickNoteReminderReceiver : BroadcastReceiver() {
                         content = note.content,
                         delayHours = note.delayHours,
                     )
+                    runCatching { GravityWellWidgets.refreshQuickNoteWidgets(context) }
                     true
                 }
                 ACTION_SNOOZE_1H -> {
@@ -74,12 +76,14 @@ class QuickNoteReminderReceiver : BroadcastReceiver() {
                     cacheStore.upsertQuickNote(snoozed)
                     GravityWellNotifications.cancelQuickNoteNotification(context, noteId)
                     QuickNoteReminderScheduler.scheduleReminder(context, snoozed)
+                    runCatching { GravityWellWidgets.refreshQuickNoteWidgets(context) }
                     true
                 }
                 ACTION_DISMISS_NOTE -> {
                     QuickNoteReminderScheduler.cancelReminder(context, noteId)
                     GravityWellNotifications.cancelQuickNoteNotification(context, noteId)
                     cacheStore.deleteQuickNote(noteId)
+                    runCatching { GravityWellWidgets.refreshQuickNoteWidgets(context) }
                     true
                 }
                 else -> false

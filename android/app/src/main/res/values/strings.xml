@@ -5,5 +5,17 @@
     <string name="widget_gemini_description">Monitor 5-hour and weekly quota remaining for Gemini models.</string>
     <string name="widget_third_party_label">Claude &amp; GPT Quota</string>
     <string name="widget_third_party_description">Monitor 5-hour and weekly quota remaining for third-party models.</string>
-    <string name="widget_refresh_cd">Refresh quota</string>
+    <string name="widget_quick_launch_label">Quick Launch</string>
+    <string name="widget_quick_launch_description">Compact bar for starting a new chat, capturing a Quick Note, or jumping into Actions and Status.</string>
+    <string name="widget_live_sessions_label">Live Sessions</string>
+    <string name="widget_live_sessions_description">Track active chats and pending approval gates, and jump straight into any session.</string>
+    <string name="widget_actions_inbox_label">Actions Inbox</string>
+    <string name="widget_actions_inbox_description">See unread Proactive Actions reports, attention alerts, and issues at a glance.</string>
+    <string name="widget_host_vitals_label">Host Vitals</string>
+    <string name="widget_host_vitals_description">Monitor workstation CPU, RAM, disk usage, and active Antigravity session radar.</string>
+    <string name="widget_refresh_cd">Refresh widget</string>
+    <string name="widget_new_chat_cd">Start new chat</string>
+    <string name="widget_quick_note_cd">Capture quick note</string>
+    <string name="widget_actions_cd">Open Actions inbox</string>
+    <string name="widget_status_cd">Open host status</string>
 </resources>

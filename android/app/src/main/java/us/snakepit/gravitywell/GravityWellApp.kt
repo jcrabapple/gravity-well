@@ -95,6 +95,8 @@ fun GravityWellApp(
     onActionRunConsumed: () -> Unit = {},
     requestedQuickNoteId: String? = null,
     onQuickNoteConsumed: () -> Unit = {},
+    requestedLaunchAction: String? = null,
+    onLaunchActionConsumed: () -> Unit = {},
     pendingShare: PendingSharePayload? = null,
     onShareConsumed: () -> Unit = {},
     pendingPairingUri: String? = null,
@@ -134,6 +136,16 @@ fun GravityWellApp(
         if (!requestedQuickNoteId.isNullOrBlank()) {
             controller.openQuickNoteReminder(requestedQuickNoteId)
             onQuickNoteConsumed()
+        }
+    }
+
+    LaunchedEffect(requestedLaunchAction) {
+        if (!requestedLaunchAction.isNullOrBlank()) {
+            when (requestedLaunchAction) {
+                MainActivity.LAUNCH_ACTION_NEW_CHAT -> controller.openNewChatFromWidget()
+                MainActivity.LAUNCH_ACTION_QUICK_NOTE -> controller.openQuickNoteReminder(null)
+            }
+            onLaunchActionConsumed()
         }
     }
 

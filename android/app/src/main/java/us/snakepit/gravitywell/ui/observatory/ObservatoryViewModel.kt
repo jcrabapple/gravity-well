@@ -103,7 +103,7 @@ class ObservatoryController(
             ),
         )
         _state.update { it.copy(cachedFetchedAt = nowIso) }
-        if (usage != null) {
+        if (usage != null || status != null) {
             onUsagePersisted?.invoke()
         }
     }

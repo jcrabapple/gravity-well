@@ -151,6 +151,54 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_third_party_quota_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.QuickLaunchWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_launch_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_launch_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.LiveSessionsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_live_sessions_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_live_sessions_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ActionsInboxWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_actions_inbox_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_actions_inbox_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.HostVitalsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_host_vitals_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_host_vitals_info" />
+        </receiver>
     </application>
 
 </manifest>

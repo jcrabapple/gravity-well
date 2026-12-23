@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private val pendingDestination = MutableStateFlow<TopLevelDestination?>(null)
     private val pendingActionRunId = MutableStateFlow<String?>(null)
     private val pendingQuickNoteId = MutableStateFlow<String?>(null)
+    private val pendingLaunchAction = MutableStateFlow<String?>(null)
     private val pendingShare = MutableStateFlow<PendingSharePayload?>(null)
     private val pendingPairingUri = MutableStateFlow<String?>(null)
 
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
             val requestedDestination by pendingDestination.collectAsState()
             val requestedActionRunId by pendingActionRunId.collectAsState()
             val requestedQuickNoteId by pendingQuickNoteId.collectAsState()
+            val requestedLaunchAction by pendingLaunchAction.collectAsState()
             val incomingShare by pendingShare.collectAsState()
             val incomingPairingUri by pendingPairingUri.collectAsState()
             GravityWellApp(
@@ -63,6 +65,8 @@ class MainActivity : ComponentActivity() {
                 onActionRunConsumed = { pendingActionRunId.value = null },
                 requestedQuickNoteId = requestedQuickNoteId,
                 onQuickNoteConsumed = { pendingQuickNoteId.value = null },
+                requestedLaunchAction = requestedLaunchAction,
+                onLaunchActionConsumed = { pendingLaunchAction.value = null },
                 pendingShare = incomingShare,
                 onShareConsumed = { pendingShare.value = null },
                 pendingPairingUri = incomingPairingUri,
@@ -131,12 +135,27 @@ class MainActivity : ComponentActivity() {
             targetIntent.removeExtra(EXTRA_HOST_ID)
         }
         val destRaw = targetIntent.getStringExtra(EXTRA_DESTINATION)?.trim()?.lowercase()
-        if (destRaw == DESTINATION_STATUS) {
-            pendingDestination.value = TopLevelDestination.OBSERVATORY
-            targetIntent.removeExtra(EXTRA_DESTINATION)
-        } else if (destRaw == DESTINATION_ACTIONS) {
-            pendingDestination.value = TopLevelDestination.ACTIONS
-            targetIntent.removeExtra(EXTRA_DESTINATION)
+        when (destRaw) {
+            DESTINATION_STATUS -> {
+                pendingDestination.value = TopLevelDestination.OBSERVATORY
+                targetIntent.removeExtra(EXTRA_DESTINATION)
+            }
+            DESTINATION_ACTIONS -> {
+                pendingDestination.value = TopLevelDestination.ACTIONS
+                targetIntent.removeExtra(EXTRA_DESTINATION)
+            }
+            DESTINATION_CHATS -> {
+                pendingDestination.value = TopLevelDestination.SESSIONS
+                targetIntent.removeExtra(EXTRA_DESTINATION)
+            }
+        }
+        val launchAction = targetIntent.getStringExtra(EXTRA_LAUNCH_ACTION)?.trim()?.lowercase().orEmpty()
+        if (launchAction.isNotEmpty()) {
+            if (allowOneShotIntents && (launchAction == LAUNCH_ACTION_NEW_CHAT || launchAction == LAUNCH_ACTION_QUICK_NOTE)) {
+                pendingDestination.value = TopLevelDestination.SESSIONS
+                pendingLaunchAction.value = launchAction
+            }
+            targetIntent.removeExtra(EXTRA_LAUNCH_ACTION)
         }
         val runId = targetIntent.getStringExtra(EXTRA_ACTION_RUN_ID)?.trim().orEmpty()
         if (runId.isNotEmpty()) {
@@ -172,8 +191,12 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_DESTINATION = "us.snakepit.gravitywell.extra.DESTINATION"
         const val EXTRA_ACTION_RUN_ID = "us.snakepit.gravitywell.extra.ACTION_RUN_ID"
         const val EXTRA_QUICK_NOTE_ID = "us.snakepit.gravitywell.extra.QUICK_NOTE_ID"
+        const val EXTRA_LAUNCH_ACTION = "us.snakepit.gravitywell.extra.LAUNCH_ACTION"
+        const val DESTINATION_CHATS = "chats"
         const val DESTINATION_STATUS = "status"
         const val DESTINATION_ACTIONS = "actions"
+        const val LAUNCH_ACTION_NEW_CHAT = "new_chat"
+        const val LAUNCH_ACTION_QUICK_NOTE = "quick_note"
 
         fun extractDeepLink(intent: Intent?): PendingDeepLink? {
             if (intent == null) return null

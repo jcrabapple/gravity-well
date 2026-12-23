@@ -57,7 +57,7 @@ import us.snakepit.gravitywell.ui.sessions.ChatListDensity
 import us.snakepit.gravitywell.ui.sessions.ChatListPreferences
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserController
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
-import us.snakepit.gravitywell.widget.QuotaWidgetUpdater
+import us.snakepit.gravitywell.widget.GravityWellWidgets
 
 /**
  * Coordinates multi-host selection, shared OkHttp/WebSocket lifecycle, Session Browser,
@@ -293,6 +293,9 @@ class ShellController(
         if (active == null) {
             teardownActiveHostRuntime()
             _onboardingController.value = createOnboardingController(null)
+            boundAppContext?.let { ctx ->
+                GravityWellWidgets.refreshAllFromCache(ctx)
+            }
             return
         }
 
@@ -356,6 +359,14 @@ class ShellController(
                     host = host,
                     attachedSessionId = _state.value.attachedSessionId,
                 )
+                boundAppContext?.let { ctx ->
+                    GravityWellWidgets.refreshSessionWidgets(ctx)
+                }
+            },
+            onQuickNotesChanged = {
+                boundAppContext?.let { ctx ->
+                    GravityWellWidgets.refreshQuickNoteWidgets(ctx)
+                }
             },
         )
         _sessionBrowserController.value = browser
@@ -368,13 +379,13 @@ class ShellController(
             json = json,
             onUsagePersisted = {
                 boundAppContext?.let { ctx ->
-                    QuotaWidgetUpdater.renderAllWidgetsFromCache(ctx)
+                    GravityWellWidgets.refreshObservatoryWidgets(ctx)
                 }
             },
         )
         _observatoryController.value = observatory
         boundAppContext?.let { ctx ->
-            QuotaWidgetUpdater.renderAllWidgetsFromCache(ctx)
+            GravityWellWidgets.refreshAllFromCache(ctx)
         }
 
         val deck = ControlDeckController(
@@ -397,6 +408,11 @@ class ShellController(
             onEcosystemChanged = {
                 deck.refreshAll()
                 browser.refreshAvailableAgents()
+            },
+            onActionsPersisted = {
+                boundAppContext?.let { ctx ->
+                    GravityWellWidgets.refreshActionWidgets(ctx)
+                }
             },
         )
         _actionsController.value = actionsCtrl
@@ -433,6 +449,9 @@ class ShellController(
                         host = host,
                         attachedSessionId = _state.value.attachedSessionId,
                     )
+                    boundAppContext?.let { ctx ->
+                        GravityWellWidgets.refreshSessionWidgets(ctx)
+                    }
                 }
         }
 
@@ -719,6 +738,11 @@ class ShellController(
     fun openQuickNoteReminder(noteId: String?) {
         _state.update { it.copy(destination = TopLevelDestination.SESSIONS) }
         _sessionBrowserController.value?.openQuickNoteOverlay(highlightNoteId = noteId)
+    }
+
+    fun openNewChatFromWidget() {
+        _state.update { it.copy(destination = TopLevelDestination.SESSIONS) }
+        _sessionBrowserController.value?.openNewSessionSheet()
     }
 
     fun startNewChatWithAgent(agent: AgentItemDto) {

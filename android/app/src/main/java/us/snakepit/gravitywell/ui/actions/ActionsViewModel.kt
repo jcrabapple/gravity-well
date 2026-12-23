@@ -31,6 +31,7 @@ class ActionsController(
     private val initialActionsEnabled: Boolean = true,
     private val ecosystemApi: EcosystemApi? = null,
     private val onEcosystemChanged: () -> Unit = {},
+    private val onActionsPersisted: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(
         ActionsUiState(
@@ -927,6 +928,7 @@ class ActionsController(
                     )
                 },
             )
+            onActionsPersisted()
         }
     }
 
@@ -979,6 +981,7 @@ class ActionsController(
                     )
                 },
             )
+            onActionsPersisted()
         }
     }
 

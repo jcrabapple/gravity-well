@@ -155,6 +155,7 @@ class SessionBrowserController(
     private val json: Json = NetworkModule.defaultJson,
     private val searchDebounceMs: Long = 250L,
     private val onSessionsReconciled: () -> Unit = {},
+    private val onQuickNotesChanged: () -> Unit = {},
 ) {
     private val hostCaps: CapabilitiesDto = runCatching {
         json.decodeFromString<CapabilitiesDto>(host.capabilitiesJson)
@@ -716,6 +717,7 @@ class SessionBrowserController(
             fired = false,
         )
         cacheStore.upsertQuickNote(note)
+        onQuickNotesChanged()
         val scheduled = scheduleAlarm(note)
         val refreshed = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(listOf(note))
         _state.update { cur ->
@@ -751,6 +753,7 @@ class SessionBrowserController(
             fired = false,
         )
         cacheStore.upsertQuickNote(snoozed)
+        onQuickNotesChanged()
         cancelNotification(noteId)
         scheduleAlarm(snoozed)
         val refreshed = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(emptyList())
@@ -773,6 +776,7 @@ class SessionBrowserController(
         cancelAlarm(noteId)
         cancelNotification(noteId)
         cacheStore.deleteQuickNote(noteId)
+        onQuickNotesChanged()
         val refreshed = runCatching { cacheStore.listQuickNotes(includeFired = true) }.getOrDefault(emptyList())
         _state.update { cur ->
             cur.copy(
