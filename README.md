@@ -2,7 +2,7 @@
 
 Native Android chat client and self-hosted ACP gateway for **Google Antigravity (`agy`)**.
 
-**Website:** [jcrabapple.com/gravity-well](https://jcrabapple.com/gravity-well/) · **Latest Release:** [v3.5.0](https://github.com/jcrabapple/gravity-well/releases/tag/v3.5.0)
+**Website:** [jcrabapple.com/gravity-well](https://jcrabapple.com/gravity-well/) · **Latest Release:** [v3.6.0](https://github.com/jcrabapple/gravity-well/releases/tag/v3.6.0)
 
 Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) with a lightweight Python FastAPI/WebSocket gateway (`gateway/`) that supervises `agy acp --stdio` sessions on your Linux workstation—so you can chat with Antigravity, design custom agents in **Agent Studio**, install or export one-tap **Workflow Bundles**, run proactive scheduled Actions, approve tool executions, review diffs, attach files, monitor quotas, and manage MCP servers, skills, rules, and plugins from your phone or tablet.
 
@@ -16,7 +16,7 @@ Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) w
 - **Antigravity CLI Parity Tools:** In-chat Git working-tree diff review & actions, ripgrep workspace full-text code search, non-blocking `/btw` side questions, subagent/Swarm board inspection, host folder picker, and Settings management for Skills, Rules, Hooks, Projects, and Plugin discovery.
 - **Voice Mode & Redesigned Composer:** Hands-free two-way Voice Mode with tap-to-interrupt barge-in, speech-to-text dictation, `@file` autocomplete, `/` slash commands, magic-byte file attachments (`<=10 MiB`), and follow-up queue with reorder/edit/`Send now`.
 - **Non-blocking Approval & Question Cards:** Tool permissions (`Allow once`, `Always allow in project`, `Deny`) and `elicitation/create` questions dock directly above the composer so you can keep scrolling and reading diffs.
-- **Status, Widgets & Ecosystem Controls:** Live usage quota gauges with reset countdowns, home-screen **Gemini** and **Claude & GPT** quota widgets (5-hour & weekly remaining with one-tap refresh), host vitals, active host session radar (`FLOCK`-verified), confirm-gated `agy update`, redacted log/crash viewer, MCP servers (with OAuth 2.0 + PKCE), plugins, custom agents, and revocable project permission rules.
+- **Status, Widgets & Ecosystem Controls:** Live usage quota gauges with reset countdowns, 6 Android home-screen widgets (**Quick Launch**, **Live Sessions**, **Actions Inbox**, **Host Vitals**, **Gemini Quota**, and **Claude & GPT Quota**), host vitals, active host session radar (`FLOCK`-verified), confirm-gated `agy update`, redacted log/crash viewer, MCP servers (with OAuth 2.0 + PKCE), plugins, custom agents, and revocable project permission rules.
 
 ## Screenshots
 
@@ -149,7 +149,7 @@ Your gateway URL will be `https://<machine>.<tailnet>.ts.net`.
    ```
 2. Install on your Android device (Android 8.0 / API 26+):
    - Sideload the APK directly on-device, **or**
-   - Install via ADB: `adb install -r gravity-well-v3.5.0.apk`
+   - Install via ADB: `adb install -r gravity-well-v3.6.0.apk`
 
 ### Pair With Your Gateway
 
