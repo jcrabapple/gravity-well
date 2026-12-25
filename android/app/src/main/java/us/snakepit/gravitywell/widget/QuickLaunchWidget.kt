@@ -8,12 +8,24 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
+import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.MainActivity
 import us.snakepit.gravitywell.R
 import us.snakepit.gravitywell.cache.CachedActionRun
+import us.snakepit.gravitywell.cache.CachedActionSummary
 import us.snakepit.gravitywell.cache.CachedQuickNote
 import us.snakepit.gravitywell.cache.CachedSession
+import us.snakepit.gravitywell.net.NetworkModule
+import us.snakepit.gravitywell.ui.actions.ActionsApi
+import us.snakepit.gravitywell.ui.actions.ActionsSummaryDto
 
 data class QuickLaunchDisplayState(
     val title: String,
@@ -32,6 +44,7 @@ object QuickLaunchWidgetExtractor {
         sessions: List<CachedSession>,
         actionRuns: List<CachedActionRun>,
         quickNotes: List<CachedQuickNote>,
+        actionSummary: ActionsSummaryDto? = null,
     ): QuickLaunchDisplayState {
         val pendingNotes = quickNotes.count { !it.fired }
         if (hostLabel.isNullOrBlank()) {
@@ -51,19 +64,33 @@ object QuickLaunchWidgetExtractor {
         val runningCount = liveSessions.count { it.status == "running" || it.status == "starting" }
         val errorSessions = liveSessions.count { it.status == "error" }
 
-        val inboxRuns = actionRuns.filter { !it.isArchived }
-        val unreadRuns = inboxRuns.filter { !it.isRead }
-        val errorRunsCount = unreadRuns.count {
-            it.attentionLevel == "error" || it.status in ERROR_ACTION_STATUSES
-        }
-        val attentionRunsCount = unreadRuns.count {
-            it.attentionLevel == "attention" || it.status == "awaiting_approval"
-        }
-
-        val actionsBadgeTone = when {
-            errorRunsCount > 0 -> WidgetTone.CRITICAL
-            attentionRunsCount > 0 -> WidgetTone.WARNING
-            else -> WidgetTone.CYAN
+        val (actionsBadgeCount, actionsBadgeTone) = if (actionSummary != null) {
+            if (!actionSummary.actionsEnabled) {
+                0 to WidgetTone.CYAN
+            } else {
+                val count = actionSummary.unreadInbox.coerceAtLeast(0)
+                val tone = when {
+                    actionSummary.unreadErrorsCount > 0 -> WidgetTone.CRITICAL
+                    actionSummary.attentionCount > 0 || actionSummary.awaitingApproval > 0 -> WidgetTone.WARNING
+                    else -> WidgetTone.CYAN
+                }
+                count to tone
+            }
+        } else {
+            val inboxRuns = actionRuns.filter { isInboxVisibleRun(it) }
+            val unreadRuns = inboxRuns.filter { !it.isRead }
+            val errorRunsCount = unreadRuns.count {
+                it.attentionLevel == "error" || it.status in ERROR_ACTION_STATUSES
+            }
+            val attentionRunsCount = unreadRuns.count {
+                it.attentionLevel == "attention" || it.status == "awaiting_approval"
+            }
+            val tone = when {
+                errorRunsCount > 0 -> WidgetTone.CRITICAL
+                attentionRunsCount > 0 -> WidgetTone.WARNING
+                else -> WidgetTone.CYAN
+            }
+            unreadRuns.size to tone
         }
 
         val statusTone = when {
@@ -86,13 +113,22 @@ object QuickLaunchWidgetExtractor {
             subtitle = subtitle,
             statusTone = statusTone,
             pendingNotesCount = pendingNotes,
-            actionsBadgeCount = unreadRuns.size,
+            actionsBadgeCount = actionsBadgeCount,
             actionsBadgeTone = actionsBadgeTone,
             hasHost = true,
         )
     }
 
+    private fun isInboxVisibleRun(run: CachedActionRun): Boolean {
+        if (run.isArchived) return false
+        if (run.status in QUIET_ACTION_STATUSES) return false
+        if (run.attentionLevel == "quiet" && run.status !in ACTIVE_OR_GATE_ACTION_STATUSES) return false
+        return true
+    }
+
     private val ERROR_ACTION_STATUSES = setOf("failed", "timed_out", "approval_timed_out")
+    private val ACTIVE_OR_GATE_ACTION_STATUSES = setOf("queued", "running", "awaiting_approval")
+    private val QUIET_ACTION_STATUSES = setOf("silent", "skipped_by_gate", "skipped_gate", "skipped_quota")
 }
 
 object QuickLaunchWidgetUpdater {
@@ -101,6 +137,7 @@ object QuickLaunchWidgetUpdater {
     private const val REQ_QUICK_NOTE = 4302
     private const val REQ_ACTIONS = 4303
     private const val REQ_STATUS = 4304
+    private const val NETWORK_TIMEOUT_MS = 10_000L
 
     fun renderFromCache(context: Context) {
         val appCtx = context.applicationContext
@@ -110,6 +147,7 @@ object QuickLaunchWidgetUpdater {
 
         val runtime = runCatching { GravityWellRuntime.get(appCtx) }.getOrNull()
         val host = runtime?.let { runCatching { it.cacheStore.getActiveHost() }.getOrNull() }
+        val json = NetworkModule.defaultJson
         val sessions = if (runtime != null && host != null) {
             runCatching { runtime.cacheStore.listSessions(host.hostId) }.getOrDefault(emptyList())
         } else {
@@ -120,6 +158,15 @@ object QuickLaunchWidgetUpdater {
         } else {
             emptyList()
         }
+        val actionSummary = if (runtime != null && host != null) {
+            runCatching {
+                runtime.cacheStore.getActionSummary(host.hostId)?.let { row ->
+                    json.decodeFromString<ActionsSummaryDto>(row.payloadJson)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
         val notes = runtime?.let {
             runCatching { it.cacheStore.listQuickNotes(includeFired = false) }.getOrDefault(emptyList())
         }.orEmpty()
@@ -129,8 +176,37 @@ object QuickLaunchWidgetUpdater {
             sessions = sessions,
             actionRuns = runs,
             quickNotes = notes,
+            actionSummary = actionSummary,
         )
         manager.updateAppWidget(ids, buildRemoteViews(appCtx, state))
+    }
+
+    suspend fun refreshFromNetworkAndRender(context: Context) {
+        val appCtx = context.applicationContext
+        val runtime = runCatching { GravityWellRuntime.get(appCtx) }.getOrNull() ?: return
+        val host = runCatching { runtime.cacheStore.getActiveHost() }.getOrNull() ?: return
+        val baseUrl = host.baseUrl.toHttpUrlOrNull() ?: return
+        val token = runCatching { runtime.tokenVault.getToken(host.hostId) }.getOrNull()
+        if (token.isNullOrBlank()) return
+
+        val json = NetworkModule.defaultJson
+        val summary = withTimeoutOrNull(NETWORK_TIMEOUT_MS) {
+            runCatching {
+                val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { token }, json = json)
+                ActionsApi.create(baseUrl, okHttp, json).getSummary()
+            }.getOrNull()
+        } ?: return
+
+        runCatching {
+            runtime.cacheStore.saveActionSummary(
+                CachedActionSummary(
+                    hostId = host.hostId,
+                    payloadJson = json.encodeToString(summary),
+                    fetchedAt = Instant.now().toString(),
+                ),
+            )
+        }
+        GravityWellWidgets.refreshActionWidgets(appCtx)
     }
 
     internal fun buildRemoteViews(
@@ -233,6 +309,15 @@ class QuickLaunchWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        QuickLaunchWidgetUpdater.renderFromCache(context.applicationContext)
+        val appCtx = context.applicationContext
+        QuickLaunchWidgetUpdater.renderFromCache(appCtx)
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                QuickLaunchWidgetUpdater.refreshFromNetworkAndRender(appCtx)
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 }

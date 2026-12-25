@@ -567,6 +567,49 @@ class OfflineCacheStore(
         return out
     }
 
+    fun saveActionSummary(summary: CachedActionSummary) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("host_id", summary.hostId)
+            put("payload_json", summary.payloadJson)
+            put("fetched_at", summary.fetchedAt)
+        }
+        db.insertWithOnConflict("action_summaries", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getActionSummary(hostId: String): CachedActionSummary? {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT * FROM action_summaries WHERE host_id = ? LIMIT 1",
+            arrayOf(hostId),
+        ).use { c ->
+            return if (c.moveToFirst()) c.toCachedActionSummary() else null
+        }
+    }
+
+    fun replaceActionRuns(hostId: String, runs: List<CachedActionRun>) {
+        val db = dbHelper.writableDatabase
+        inTransaction(db) {
+            db.delete("action_runs", "host_id = ?", arrayOf(hostId))
+            for (run in runs.take(GravityWellDbHelper.MAX_CACHED_ACTION_RUNS)) {
+                val values = ContentValues().apply {
+                    put("host_id", run.hostId)
+                    put("run_id", run.runId)
+                    put("job_id", run.jobId)
+                    put("job_name", run.jobName)
+                    put("status", run.status)
+                    put("attention_level", run.attentionLevel)
+                    put("is_read", if (run.isRead) 1 else 0)
+                    put("is_starred", if (run.isStarred) 1 else 0)
+                    put("is_archived", if (run.isArchived) 1 else 0)
+                    put("payload_json", run.payloadJson)
+                    put("started_at", run.startedAt)
+                }
+                db.insertWithOnConflict("action_runs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+        }
+    }
+
     fun upsertActionRuns(hostId: String, runs: List<CachedActionRun>) {
         if (runs.isEmpty()) return
         val db = dbHelper.writableDatabase
@@ -790,6 +833,12 @@ private fun Cursor.toCachedActionJob(): CachedActionJob = CachedActionJob(
     triggerType = str("trigger_type"),
     payloadJson = str("payload_json"),
     updatedAt = str("updated_at"),
+)
+
+private fun Cursor.toCachedActionSummary(): CachedActionSummary = CachedActionSummary(
+    hostId = str("host_id"),
+    payloadJson = str("payload_json"),
+    fetchedAt = str("fetched_at"),
 )
 
 private fun Cursor.toCachedActionRun(): CachedActionRun = CachedActionRun(

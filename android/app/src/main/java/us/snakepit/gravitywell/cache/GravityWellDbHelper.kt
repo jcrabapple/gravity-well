@@ -230,6 +230,21 @@ class GravityWellDbHelper(
                 ON action_runs(host_id, started_at DESC);
             """.trimIndent(),
         )
+
+        createActionSummariesTable(db)
+    }
+
+    private fun createActionSummariesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS action_summaries (
+                host_id      TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                fetched_at   TEXT NOT NULL,
+                FOREIGN KEY (host_id) REFERENCES hosts(host_id) ON DELETE CASCADE
+            );
+            """.trimIndent(),
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -244,11 +259,14 @@ class GravityWellDbHelper(
         if (oldVersion < 4) {
             createQuickNotesTable(db)
         }
+        if (oldVersion < 5) {
+            createActionSummariesTable(db)
+        }
     }
 
     companion object {
         const val DATABASE_NAME = "gravity_well_cache.db"
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 5
         const val MAX_EVENTS_PER_SESSION = 1000
         const val MAX_CACHED_ACTION_RUNS = 200
     }

@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import androidx.core.content.edit
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +18,7 @@ import kotlinx.serialization.encodeToString
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.cache.CachedActionRun
+import us.snakepit.gravitywell.cache.CachedActionSummary
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.ui.actions.ActionsApi
 import us.snakepit.gravitywell.widget.GravityWellWidgets
@@ -119,48 +121,56 @@ class ActionsSyncJobService : JobService() {
             val token = runtime.tokenVault.getToken(host.hostId) ?: return
             val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { token })
             val api = ActionsApi.create(baseUrl, okHttp)
+            val json = NetworkModule.defaultJson
             val summary = api.getSummary()
-            if (!summary.actionsEnabled) return
+            runCatching {
+                runtime.cacheStore.saveActionSummary(
+                    CachedActionSummary(
+                        hostId = host.hostId,
+                        payloadJson = json.encodeToString(summary),
+                        fetchedAt = Instant.now().toString(),
+                    ),
+                )
+            }
+            if (!summary.actionsEnabled) {
+                GravityWellWidgets.refreshActionWidgets(appCtx)
+                return
+            }
 
-            val recentRuns = api.listRuns(view = "inbox", limit = 15).items
-            if (recentRuns.isNotEmpty()) {
-                val json = NetworkModule.defaultJson
-                runCatching {
-                    runtime.cacheStore.upsertActionRuns(
-                        host.hostId,
-                        recentRuns.map { run ->
-                            val existing = runtime.cacheStore.getActionRun(host.hostId, run.runId)?.let { row ->
-                                runCatching {
-                                    json.decodeFromString<us.snakepit.gravitywell.ui.actions.ActionRunDto>(row.payloadJson)
-                                }.getOrNull()
-                            }
-                            val merged = if (run.reportMarkdown.isBlank() && existing != null && existing.reportMarkdown.isNotBlank()) {
-                                run.copy(
-                                    reportMarkdown = existing.reportMarkdown,
-                                    diffVsPrevious = run.diffVsPrevious ?: existing.diffVsPrevious,
-                                    gateOutputExcerpt = run.gateOutputExcerpt ?: existing.gateOutputExcerpt,
-                                )
-                            } else {
-                                run
-                            }
-                            CachedActionRun(
-                                hostId = host.hostId,
-                                runId = merged.runId,
-                                jobId = merged.jobId,
-                                jobName = merged.jobName,
-                                status = merged.status,
-                                attentionLevel = merged.attentionLevel,
-                                isRead = merged.isRead,
-                                isStarred = merged.isStarred,
-                                isArchived = merged.isArchived,
-                                payloadJson = json.encodeToString(merged),
-                                startedAt = merged.startedAt,
-                            )
-                        },
+            val recentRuns = api.listRuns(view = "inbox", limit = 20).items
+            runCatching {
+                val cachedRuns = recentRuns.map { run ->
+                    val existing = runtime.cacheStore.getActionRun(host.hostId, run.runId)?.let { row ->
+                        runCatching {
+                            json.decodeFromString<us.snakepit.gravitywell.ui.actions.ActionRunDto>(row.payloadJson)
+                        }.getOrNull()
+                    }
+                    val merged = if (run.reportMarkdown.isBlank() && existing != null && existing.reportMarkdown.isNotBlank()) {
+                        run.copy(
+                            reportMarkdown = existing.reportMarkdown,
+                            diffVsPrevious = run.diffVsPrevious ?: existing.diffVsPrevious,
+                            gateOutputExcerpt = run.gateOutputExcerpt ?: existing.gateOutputExcerpt,
+                        )
+                    } else {
+                        run
+                    }
+                    CachedActionRun(
+                        hostId = host.hostId,
+                        runId = merged.runId,
+                        jobId = merged.jobId,
+                        jobName = merged.jobName,
+                        status = merged.status,
+                        attentionLevel = merged.attentionLevel,
+                        isRead = merged.isRead,
+                        isStarred = merged.isStarred,
+                        isArchived = merged.isArchived,
+                        payloadJson = json.encodeToString(merged),
+                        startedAt = merged.startedAt,
                     )
                 }
-                GravityWellWidgets.refreshActionWidgets(appCtx)
+                runtime.cacheStore.replaceActionRuns(host.hostId, cachedRuns)
             }
+            GravityWellWidgets.refreshActionWidgets(appCtx)
             for (run in recentRuns) {
                 if (!run.shouldNotify || run.isRead) continue
                 if (isRunAlreadyNotified(appCtx, run.runId)) continue

@@ -95,6 +95,12 @@ data class CachedActionJob(
     val updatedAt: String,
 )
 
+data class CachedActionSummary(
+    val hostId: String,
+    val payloadJson: String = "{}",
+    val fetchedAt: String,
+)
+
 data class CachedActionRun(
     val hostId: String,
     val runId: String,

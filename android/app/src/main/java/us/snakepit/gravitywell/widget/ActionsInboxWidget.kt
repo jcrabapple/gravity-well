@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,9 +21,11 @@ import us.snakepit.gravitywell.MainActivity
 import us.snakepit.gravitywell.R
 import us.snakepit.gravitywell.cache.CachedActionJob
 import us.snakepit.gravitywell.cache.CachedActionRun
+import us.snakepit.gravitywell.cache.CachedActionSummary
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.ui.actions.ActionRunDto
 import us.snakepit.gravitywell.ui.actions.ActionsApi
+import us.snakepit.gravitywell.ui.actions.ActionsSummaryDto
 
 data class ActionRunRowDisplay(
     val runId: String,
@@ -51,6 +54,8 @@ object ActionsInboxWidgetExtractor {
 
     private val ERROR_STATUSES = setOf("failed", "timed_out", "approval_timed_out")
     private val ACTIVE_STATUSES = setOf("queued", "running")
+    private val ACTIVE_OR_GATE_STATUSES = setOf("queued", "running", "awaiting_approval")
+    private val QUIET_STATUSES = setOf("silent", "skipped_by_gate", "skipped_gate", "skipped_quota")
 
     fun buildDisplayState(
         hostLabel: String?,
@@ -60,6 +65,7 @@ object ActionsInboxWidgetExtractor {
         nowEpochMillis: Long = System.currentTimeMillis(),
         isRefreshing: Boolean = false,
         offlineNotice: Boolean = false,
+        summary: ActionsSummaryDto? = null,
     ): ActionsInboxDisplayState {
         if (hostLabel.isNullOrBlank()) {
             return ActionsInboxDisplayState(
@@ -76,17 +82,42 @@ object ActionsInboxWidgetExtractor {
             )
         }
 
-        val inboxRuns = runs.filter { !it.isArchived }
-        val unreadRuns = inboxRuns.filter { !it.isRead }
-        val errorCount = inboxRuns.count { !it.isRead && isErrorRun(it) }
-        val attentionCount = inboxRuns.count { !it.isRead && !isErrorRun(it) && isAttentionRun(it) }
-        val activeCount = inboxRuns.count { it.status in ACTIVE_STATUSES }
+        val inboxRuns = runs.filter { isInboxVisibleRun(it, nowEpochMillis) }
+        val unreadCount: Int
+        val errorCount: Int
+        val attentionCount: Int
+        val activeCount: Int
+        val effectiveEnabledJobs: Int
+        val effectiveTotalJobs: Int
+        if (summary != null) {
+            if (summary.actionsEnabled) {
+                unreadCount = summary.unreadInbox.coerceAtLeast(0)
+                errorCount = summary.unreadErrorsCount.coerceAtLeast(0)
+                attentionCount = (summary.attentionCount - summary.unreadErrorsCount).coerceAtLeast(0)
+                activeCount = summary.activeRuns.coerceAtLeast(0)
+            } else {
+                unreadCount = 0
+                errorCount = 0
+                attentionCount = 0
+                activeCount = 0
+            }
+            effectiveEnabledJobs = if (enabledJobsCount > 0 || totalJobsCount > 0) enabledJobsCount else summary.enabledJobs
+            effectiveTotalJobs = if (totalJobsCount > 0) totalJobsCount else summary.totalJobs
+        } else {
+            val unreadRuns = inboxRuns.filter { !it.isRead }
+            unreadCount = unreadRuns.size
+            errorCount = inboxRuns.count { !it.isRead && isErrorRun(it) }
+            attentionCount = inboxRuns.count { !it.isRead && !isErrorRun(it) && isAttentionRun(it) }
+            activeCount = inboxRuns.count { it.status in ACTIVE_STATUSES }
+            effectiveEnabledJobs = enabledJobsCount
+            effectiveTotalJobs = totalJobsCount
+        }
 
         val headerTone = when {
             errorCount > 0 -> WidgetTone.CRITICAL
             attentionCount > 0 -> WidgetTone.WARNING
             activeCount > 0 -> WidgetTone.CYAN
-            unreadRuns.isNotEmpty() -> WidgetTone.CYAN
+            unreadCount > 0 -> WidgetTone.CYAN
             else -> WidgetTone.HEALTHY
         }
 
@@ -94,18 +125,18 @@ object ActionsInboxWidgetExtractor {
             errorCount > 0 -> "$errorCount ERR" to WidgetTone.CRITICAL
             attentionCount > 0 -> "$attentionCount ATTN" to WidgetTone.WARNING
             activeCount > 0 -> "$activeCount RUN" to WidgetTone.CYAN
-            unreadRuns.isNotEmpty() -> "${unreadRuns.size} NEW" to WidgetTone.CYAN
+            unreadCount > 0 -> "$unreadCount NEW" to WidgetTone.CYAN
             else -> null to WidgetTone.MUTED
         }
 
         val subtitle = when {
             isRefreshing -> "$hostLabel · Refreshing..."
             offlineNotice -> "$hostLabel · Offline cache"
-            errorCount > 0 -> "$hostLabel · $errorCount error · ${unreadRuns.size} unread"
-            attentionCount > 0 -> "$hostLabel · $attentionCount attention · ${unreadRuns.size} unread"
-            unreadRuns.isNotEmpty() -> "$hostLabel · ${unreadRuns.size} unread"
-            enabledJobsCount > 0 -> "$hostLabel · All caught up · $enabledJobsCount active jobs"
-            totalJobsCount > 0 -> "$hostLabel · All caught up · $totalJobsCount jobs"
+            errorCount > 0 -> "$hostLabel · $errorCount error · $unreadCount unread"
+            attentionCount > 0 -> "$hostLabel · $attentionCount attention · $unreadCount unread"
+            unreadCount > 0 -> "$hostLabel · $unreadCount unread"
+            effectiveEnabledJobs > 0 -> "$hostLabel · All caught up · $effectiveEnabledJobs active jobs"
+            effectiveTotalJobs > 0 -> "$hostLabel · All caught up · $effectiveTotalJobs jobs"
             else -> "$hostLabel · All caught up"
         }
 
@@ -131,8 +162,8 @@ object ActionsInboxWidgetExtractor {
         }
 
         val emptySubtitle = when {
-            enabledJobsCount > 0 -> "$enabledJobsCount scheduled job${if (enabledJobsCount == 1) "" else "s"} active"
-            totalJobsCount > 0 -> "$totalJobsCount job${if (totalJobsCount == 1) "" else "s"} paused"
+            effectiveEnabledJobs > 0 -> "$effectiveEnabledJobs scheduled job${if (effectiveEnabledJobs == 1) "" else "s"} active"
+            effectiveTotalJobs > 0 -> "$effectiveTotalJobs job${if (effectiveTotalJobs == 1) "" else "s"} paused"
             else -> "Tap to configure Proactive Actions"
         }
 
@@ -148,6 +179,15 @@ object ActionsInboxWidgetExtractor {
             hasHost = true,
             isRefreshing = isRefreshing,
         )
+    }
+
+    private fun isInboxVisibleRun(run: ActionRunDto, nowEpochMillis: Long): Boolean {
+        if (run.isArchived) return false
+        if (run.status in QUIET_STATUSES) return false
+        if (run.attentionLevel == "quiet" && run.status !in ACTIVE_OR_GATE_STATUSES) return false
+        val snoozedMs = WidgetFormatting.parseIsoMillisOrNull(run.snoozedUntil)
+        if (snoozedMs != null && snoozedMs > nowEpochMillis) return false
+        return true
     }
 
     private fun isErrorRun(run: ActionRunDto): Boolean =
@@ -233,6 +273,16 @@ object ActionsInboxWidgetUpdater {
             emptyList()
         }
 
+        val summary = if (runtime != null && host != null) {
+            runCatching {
+                runtime.cacheStore.getActionSummary(host.hostId)?.let { row ->
+                    json.decodeFromString<ActionsSummaryDto>(row.payloadJson)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+
         val state = ActionsInboxWidgetExtractor.buildDisplayState(
             hostLabel = host?.label,
             runs = runs,
@@ -241,6 +291,7 @@ object ActionsInboxWidgetUpdater {
             nowEpochMillis = System.currentTimeMillis(),
             isRefreshing = isRefreshing,
             offlineNotice = offlineNotice,
+            summary = summary,
         )
         manager.updateAppWidget(ids, buildRemoteViews(appCtx, state))
     }
@@ -269,19 +320,27 @@ object ActionsInboxWidgetUpdater {
                     json = json,
                 )
                 val api = ActionsApi.create(parsedBaseUrl, okHttp, json)
+                val summaryResp = api.getSummary()
                 val jobsResp = api.listJobs()
                 val runsResp = if (jobsResp.actionsEnabled) {
                     api.listRuns(view = "inbox", limit = 20)
                 } else {
                     null
                 }
-                jobsResp to runsResp
+                Triple(summaryResp, jobsResp, runsResp)
             }.getOrNull()
         }
 
         if (fetched != null) {
-            val (jobsResp, runsResp) = fetched
+            val (summaryResp, jobsResp, runsResp) = fetched
             runCatching {
+                runtime.cacheStore.saveActionSummary(
+                    CachedActionSummary(
+                        hostId = activeHost.hostId,
+                        payloadJson = json.encodeToString(summaryResp),
+                        fetchedAt = Instant.now().toString(),
+                    ),
+                )
                 runtime.cacheStore.replaceActionJobs(
                     activeHost.hostId,
                     jobsResp.items.map { job ->
@@ -296,7 +355,7 @@ object ActionsInboxWidgetUpdater {
                         )
                     },
                 )
-                if (runsResp != null && runsResp.items.isNotEmpty()) {
+                if (runsResp != null) {
                     val cachedRuns = runsResp.items.map { run ->
                         val existing = runtime.cacheStore.getActionRun(activeHost.hostId, run.runId)
                         val existingDto = existing?.let {
@@ -324,7 +383,7 @@ object ActionsInboxWidgetUpdater {
                             startedAt = merged.startedAt,
                         )
                     }
-                    runtime.cacheStore.upsertActionRuns(activeHost.hostId, cachedRuns)
+                    runtime.cacheStore.replaceActionRuns(activeHost.hostId, cachedRuns)
                 }
             }
             renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)

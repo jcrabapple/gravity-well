@@ -20,6 +20,7 @@ import us.snakepit.gravitywell.cache.CachedActionRun
 import us.snakepit.gravitywell.cache.CachedQuickNote
 import us.snakepit.gravitywell.cache.CachedSession
 import us.snakepit.gravitywell.ui.actions.ActionRunDto
+import us.snakepit.gravitywell.ui.actions.ActionsSummaryDto
 import us.snakepit.gravitywell.ui.observatory.ObservatoryFullStatusDto
 import us.snakepit.gravitywell.ui.observatory.QuotaHealthTier
 import us.snakepit.gravitywell.ui.observatory.RemoteControlStatusDto
@@ -143,6 +144,115 @@ class HomeScreenWidgetsTest {
         val applied = QuickLaunchWidgetUpdater.buildRemoteViews(context, state).apply(context, FrameLayout(context))
         assertEquals(View.GONE, applied.findViewById<TextView>(R.id.ql_notes_badge).visibility)
         assertEquals(View.GONE, applied.findViewById<TextView>(R.id.ql_actions_badge).visibility)
+    }
+
+    @Test
+    fun `quick launch prefers authoritative action summary over stale unread cache rows`() {
+        val staleUnreadRuns = (1..12).map { i ->
+            CachedActionRun(
+                hostId = "h1",
+                runId = "stale_$i",
+                jobId = "j1",
+                jobName = "Old Job",
+                status = "completed",
+                attentionLevel = "normal",
+                isRead = false,
+                isStarred = false,
+                isArchived = false,
+                payloadJson = "{}",
+                startedAt = "2026-12-22T18:00:00Z",
+            )
+        }
+        val clearedSummary = ActionsSummaryDto(
+            actionsEnabled = true,
+            unreadInbox = 0,
+            attentionCount = 0,
+            unreadErrorsCount = 0,
+        )
+
+        val clearedState = QuickLaunchWidgetExtractor.buildDisplayState(
+            hostLabel = "aurora",
+            sessions = emptyList(),
+            actionRuns = staleUnreadRuns,
+            quickNotes = emptyList(),
+            actionSummary = clearedSummary,
+        )
+        assertEquals(0, clearedState.actionsBadgeCount)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clearedViews = QuickLaunchWidgetUpdater.buildRemoteViews(context, clearedState).apply(context, FrameLayout(context))
+        assertEquals(View.GONE, clearedViews.findViewById<TextView>(R.id.ql_actions_badge).visibility)
+
+        val attnSummary = ActionsSummaryDto(
+            actionsEnabled = true,
+            unreadInbox = 3,
+            attentionCount = 1,
+            unreadErrorsCount = 0,
+        )
+        val attnState = QuickLaunchWidgetExtractor.buildDisplayState(
+            hostLabel = "aurora",
+            sessions = emptyList(),
+            actionRuns = staleUnreadRuns,
+            quickNotes = emptyList(),
+            actionSummary = attnSummary,
+        )
+        assertEquals(3, attnState.actionsBadgeCount)
+        assertEquals(WidgetTone.WARNING, attnState.actionsBadgeTone)
+    }
+
+    @Test
+    fun `quick launch fallback excludes quiet and skipped runs from unread count`() {
+        val runs = listOf(
+            CachedActionRun(
+                hostId = "h1",
+                runId = "r_gate",
+                jobId = "j1",
+                jobName = "Stitch Gate",
+                status = "skipped_by_gate",
+                attentionLevel = "quiet",
+                isRead = false,
+                isStarred = false,
+                isArchived = false,
+                payloadJson = "{}",
+                startedAt = "2026-12-22T19:50:00Z",
+            ),
+            CachedActionRun(
+                hostId = "h1",
+                runId = "r_silent",
+                jobId = "j2",
+                jobName = "Repo Health",
+                status = "silent",
+                attentionLevel = "quiet",
+                isRead = false,
+                isStarred = false,
+                isArchived = false,
+                payloadJson = "{}",
+                startedAt = "2026-12-22T19:45:00Z",
+            ),
+            CachedActionRun(
+                hostId = "h1",
+                runId = "r_real",
+                jobId = "j3",
+                jobName = "Daily Digest",
+                status = "completed",
+                attentionLevel = "normal",
+                isRead = false,
+                isStarred = false,
+                isArchived = false,
+                payloadJson = "{}",
+                startedAt = "2026-12-22T19:40:00Z",
+            ),
+        )
+
+        val state = QuickLaunchWidgetExtractor.buildDisplayState(
+            hostLabel = "aurora",
+            sessions = emptyList(),
+            actionRuns = runs,
+            quickNotes = emptyList(),
+            actionSummary = null,
+        )
+        assertEquals(1, state.actionsBadgeCount)
+        assertEquals(WidgetTone.CYAN, state.actionsBadgeTone)
     }
 
     // ── Live Sessions Widget ────────────────────────────────────────────────
@@ -334,6 +444,64 @@ class HomeScreenWidgetsTest {
         assertEquals(View.GONE, applied.findViewById<TextView>(R.id.ai_summary_pill).visibility)
         assertEquals(View.VISIBLE, applied.findViewById<View>(R.id.ai_empty_container).visibility)
         assertEquals("2 scheduled jobs active", applied.findViewById<TextView>(R.id.ai_empty_subtitle).text.toString())
+    }
+
+    @Test
+    fun `actions inbox excludes quiet and snoozed runs and respects authoritative summary`() {
+        val runs = listOf(
+            ActionRunDto(
+                runId = "r_quiet",
+                jobId = "j1",
+                jobName = "Gate Check",
+                status = "skipped_by_gate",
+                attentionLevel = "quiet",
+                isRead = false,
+                startedAt = "2026-12-22T19:50:00Z",
+            ),
+            ActionRunDto(
+                runId = "r_snoozed",
+                jobId = "j2",
+                jobName = "Snoozed Report",
+                status = "completed",
+                attentionLevel = "normal",
+                isRead = false,
+                snoozedUntil = "2026-12-22T22:00:00Z",
+                startedAt = "2026-12-22T19:40:00Z",
+            ),
+            ActionRunDto(
+                runId = "r_read",
+                jobId = "j3",
+                jobName = "Daily Roundup",
+                status = "completed",
+                attentionLevel = "normal",
+                isRead = true,
+                summary = "All stories summarized",
+                startedAt = "2026-12-22T19:30:00Z",
+            ),
+        )
+        val summary = ActionsSummaryDto(
+            actionsEnabled = true,
+            unreadInbox = 0,
+            attentionCount = 0,
+            unreadErrorsCount = 0,
+            enabledJobs = 4,
+            totalJobs = 4,
+        )
+
+        val state = ActionsInboxWidgetExtractor.buildDisplayState(
+            hostLabel = "aurora",
+            runs = runs,
+            enabledJobsCount = 4,
+            totalJobsCount = 4,
+            nowEpochMillis = nowMs,
+            summary = summary,
+        )
+
+        assertEquals(WidgetTone.HEALTHY, state.headerTone)
+        assertNull(state.summaryPillText)
+        assertEquals("aurora · All caught up · 4 active jobs", state.subtitle)
+        assertEquals(1, state.rows.size)
+        assertEquals("r_read", state.rows[0].runId)
     }
 
     // ── Host Vitals Widget ──────────────────────────────────────────────────

@@ -245,6 +245,44 @@ class OfflineCacheStoreTest {
         assertEquals("pending_approvals must survive upsertSession", listOf("req_keep"), store.listPendingApprovals("h1", "s1").map { it.requestId })
     }
 
+    @Test
+    fun `saveActionSummary and replaceActionRuns keep inbox cache free of stale unread runs`() {
+        store.upsertHost(sampleHost("h1", isActive = true))
+        store.saveActionSummary(
+            CachedActionSummary("h1", """{"actions_enabled":true,"unread_inbox":2}""", "2026-12-24T20:00:00Z"),
+        )
+        assertEquals(
+            """{"actions_enabled":true,"unread_inbox":2}""",
+            store.getActionSummary("h1")?.payloadJson,
+        )
+
+        store.upsertActionRuns(
+            "h1",
+            listOf(
+                CachedActionRun("h1", "r_stale", "j1", "Old", "completed", "normal", false, false, false, "{}", "2026-12-24T18:00:00Z"),
+                CachedActionRun("h1", "r_keep", "j1", "New", "completed", "normal", false, false, false, "{}", "2026-12-24T19:00:00Z"),
+            ),
+        )
+        assertEquals(2, store.listActionRuns("h1").size)
+
+        store.replaceActionRuns(
+            "h1",
+            listOf(
+                CachedActionRun("h1", "r_keep", "j1", "New", "completed", "normal", true, false, false, "{}", "2026-12-24T19:00:00Z"),
+            ),
+        )
+        val afterReplace = store.listActionRuns("h1")
+        assertEquals(1, afterReplace.size)
+        assertEquals("r_keep", afterReplace.first().runId)
+        assertTrue(afterReplace.first().isRead)
+
+        store.replaceActionRuns("h1", emptyList())
+        assertTrue(store.listActionRuns("h1").isEmpty())
+
+        assertEquals(1, store.deleteHost("h1"))
+        assertNull(store.getActionSummary("h1"))
+    }
+
     private fun sampleHost(id: String, isActive: Boolean) = CachedHost(
         hostId = id,
         label = "Host $id",

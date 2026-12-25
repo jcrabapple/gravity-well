@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.ui.actions
 
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -13,6 +14,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import us.snakepit.gravitywell.cache.CachedActionJob
 import us.snakepit.gravitywell.cache.CachedActionRun
+import us.snakepit.gravitywell.cache.CachedActionSummary
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.GatewayException
@@ -55,8 +57,18 @@ class ActionsController(
         val cachedRuns = cacheStore.listActionRuns(host.hostId).mapNotNull { row ->
             runCatching { json.decodeFromString<ActionRunDto>(row.payloadJson) }.getOrNull()
         }
-        if (cachedJobs.isNotEmpty() || cachedRuns.isNotEmpty()) {
-            _state.update { it.copy(jobs = cachedJobs, runs = cachedRuns) }
+        val cachedSummary = cacheStore.getActionSummary(host.hostId)?.let { row ->
+            runCatching { json.decodeFromString<ActionsSummaryDto>(row.payloadJson) }.getOrNull()
+        }
+        if (cachedJobs.isNotEmpty() || cachedRuns.isNotEmpty() || cachedSummary != null) {
+            _state.update {
+                it.copy(
+                    jobs = cachedJobs,
+                    runs = cachedRuns,
+                    summary = cachedSummary ?: it.summary,
+                    actionsEnabled = cachedSummary?.actionsEnabled ?: it.actionsEnabled,
+                )
+            }
         }
     }
 
@@ -64,6 +76,7 @@ class ActionsController(
         scope.launch {
             runCatching { api.getSummary() }
                 .onSuccess { summary ->
+                    persistSummaryToCache(summary)
                     _state.update {
                         it.copy(
                             actionsEnabled = summary.actionsEnabled,
@@ -79,6 +92,7 @@ class ActionsController(
             _state.update { it.copy(isLoading = true, errorBanner = null) }
             try {
                 val summary = api.getSummary()
+                persistSummaryToCache(summary)
                 _state.update {
                     it.copy(
                         actionsEnabled = summary.actionsEnabled,
@@ -104,8 +118,13 @@ class ActionsController(
                     null
                 }
 
+                val isUnfilteredInbox = cur.inboxFilter == InboxFilter.INBOX && cur.searchQuery.isBlank()
                 persistJobsToCache(jobsResp.items)
-                persistRunsToCache(runsResp.items, preserveExistingBody = true)
+                persistRunsToCache(
+                    runsResp.items,
+                    preserveExistingBody = true,
+                    replaceAll = isUnfilteredInbox,
+                )
                 if (refreshedOpenRun != null) {
                     persistRunsToCache(listOf(refreshedOpenRun), preserveExistingBody = false)
                 }
@@ -932,55 +951,71 @@ class ActionsController(
         }
     }
 
+    private fun persistSummaryToCache(summary: ActionsSummaryDto) {
+        runCatching {
+            cacheStore.saveActionSummary(
+                CachedActionSummary(
+                    hostId = host.hostId,
+                    payloadJson = json.encodeToString(summary),
+                    fetchedAt = Instant.now().toString(),
+                ),
+            )
+            onActionsPersisted()
+        }
+    }
+
     private fun persistRunsToCache(
         items: List<ActionRunDto>,
         preserveExistingBody: Boolean = false,
+        replaceAll: Boolean = false,
     ) {
-        if (items.isEmpty()) return
+        if (items.isEmpty() && !replaceAll) return
         runCatching {
-            cacheStore.upsertActionRuns(
-                host.hostId,
-                items.map { run ->
-                    val effectiveRun = if (preserveExistingBody &&
-                        run.reportMarkdown.isEmpty() &&
-                        run.diffVsPrevious == null &&
-                        run.gateOutputExcerpt == null
-                    ) {
-                        val existing = cacheStore.getActionRun(host.hostId, run.runId)?.let { row ->
-                            runCatching { json.decodeFromString<ActionRunDto>(row.payloadJson) }.getOrNull()
-                        }
-                        if (existing != null && (
-                                existing.reportMarkdown.isNotEmpty() ||
-                                    existing.diffVsPrevious != null ||
-                                    existing.gateOutputExcerpt != null
-                                )
-                        ) {
-                            run.copy(
-                                reportMarkdown = existing.reportMarkdown,
-                                diffVsPrevious = existing.diffVsPrevious,
-                                gateOutputExcerpt = existing.gateOutputExcerpt,
+            val cachedRows = items.map { run ->
+                val effectiveRun = if (preserveExistingBody &&
+                    run.reportMarkdown.isEmpty() &&
+                    run.diffVsPrevious == null &&
+                    run.gateOutputExcerpt == null
+                ) {
+                    val existing = cacheStore.getActionRun(host.hostId, run.runId)?.let { row ->
+                        runCatching { json.decodeFromString<ActionRunDto>(row.payloadJson) }.getOrNull()
+                    }
+                    if (existing != null && (
+                            existing.reportMarkdown.isNotEmpty() ||
+                                existing.diffVsPrevious != null ||
+                                existing.gateOutputExcerpt != null
                             )
-                        } else {
-                            run
-                        }
+                    ) {
+                        run.copy(
+                            reportMarkdown = existing.reportMarkdown,
+                            diffVsPrevious = existing.diffVsPrevious,
+                            gateOutputExcerpt = existing.gateOutputExcerpt,
+                        )
                     } else {
                         run
                     }
-                    CachedActionRun(
-                        hostId = host.hostId,
-                        runId = effectiveRun.runId,
-                        jobId = effectiveRun.jobId,
-                        jobName = effectiveRun.jobName,
-                        status = effectiveRun.status,
-                        attentionLevel = effectiveRun.attentionLevel,
-                        isRead = effectiveRun.isRead,
-                        isStarred = effectiveRun.isStarred,
-                        isArchived = effectiveRun.isArchived,
-                        payloadJson = json.encodeToString(effectiveRun),
-                        startedAt = effectiveRun.startedAt,
-                    )
-                },
-            )
+                } else {
+                    run
+                }
+                CachedActionRun(
+                    hostId = host.hostId,
+                    runId = effectiveRun.runId,
+                    jobId = effectiveRun.jobId,
+                    jobName = effectiveRun.jobName,
+                    status = effectiveRun.status,
+                    attentionLevel = effectiveRun.attentionLevel,
+                    isRead = effectiveRun.isRead,
+                    isStarred = effectiveRun.isStarred,
+                    isArchived = effectiveRun.isArchived,
+                    payloadJson = json.encodeToString(effectiveRun),
+                    startedAt = effectiveRun.startedAt,
+                )
+            }
+            if (replaceAll) {
+                cacheStore.replaceActionRuns(host.hostId, cachedRows)
+            } else {
+                cacheStore.upsertActionRuns(host.hostId, cachedRows)
+            }
             onActionsPersisted()
         }
     }
