@@ -2,13 +2,13 @@
 
 Native Android chat client and self-hosted ACP gateway for **Google Antigravity (`agy`)**.
 
-**Website:** [jcrabapple.com/gravity-well](https://jcrabapple.com/gravity-well/) · **Latest Release:** [v3.6.0](https://github.com/jcrabapple/gravity-well/releases/tag/v3.6.0)
+**Website:** [jcrabapple.com/gravity-well](https://jcrabapple.com/gravity-well/) · **Latest Release:** [v4.0.0](https://github.com/jcrabapple/gravity-well/releases/tag/v4.0.0)
 
 Gravity Well pairs a clean, dark-mode Jetpack Compose Android app (`android/`) with a lightweight Python FastAPI/WebSocket gateway (`gateway/`) that supervises `agy acp --stdio` sessions on your Linux workstation—so you can chat with Antigravity, design custom agents in **Agent Studio**, install or export one-tap **Workflow Bundles**, run proactive scheduled Actions, approve tool executions, review diffs, attach files, monitor quotas, and manage MCP servers, skills, rules, and plugins from your phone or tablet.
 
 ## Highlights
 
-- **Chat-first Android UI:** 4-tab navigation (**Chats**, **Actions**, **Status**, **Settings**), **Comfortable** and **Compact** Chats list density options, right-aligned user bubbles, full-width streaming Markdown with code copy, collapsible Thinking and Tool cards with Unified/Word diff views, smart auto-scroll, and adaptive tablet two-pane layout (`>=600dp`).
+- **Material 3 Expressive (`Obsidian`) UI:** Default **Obsidian** OLED palette (`#050608` canvas, borderless tonal surfaces, sky-blue accents) alongside **Classic Slate**, **Antigravity Dark**, and **Antigravity Light** across Android, all 6 home-screen widgets, and the Web PWA — featuring a detached floating pill navigation bar on phones, adaptive tablet two-pane layout (`>=600dp`), full-screen **New Chat** welcome canvas, unified bottom dock (Steps + Queue + Composer), inline `Files Changed` cards, right-aligned user bubbles, streaming Markdown with code copy, collapsible Thinking/Tool cards with Unified/Word diffs, and **Comfortable/Compact** Chats density.
 - **Agent Studio (Visual Agent Builder & AI Drafting):** Guided 4-step studio for creating **For Me** (personal) or **For My Team** (repository `.agents/agents/`) custom agents with 12 icons, 5 accent colors, live card preview, 1-tap starter templates, **Draft instructions with AI** (read-only sandboxed Gemini Helium drafting), attached folders/Skills/Rules/MCP tools, launch defaults, tap-to-open `?` tooltips, and a first-class **Agent** picker in New Chat.
 - **Workflow Bundles (`Actions → Bundles`):** One-tap curated role packs (*Personal Assistant*, *Release & DevOps Helper*, *Code Reviewer & Auditor*, *Android & Kotlin Dev*, *Research & Docs Writer*) combining agents, skills, rules, plugins, and optional paused starter Action jobs, plus **Pack My Setup** custom bundles and 1-tap **Export as `agy` plugin** (`plugin.json`).
 - **Opt-In Proactive Actions (Personal Assistant):** Optional gateway scheduler (`GRAVITY_WELL_ACTIONS_ENABLED=1`) with **Inbox / Jobs / Bundles / Issues** views, cron & one-shot timers, zero-token pre-flight gates, quota-floor guardrails, `auto_sandbox` default ACP execution, `[SILENT]` noise suppression, unified diff vs previous run, one-tap **Continue in Chat**, native Gravity Well Android notifications (live WebSocket + periodic background sync), and conversational self-scheduling via `gravity-well-actions` MCP + OpenKnowledge memory.
@@ -149,7 +149,7 @@ Your gateway URL will be `https://<machine>.<tailnet>.ts.net`.
    ```
 2. Install on your Android device (Android 8.0 / API 26+):
    - Sideload the APK directly on-device, **or**
-   - Install via ADB: `adb install -r gravity-well-v3.6.0.apk`
+   - Install via ADB: `adb install -r gravity-well-v4.0.0.apk`
 
 ### Pair With Your Gateway
 
