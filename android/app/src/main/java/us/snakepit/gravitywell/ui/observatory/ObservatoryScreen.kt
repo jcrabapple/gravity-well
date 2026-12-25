@@ -1544,32 +1544,36 @@ private fun LogFilterToolbar(
 
             // Tail selector: 200 | 500 | 2000
             Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                modifier = Modifier
+                    .clip(shapes.pill)
+                    .background(colors.stratumRaised),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ObservatoryTelemetryMath.TAIL_OPTIONS.forEachIndexed { index, opt ->
+                ObservatoryTelemetryMath.TAIL_OPTIONS.forEach { opt ->
                     val selected = opt == tailLines
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                            .clip(
-                                groupedItemShape(
-                                    index = index,
-                                    count = ObservatoryTelemetryMath.TAIL_OPTIONS.size,
-                                    outerRadius = 999.dp,
-                                    innerRadius = 8.dp,
-                                ),
-                            )
-                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                            .clip(shapes.pill)
                             .clickable(role = Role.Tab) { onSelectTail(opt) }
-                            .padding(horizontal = 8.dp),
+                            .padding(4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = opt.toString(),
-                            style = type.monoMicro,
-                            color = if (selected) colors.signalCyan else colors.inkSecondary,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .clip(shapes.pill)
+                                .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = opt.toString(),
+                                style = type.monoMicro,
+                                color = if (selected) colors.signalCyan else colors.inkSecondary,
+                            )
+                        }
                     }
                 }
             }

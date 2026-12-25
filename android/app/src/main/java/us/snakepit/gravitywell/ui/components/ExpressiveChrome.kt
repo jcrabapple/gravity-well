@@ -169,22 +169,20 @@ fun <T> ExpressiveConnectedSegmentedBar(
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
 
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shapes.pill)
+            .background(unselectedContainerColor),
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, option ->
             val isSelected = option == selected
-            val segmentShape = groupedItemShape(
-                index = index,
-                count = options.size,
-                outerRadius = 999.dp,
-                innerRadius = 8.dp,
-            )
             val bgColor by animateColorAsState(
                 targetValue = if (isSelected) colors.signalCyanDim else unselectedContainerColor,
                 animationSpec = effectsSpec,
@@ -206,41 +204,50 @@ fun <T> ExpressiveConnectedSegmentedBar(
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                    .clip(segmentShape)
-                    .background(bgColor)
+                    .clip(shapes.pill)
                     .clickable(enabled = enabled, role = Role.Tab) { onSelect(option) }
                     .semantics { this.selected = isSelected }
-                    .padding(horizontal = spacing.xs),
+                    .padding(4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (count > 0) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(shapes.pill)
+                        .background(bgColor)
+                        .padding(horizontal = spacing.xs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (count > 0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label(option),
+                                style = type.labelUi,
+                                color = fgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Text(
+                                text = count.toString(),
+                                style = type.monoMicro,
+                                color = countColor,
+                                maxLines = 1,
+                            )
+                        }
+                    } else {
                         Text(
                             text = label(option),
                             style = type.labelUi,
                             color = fgColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Text(
-                            text = count.toString(),
-                            style = type.monoMicro,
-                            color = countColor,
-                            maxLines = 1,
                         )
                     }
-                } else {
-                    Text(
-                        text = label(option),
-                        style = type.labelUi,
-                        color = fgColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
