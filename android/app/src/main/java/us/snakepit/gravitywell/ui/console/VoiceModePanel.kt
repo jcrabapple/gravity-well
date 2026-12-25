@@ -98,9 +98,9 @@ fun VoiceModeCallPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .clip(shapes.lg)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, speakerAccent.copy(alpha = 0.65f), shapes.lg),
+            .border(spacing.hairlineWidth, colors.hairline, shapes.cardExpressive),
     ) {
         // Call Header Bar
         Row(

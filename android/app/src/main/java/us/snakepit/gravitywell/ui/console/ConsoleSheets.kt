@@ -62,6 +62,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.groupedItemShape
 import us.snakepit.gravitywell.ui.sessions.ArtifactItemDto
 import us.snakepit.gravitywell.ui.sessions.PermissionRuleDto
 
@@ -310,62 +312,43 @@ fun SessionConfigSheet(
             // 2. Thinking Effort
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 Text("Thinking effort", style = type.labelUi, color = colors.inkSecondary)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.pill)
-                        .background(colors.stratumRaised)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    thoughtChoices.forEach { (lvl, label) ->
-                        val selected = session.thoughtLevel.lowercase() == lvl
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 42.dp)
-                                .clip(shapes.pill)
-                                .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                                .clickable { onUpdateConfig(null, lvl, null) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = type.labelUi,
-                                color = if (selected) colors.signalCyan else colors.inkSecondary,
-                            )
-                        }
-                    }
-                }
+                val selectedThoughtChoice = thoughtChoices.firstOrNull {
+                    it.first == session.thoughtLevel.lowercase()
+                } ?: thoughtChoices[2]
+                ExpressiveConnectedSegmentedBar(
+                    options = thoughtChoices,
+                    selected = selectedThoughtChoice,
+                    label = { it.second },
+                    unselectedContainerColor = colors.stratumRaised,
+                    onSelect = { (lvl, _) -> onUpdateConfig(null, lvl, null) },
+                )
             }
 
             // 3. Execution Mode
             Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 Text("Tool approval mode", style = type.labelUi, color = colors.inkSecondary)
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                    modeChoices.forEach { (modeKey, displayTitle, subtitle) ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    modeChoices.forEachIndexed { index, (modeKey, displayTitle, subtitle) ->
                         val selected = session.modeId == modeKey
                         val isAutoRisky = modeKey == "auto"
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = spacing.touchFloor)
-                                .clip(shapes.sm)
+                                .clip(
+                                    groupedItemShape(
+                                        index = index,
+                                        count = modeChoices.size,
+                                        outerRadius = 18.dp,
+                                        innerRadius = 6.dp,
+                                    ),
+                                )
                                 .background(
                                     when {
                                         selected && isAutoRisky -> colors.signalAmberDim
                                         selected -> colors.signalCyanDim
                                         else -> colors.stratumRaised
                                     },
-                                )
-                                .border(
-                                    spacing.hairlineWidth,
-                                    when {
-                                        selected && isAutoRisky -> colors.signalAmber
-                                        selected -> colors.signalCyan
-                                        else -> colors.hairline
-                                    },
-                                    shapes.sm,
                                 )
                                 .clickable { onUpdateConfig(null, null, modeKey) }
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),

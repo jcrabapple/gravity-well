@@ -1,8 +1,6 @@
 package us.snakepit.gravitywell.ui.deck
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,14 +23,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -49,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
+import us.snakepit.gravitywell.ui.components.groupedItemShape
 
 @Composable
 fun DiscoverPluginCard(
@@ -65,9 +63,8 @@ fun DiscoverPluginCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -108,15 +105,21 @@ fun DiscoverPluginCard(
                 Text("Installed", style = type.labelSmallUi, color = colors.signalEmerald)
             }
         } else {
-            OutlinedButton(
+            Button(
                 onClick = { onInstallDiscovered(item.installTarget.ifBlank { item.name }) },
                 enabled = !isMutating,
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.signalCyanDim,
+                    contentColor = colors.signalCyan,
+                    disabledContainerColor = colors.stratumRaised,
+                    disabledContentColor = colors.inkMuted,
+                ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
             ) {
-                Text("Install", style = type.labelSmallUi, color = colors.signalCyan)
+                Text("Install", style = type.labelSmallUi)
             }
         }
     }
@@ -166,9 +169,8 @@ fun SkillItemCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -219,14 +221,9 @@ fun SkillItemCard(
                             tint = colors.inkSecondary,
                         )
                     }
-                    DropdownMenu(
+                    ExpressiveDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
-                        containerColor = colors.stratumRaised,
-                        tonalElevation = spacing.elevationZero,
-                        shadowElevation = spacing.elevationZero,
-                        shape = shapes.md,
-                        border = BorderStroke(spacing.hairlineWidth, colors.hairline),
                     ) {
                         DropdownMenuItem(
                             text = { Text("Edit skill", style = type.bodyCompact, color = colors.inkPrimary) },
@@ -278,9 +275,8 @@ fun RuleItemCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -319,14 +315,9 @@ fun RuleItemCard(
                         tint = colors.inkSecondary,
                     )
                 }
-                DropdownMenu(
+                ExpressiveDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = colors.stratumRaised,
-                    tonalElevation = spacing.elevationZero,
-                    shadowElevation = spacing.elevationZero,
-                    shape = shapes.md,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairline),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Edit rule", style = type.bodyCompact, color = colors.inkPrimary) },
@@ -373,9 +364,8 @@ fun HooksSummaryCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -383,23 +373,32 @@ fun HooksSummaryCard(
         if (hooks.isEmpty()) {
             Text("No hooks configured in hooks.json.", style = type.bodyCompact, color = colors.inkMuted)
         } else {
-            hooks.forEach { hook ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.sm)
-                        .background(colors.stratumRaised)
-                        .padding(spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text("${hook.event} · ${hook.matcher}", style = type.monoMicro, color = colors.signalCyan)
-                    Text(
-                        text = hook.command.ifBlank { "(${hook.type})" },
-                        style = type.monoCode,
-                        color = colors.inkPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                hooks.forEachIndexed { index, hook ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(
+                                groupedItemShape(
+                                    index = index,
+                                    count = hooks.size,
+                                    outerRadius = 14.dp,
+                                    innerRadius = 6.dp,
+                                ),
+                            )
+                            .background(colors.stratumRaised)
+                            .padding(spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("${hook.event} · ${hook.matcher}", style = type.monoMicro, color = colors.signalCyan)
+                        Text(
+                            text = hook.command.ifBlank { "(${hook.type})" },
+                            style = type.monoCode,
+                            color = colors.inkPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -420,23 +419,31 @@ fun ProjectsSummaryCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         Text("Projects (${projects.size})", style = type.titleBar, color = colors.inkPrimary)
-        projects.forEach { proj ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shapes.sm)
-                    .background(colors.stratumRaised)
-                    .padding(spacing.sm),
-            ) {
-                Text(proj.name, style = type.labelUi, color = colors.inkPrimary)
-                Text(proj.path, style = type.monoMicro, color = colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            projects.forEachIndexed { index, proj ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(
+                            groupedItemShape(
+                                index = index,
+                                count = projects.size,
+                                outerRadius = 14.dp,
+                                innerRadius = 6.dp,
+                            ),
+                        )
+                        .background(colors.stratumRaised)
+                        .padding(spacing.sm),
+                ) {
+                    Text(proj.name, style = type.labelUi, color = colors.inkPrimary)
+                    Text(proj.path, style = type.monoMicro, color = colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -473,14 +480,14 @@ fun SkillsRulesHooksSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Skills (${skills.size})", style = type.titleBar, color = colors.inkPrimary)
-                OutlinedButton(
+                Button(
                     onClick = onNewSkill,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                    colors = ButtonDefaults.outlinedButtonColors(
+                    colors = ButtonDefaults.buttonColors(
                         containerColor = colors.signalCyanDim,
                         contentColor = colors.signalCyan,
                     ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
                 ) {
                     Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
@@ -509,14 +516,14 @@ fun SkillsRulesHooksSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Rules & GEMINI.md (${rules.size})", style = type.titleBar, color = colors.inkPrimary)
-                OutlinedButton(
+                Button(
                     onClick = onNewRule,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                    colors = ButtonDefaults.outlinedButtonColors(
+                    colors = ButtonDefaults.buttonColors(
                         containerColor = colors.signalCyanDim,
                         contentColor = colors.signalCyan,
                     ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
                 ) {
                     Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
@@ -563,9 +570,8 @@ fun AntigravityCliSettingsPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
@@ -626,23 +632,52 @@ fun AntigravityCliSettingsPanel(
 
         HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
 
-        if (onToggleAllowlistedSetting != null) {
-            listOf(
-                Triple(
-                    ControlDeckValidation.KEY_PREVIEW_FEATURES,
-                    "Preview features",
-                    previewFeaturesEnabled,
-                ),
-                Triple(
-                    ControlDeckValidation.KEY_ENABLE_PROMPT_COMPLETION,
-                    "Prompt completion",
-                    promptCompletionEnabled,
-                ),
-            ).forEach { (key, label, checked) ->
+        val toggles = buildList<Pair<Triple<String, String, Boolean>, (Boolean) -> Unit>> {
+            if (onToggleAllowlistedSetting != null) {
+                add(
+                    Triple(ControlDeckValidation.KEY_PREVIEW_FEATURES, "Preview features", previewFeaturesEnabled) to
+                        { checked -> onToggleAllowlistedSetting(ControlDeckValidation.KEY_PREVIEW_FEATURES, checked) },
+                )
+                add(
+                    Triple(ControlDeckValidation.KEY_ENABLE_PROMPT_COMPLETION, "Prompt completion", promptCompletionEnabled) to
+                        { checked -> onToggleAllowlistedSetting(ControlDeckValidation.KEY_ENABLE_PROMPT_COMPLETION, checked) },
+                )
+            }
+            add(
+                Triple("enableTerminalSandbox", "Terminal sandbox", cliSettings.enableTerminalSandbox) to
+                    { checked -> onToggleBool("enableTerminalSandbox", checked) },
+            )
+            add(
+                Triple("allowNonWorkspaceAccess", "Allow non-workspace access", cliSettings.allowNonWorkspaceAccess) to
+                    { checked -> onToggleBool("allowNonWorkspaceAccess", checked) },
+            )
+            add(
+                Triple("useG1Credits", "Use AI Credits overflow", cliSettings.useG1Credits) to
+                    { checked -> onToggleBool("useG1Credits", checked) },
+            )
+            add(
+                Triple("notifications", "Host CLI notifications", cliSettings.notifications) to
+                    { checked -> onToggleBool("notifications", checked) },
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            toggles.forEachIndexed { index, (meta, handler) ->
+                val (_, label, checked) = meta
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = spacing.touchFloor),
+                        .defaultMinSize(minHeight = spacing.touchFloor)
+                        .clip(
+                            groupedItemShape(
+                                index = index,
+                                count = toggles.size,
+                                outerRadius = 18.dp,
+                                innerRadius = 6.dp,
+                            ),
+                        )
+                        .background(colors.stratumRaised)
+                        .padding(horizontal = spacing.md, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -650,45 +685,15 @@ fun AntigravityCliSettingsPanel(
                     Switch(
                         checked = checked,
                         enabled = !isMutating,
-                        onCheckedChange = { onToggleAllowlistedSetting(key, it) },
+                        onCheckedChange = handler,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.inkInverse,
                             checkedTrackColor = colors.signalCyan,
                             uncheckedThumbColor = colors.inkSecondary,
-                            uncheckedTrackColor = colors.stratumRaised,
+                            uncheckedTrackColor = colors.stratumWell,
                         ),
                     )
                 }
-            }
-            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-        }
-
-        // Boolean switches
-        listOf(
-            Triple("enableTerminalSandbox", "Terminal sandbox", cliSettings.enableTerminalSandbox),
-            Triple("allowNonWorkspaceAccess", "Allow non-workspace access", cliSettings.allowNonWorkspaceAccess),
-            Triple("useG1Credits", "Use AI Credits overflow", cliSettings.useG1Credits),
-            Triple("notifications", "Host CLI notifications", cliSettings.notifications),
-        ).forEach { (key, label, checked) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = spacing.touchFloor),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(label, style = type.bodyCompact, color = colors.inkPrimary, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = checked,
-                    enabled = !isMutating,
-                    onCheckedChange = { onToggleBool(key, it) },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.inkInverse,
-                        checkedTrackColor = colors.signalCyan,
-                        uncheckedThumbColor = colors.inkSecondary,
-                        uncheckedTrackColor = colors.stratumRaised,
-                    ),
-                )
             }
         }
 
@@ -735,11 +740,6 @@ private fun CliEnumSettingRow(
                             .defaultMinSize(minHeight = 36.dp)
                             .clip(shapes.pill)
                             .background(if (active) colors.signalCyanDim else colors.stratumRaised)
-                            .border(
-                                spacing.hairlineWidth,
-                                if (active) colors.signalCyan else colors.hairline,
-                                shapes.pill,
-                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {

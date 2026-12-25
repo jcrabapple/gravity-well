@@ -1,28 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Gravity Well dark chat surfaces & accent tokens -->
-    <color name="chassis_void">#0E1117</color>
-    <color name="stratum_base">#151A23</color>
-    <color name="signal_cyan">#38BDF8</color>
+    <!-- Gravity Well Obsidian Expressive surfaces & accent tokens -->
+    <color name="chassis_void">#050608</color>
+    <color name="stratum_base">#111217</color>
+    <color name="signal_cyan">#8AB4F8</color>
 
-    <!-- Home screen quota widget palette -->
-    <color name="widget_surface">#151A23</color>
-    <color name="widget_inner_surface">#0E1117</color>
-    <color name="widget_border">#364257</color>
-    <color name="widget_track">#252F42</color>
-    <color name="widget_track_stroke">#556580</color>
-    <color name="widget_button_bg">#1E2533</color>
-    <color name="widget_ink_primary">#EDF2F7</color>
-    <color name="widget_ink_secondary">#9BA7BA</color>
-    <color name="widget_ink_muted">#8492A6</color>
-    <color name="widget_accent_gemini">#38BDF8</color>
-    <color name="widget_accent_third_party">#A78BFA</color>
-    <color name="widget_healthy">#34D399</color>
-    <color name="widget_warning">#F59E0B</color>
-    <color name="widget_critical">#F87171</color>
-    <color name="widget_cyan_dim">#13293D</color>
-    <color name="widget_amber_dim">#2E220F</color>
-    <color name="widget_emerald_dim">#112C23</color>
-    <color name="widget_crimson_dim">#35191F</color>
-    <color name="widget_ink_inverse">#0B0E14</color>
+    <!-- Home screen widget palette (Obsidian Expressive) -->
+    <color name="widget_surface">#111217</color>
+    <color name="widget_inner_surface">#1C1E26</color>
+    <color name="widget_border">#232631</color>
+    <color name="widget_track">#0B0D12</color>
+    <color name="widget_track_stroke">#232631</color>
+    <color name="widget_button_bg">#1C1E26</color>
+    <color name="widget_ink_primary">#F3F4F8</color>
+    <color name="widget_ink_secondary">#A6ADBE</color>
+    <color name="widget_ink_muted">#8890A4</color>
+    <color name="widget_accent_gemini">#8AB4F8</color>
+    <color name="widget_accent_third_party">#C58AF9</color>
+    <color name="widget_healthy">#6DD58C</color>
+    <color name="widget_warning">#F6C358</color>
+    <color name="widget_critical">#F28B82</color>
+    <color name="widget_cyan_dim">#192840</color>
+    <color name="widget_amber_dim">#2B2416</color>
+    <color name="widget_emerald_dim">#0F261A</color>
+    <color name="widget_crimson_dim">#2A1617</color>
+    <color name="widget_ink_inverse">#050608</color>
 </resources>

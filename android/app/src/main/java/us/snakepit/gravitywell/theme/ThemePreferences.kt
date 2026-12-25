@@ -9,12 +9,12 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Non-secret local UI preference backing Gravity Well's selected visual theme preset
- * (`gravity-well`, `antigravity-dark`, `antigravity-light`).
+ * (`obsidian`, `gravity-well`, `antigravity-dark`, `antigravity-light`).
  * Zero credentials or tokens are ever stored here.
  */
 class ThemePreferences private constructor(
     private val prefs: SharedPreferences?,
-    initialDefault: AppTheme = AppTheme.GRAVITY_WELL,
+    initialDefault: AppTheme = AppTheme.OBSIDIAN,
 ) {
     private val _appTheme = MutableStateFlow(
         prefs?.getString(KEY_APP_THEME, null)
@@ -57,7 +57,7 @@ class ThemePreferences private constructor(
             }
         }
 
-        fun inMemory(initialTheme: AppTheme = AppTheme.GRAVITY_WELL): ThemePreferences =
+        fun inMemory(initialTheme: AppTheme = AppTheme.OBSIDIAN): ThemePreferences =
             ThemePreferences(prefs = null, initialDefault = initialTheme)
     }
 }

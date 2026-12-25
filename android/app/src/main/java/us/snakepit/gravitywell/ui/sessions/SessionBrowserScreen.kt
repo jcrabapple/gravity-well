@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -13,12 +14,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -50,21 +49,19 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -77,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -93,13 +91,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.theme.GravityWellTheme
-import us.snakepit.gravitywell.ui.console.formatModeLabel
+import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
+import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
-import us.snakepit.gravitywell.ui.console.formatThoughtLevelLabel
-import us.snakepit.gravitywell.ui.deck.AgentAvatarBadge
 import us.snakepit.gravitywell.ui.deck.AgentItemDto
-import us.snakepit.gravitywell.ui.deck.AgentVisualCatalog
-import us.snakepit.gravitywell.ui.deck.StudioHelpTooltipButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,11 +151,14 @@ fun SessionBrowserScreen(
     density: ChatListDensity = ChatListDensity.COMFORTABLE,
     onDensityChange: (ChatListDensity) -> Unit = {},
     onSelectAgentForNewSession: (AgentItemDto?) -> Unit = {},
+    hostLabel: String = "",
+    onOpenHostSwitcher: () -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val bottomNavInset = LocalBottomNavigationInset.current
     val densityMetrics = remember(density) { density.metrics() }
     val context = LocalContext.current
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -185,81 +185,78 @@ fun SessionBrowserScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    OutlinedTextField(
-                        value = state.searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        textStyle = type.bodyProse,
-                        placeholder = {
-                            Text(
-                                text = "Search chats...",
-                                style = type.bodyProse,
-                                color = colors.inkMuted,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = colors.inkMuted,
-                            )
-                        },
-                        trailingIcon = {
-                            if (state.searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { onSearchQueryChange("") },
-                                    modifier = Modifier.defaultMinSize(
-                                        minWidth = spacing.touchFloor,
-                                        minHeight = spacing.touchFloor,
-                                    ),
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(shapes.pill)
+                            .background(colors.stratumBase)
+                            .padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        BasicTextField(
+                            value = state.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = type.bodyProse.copy(color = colors.inkPrimary),
+                            cursorBrush = SolidColor(colors.signalCyan),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear search query",
-                                        tint = colors.inkSecondary,
-                                    )
+                                    if (state.searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search chats...",
+                                            style = type.bodyProse,
+                                            color = colors.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    innerTextField()
                                 }
+                            },
+                        )
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = spacing.touchFloor,
+                                    minHeight = spacing.touchFloor,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search query",
+                                    tint = colors.inkSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
-                        },
-                        shape = shapes.pill,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.stratumBase,
-                            unfocusedContainerColor = colors.stratumBase,
-                            focusedBorderColor = colors.signalCyan,
-                            unfocusedBorderColor = colors.hairline,
-                            focusedTextColor = colors.inkPrimary,
-                            unfocusedTextColor = colors.inkPrimary,
-                            cursorColor = colors.signalCyan,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
+                        }
+                    }
 
                     val pendingNotes = state.quickNote.pendingCount
                     Box(contentAlignment = Alignment.TopEnd) {
-                        Box(
-                            modifier = Modifier
-                                .size(spacing.touchFloor)
-                                .clip(CircleShape)
-                                .background(if (pendingNotes > 0) colors.signalAmberDim else colors.stratumBase)
-                                .border(
-                                    spacing.hairlineWidth,
-                                    if (pendingNotes > 0) colors.signalAmber else colors.hairline,
-                                    CircleShape,
-                                )
-                                .clickable(role = Role.Button, onClick = onOpenQuickNote),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bolt,
-                                contentDescription = if (pendingNotes > 0) {
-                                    "Quick note reminders ($pendingNotes active)"
-                                } else {
-                                    "Quick note reminder"
-                                },
-                                tint = colors.signalAmber,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        ExpressiveCircleIconButton(
+                            icon = Icons.Rounded.Bolt,
+                            contentDescription = if (pendingNotes > 0) {
+                                "Quick note reminders ($pendingNotes active)"
+                            } else {
+                                "Quick note reminder"
+                            },
+                            containerColor = if (pendingNotes > 0) colors.signalAmberDim else colors.stratumBase,
+                            contentColor = if (pendingNotes > 0) colors.signalAmber else colors.inkSecondary,
+                            onClick = onOpenQuickNote,
+                        )
                         if (pendingNotes > 0) {
                             Box(
                                 modifier = Modifier
@@ -284,9 +281,11 @@ fun SessionBrowserScreen(
                     )
                 }
 
-                // Scope pills (All / Active / Archived)
-                ScopeSegmentedStrip(
+                // Connected scope group (All | Active | Archived)
+                ExpressiveConnectedSegmentedBar(
+                    options = SessionScopeFilter.entries,
                     selected = state.scope,
+                    label = { it.label },
                     onSelect = onScopeChange,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -439,7 +438,7 @@ fun SessionBrowserScreen(
                                 start = spacing.md,
                                 end = spacing.md,
                                 top = densityMetrics.listTopPadding,
-                                bottom = 108.dp,
+                                bottom = 108.dp + bottomNavInset,
                             ),
                             verticalArrangement = Arrangement.spacedBy(densityMetrics.listItemSpacing),
                             modifier = Modifier.fillMaxSize(),
@@ -509,7 +508,7 @@ fun SessionBrowserScreen(
             ),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(spacing.lg)
+                .padding(end = spacing.lg, bottom = spacing.lg + bottomNavInset)
                 .defaultMinSize(minWidth = spacing.touchFloor, minHeight = 52.dp),
         ) {
             Icon(
@@ -629,15 +628,17 @@ fun SessionBrowserScreen(
         )
     }
 
-    // ── New Chat Sheet ───────────────────────────────────────────────────────
+    // ── New Chat Full-Screen Welcome Canvas ──────────────────────────────────
     if (state.showNewSessionSheet) {
-        NewSessionBottomSheet(
+        NewChatWelcomeCanvas(
             form = state.newSessionForm,
+            hostLabel = hostLabel,
             recentWorkspaces = state.availableWorkspaces,
             availableModels = state.availableModels,
             availableAgents = state.availableAgents,
             gatewayDefaultModel = state.gatewayDefaultModel,
             spawnAddDirSupported = state.capabilities.spawnAddDir,
+            onOpenHostSwitcher = onOpenHostSwitcher,
             onUpdateForm = onUpdateNewSessionForm,
             onSelectAgent = onSelectAgentForNewSession,
             onBrowseFolder = { onOpenFolderPicker(FolderPickerTarget.PRIMARY_CWD) },
@@ -698,35 +699,17 @@ private fun ChatDensityMenuButton(
     var menuExpanded by remember { mutableStateOf(false) }
 
     Box {
-        Box(
-            modifier = Modifier
-                .size(spacing.touchFloor)
-                .clip(CircleShape)
-                .background(if (isCompact) colors.signalCyanDim else colors.stratumBase)
-                .border(
-                    spacing.hairlineWidth,
-                    if (isCompact) colors.signalCyan else colors.hairline,
-                    CircleShape,
-                )
-                .clickable(role = Role.Button) { menuExpanded = true },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (isCompact) Icons.Rounded.DensitySmall else Icons.Rounded.DensityMedium,
-                contentDescription = "Chat list density: ${density.label}",
-                tint = if (isCompact) colors.signalCyan else colors.inkSecondary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        ExpressiveCircleIconButton(
+            icon = if (isCompact) Icons.Rounded.DensitySmall else Icons.Rounded.DensityMedium,
+            contentDescription = "Chat list density: ${density.label}",
+            containerColor = if (isCompact) colors.signalCyanDim else colors.stratumBase,
+            contentColor = if (isCompact) colors.signalCyan else colors.inkSecondary,
+            onClick = { menuExpanded = true },
+        )
 
-        DropdownMenu(
+        ExpressiveDropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
-            containerColor = colors.stratumRaised,
-            tonalElevation = spacing.elevationZero,
-            shadowElevation = spacing.elevationZero,
-            shape = shapes.md,
-            border = BorderStroke(spacing.hairlineWidth, colors.hairline),
         ) {
             ChatListDensity.entries.forEach { option ->
                 val selected = option == density
@@ -785,9 +768,10 @@ private fun SessionListLoadingSkeleton(
     val colors = GravityWellTheme.colors
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val bottomNavInset = LocalBottomNavigationInset.current
     val metrics = remember(density) { density.metrics() }
     val isCompact = density == ChatListDensity.COMPACT
-    val cardShape = if (isCompact) shapes.sm else shapes.md
+    val cardShape = if (isCompact) shapes.compactRow else shapes.cardRow
     val transition = rememberInfiniteTransition(label = "session_skeleton")
     val shimmerAlpha by transition.animateFloat(
         initialValue = 0.35f,
@@ -800,7 +784,7 @@ private fun SessionListLoadingSkeleton(
             start = spacing.md,
             end = spacing.md,
             top = metrics.listTopPadding,
-            bottom = 108.dp,
+            bottom = 108.dp + bottomNavInset,
         ),
         verticalArrangement = Arrangement.spacedBy(metrics.listItemSpacing),
         modifier = modifier,
@@ -812,7 +796,6 @@ private fun SessionListLoadingSkeleton(
                     .defaultMinSize(minHeight = metrics.minRowHeight)
                     .clip(cardShape)
                     .background(colors.stratumBase)
-                    .border(spacing.hairlineWidth, colors.hairline, cardShape)
                     .padding(
                         horizontal = if (isCompact) spacing.md else spacing.lg,
                         vertical = if (isCompact) 10.dp else spacing.lg,
@@ -912,11 +895,6 @@ private fun WorkspaceFilterChip(
                 .defaultMinSize(minHeight = 36.dp)
                 .clip(shapes.pill)
                 .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                .border(
-                    width = spacing.hairlineWidth,
-                    color = if (selected) colors.signalCyan else colors.hairline,
-                    shape = shapes.pill,
-                )
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -956,9 +934,9 @@ private fun ActiveQuickNotesStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.signalAmberDim)
-            .border(spacing.hairlineWidth, colors.signalAmber, shapes.md),
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
         Row(
             modifier = Modifier
@@ -1088,9 +1066,9 @@ private fun ExternalSessionRadarStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(bgTint)
-            .border(spacing.hairlineWidth, accent, shapes.md),
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
         Row(
             modifier = Modifier
@@ -1201,6 +1179,7 @@ private fun TelemetrySessionRow(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val bottomNavInset = LocalBottomNavigationInset.current
     val metrics = remember(density) { density.metrics() }
     val isCompact = density == ChatListDensity.COMPACT
     val cardShape = if (isCompact) shapes.sm else shapes.md
@@ -1231,21 +1210,23 @@ private fun TelemetrySessionRow(
 
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val rowBorderMod = if (isSelected) {
+        Modifier.border(
+            width = spacing.hairlineWidth,
+            color = colors.signalCyan.copy(alpha = 0.5f),
+            shape = cardShape,
+        )
+    } else {
+        Modifier
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = metrics.minRowHeight)
             .clip(cardShape)
             .background(if (isSelected) colors.stratumRaised else colors.stratumBase)
-            .border(
-                width = spacing.hairlineWidth,
-                color = when {
-                    isSelected -> colors.signalCyan
-                    item.isPinned -> colors.signalCyan.copy(alpha = 0.45f)
-                    else -> colors.hairline
-                },
-                shape = cardShape,
-            )
+            .then(rowBorderMod)
             .clickable(onClick = onClick)
             .padding(
                 start = metrics.rowStartPadding,
@@ -1322,7 +1303,7 @@ private fun TelemetrySessionRow(
                 )
             }
 
-            // Metadata line (full pills in Comfortable, crisp single-line inline metadata in Compact)
+            // Metadata line (quiet inline text in both modes; amber pill reserved for Needs approval)
             if (metrics.useFolderPill) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1330,10 +1311,6 @@ private fun TelemetrySessionRow(
                     modifier = Modifier.padding(top = 2.dp),
                 ) {
                     Row(
-                        modifier = Modifier
-                            .clip(shapes.pill)
-                            .background(colors.stratumRaised)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -1346,7 +1323,7 @@ private fun TelemetrySessionRow(
                         Text(
                             text = item.cwdBasename,
                             style = type.labelSmallUi,
-                            color = colors.inkSecondary,
+                            color = colors.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1357,28 +1334,25 @@ private fun TelemetrySessionRow(
                             modifier = Modifier
                                 .clip(shapes.pill)
                                 .background(colors.signalAmberDim)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
                             Text("Needs approval", style = type.labelSmallUi, color = colors.signalAmber)
                         }
                     } else if (item.isArchived) {
-                        Box(
-                            modifier = Modifier
-                                .clip(shapes.pill)
-                                .background(colors.stratumRaised)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text("Archived", style = type.labelSmallUi, color = colors.inkSecondary)
-                        }
+                        Text(
+                            text = "· Archived",
+                            style = type.labelSmallUi,
+                            color = colors.inkMuted,
+                        )
                     } else if (!item.isLive) {
                         Text(
-                            text = "Inactive",
+                            text = "· Inactive",
                             style = type.labelSmallUi,
                             color = colors.inkMuted,
                         )
                     } else if (!item.modelId.isNullOrBlank()) {
                         Text(
-                            text = formatModelDisplayName(item.modelId),
+                            text = "· ${formatModelDisplayName(item.modelId)}",
                             style = type.labelSmallUi,
                             color = colors.inkMuted,
                             maxLines = 1,
@@ -1460,14 +1434,9 @@ private fun TelemetrySessionRow(
                 )
             }
 
-            DropdownMenu(
+            ExpressiveDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = colors.stratumRaised,
-                tonalElevation = spacing.elevationZero,
-                shadowElevation = spacing.elevationZero,
-                shape = shapes.md,
-                border = BorderStroke(spacing.hairlineWidth, colors.hairline),
             ) {
                 DropdownMenuItem(
                     text = {
@@ -1618,697 +1587,6 @@ private fun ResumeSessionSheet(
         }
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun NewSessionBottomSheet(
-    form: NewSessionFormState,
-    recentWorkspaces: List<String>,
-    availableModels: List<String>,
-    availableAgents: List<AgentItemDto>,
-    gatewayDefaultModel: String?,
-    spawnAddDirSupported: Boolean,
-    onUpdateForm: ((NewSessionFormState) -> NewSessionFormState) -> Unit,
-    onSelectAgent: (AgentItemDto?) -> Unit,
-    onBrowseFolder: () -> Unit,
-    onBrowseExtraDir: () -> Unit,
-    onAddExtraDir: () -> Unit,
-    onRemoveExtraDir: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    var showAdvanced by remember { mutableStateOf(false) }
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumWell,
-        unfocusedContainerColor = colors.stratumWell,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-    )
-
-    val modelPresets = remember(form.model, availableModels) {
-        buildList {
-            add("") // Use host/gateway default model
-            if (availableModels.isNotEmpty()) {
-                addAll(availableModels)
-            } else {
-                addAll(listOf("gemini-4-neon", "gemini-helium", "claude-sonnet-5-5"))
-            }
-            if (form.model.isNotBlank()) add(form.model)
-        }.distinct()
-    }
-
-    val thoughtOptions = listOf(
-        "" to formatThoughtLevelLabel(""),
-        "low" to formatThoughtLevelLabel("low"),
-        "medium" to formatThoughtLevelLabel("medium"),
-        "high" to formatThoughtLevelLabel("high"),
-        "xhigh" to formatThoughtLevelLabel("xhigh"),
-    )
-
-    val modeOptions = listOf(
-        "default" to formatModeLabel("default"),
-        "accept-edits" to formatModeLabel("accept-edits"),
-        "auto" to formatModeLabel("auto"),
-        "plan" to formatModeLabel("plan"),
-    )
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.stratumBase,
-        contentColor = colors.inkPrimary,
-        tonalElevation = spacing.elevationZero,
-        shape = shapes.sheetTop,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = spacing.xl, vertical = spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("New chat", style = type.headlineSection, color = colors.inkPrimary)
-                Text(
-                    text = if (form.sourceQuickNoteId != null) {
-                        if (form.sendInitialPromptImmediately) {
-                            "Pick a project folder to start chatting and send your quick note."
-                        } else {
-                            "Pick a project folder to open a new chat prefilled with your quick note."
-                        }
-                    } else {
-                        "Pick a workspace and model to start chatting with Antigravity."
-                    },
-                    style = type.bodyCompact,
-                    color = colors.inkSecondary,
-                )
-            }
-
-            if (form.sourceQuickNoteId != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.md)
-                        .background(colors.signalAmberDim)
-                        .border(spacing.hairlineWidth, colors.signalAmber, shapes.md)
-                        .padding(spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = null,
-                            tint = colors.signalAmber,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "From quick note · Reminder will be cancelled",
-                            style = type.labelSmallUi,
-                            color = colors.signalAmber,
-                        )
-                    }
-                    OutlinedTextField(
-                        value = form.initialPrompt,
-                        onValueChange = { v -> onUpdateForm { it.copy(initialPrompt = v) } },
-                        minLines = 2,
-                        maxLines = 5,
-                        textStyle = type.bodyCompact,
-                        shape = shapes.sm,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Send immediately",
-                                style = type.labelSmallUi,
-                                color = colors.inkPrimary,
-                            )
-                            Text(
-                                text = if (form.sendInitialPromptImmediately) {
-                                    "Note will be sent as the first message"
-                                } else {
-                                    "Off: prefills the chat input so you can review or edit first"
-                                },
-                                style = type.monoMicro,
-                                color = colors.inkSecondary,
-                            )
-                        }
-                        Switch(
-                            checked = form.sendInitialPromptImmediately,
-                            onCheckedChange = { checked ->
-                                onUpdateForm { it.copy(sendInitialPromptImmediately = checked) }
-                            },
-                        )
-                    }
-                }
-            }
-
-            // 0. Custom Agent Picker (shown when agents exist or one is selected)
-            if (availableAgents.isNotEmpty() || form.agent.isNotBlank()) {
-                val activeAgent = remember(availableAgents, form.agent) {
-                    availableAgents.firstOrNull { it.effectiveSlug == form.agent.trim() }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Agent", style = type.labelUi, color = colors.inkSecondary)
-                        StudioHelpTooltipButton(
-                            title = "Choose a Custom Agent",
-                            body = "Select a custom agent from Agent Studio to automatically apply its instructions, project folder, and launch defaults. Leave Default for standard Antigravity.",
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        val defaultSelected = form.agent.isBlank()
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(shapes.pill)
-                                .background(if (defaultSelected) colors.signalCyanDim else colors.stratumRaised)
-                                .border(
-                                    spacing.hairlineWidth,
-                                    if (defaultSelected) colors.signalCyan else colors.hairline,
-                                    shapes.pill,
-                                )
-                                .clickable { onSelectAgent(null) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Default",
-                                style = type.labelSmallUi,
-                                color = if (defaultSelected) colors.signalCyan else colors.inkPrimary,
-                            )
-                        }
-                        availableAgents.forEach { ag ->
-                            val selected = form.agent.trim() == ag.effectiveSlug
-                            val (fg, bg) = AgentVisualCatalog.accentPair(ag.color, colors)
-                            Row(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
-                                    .clip(shapes.pill)
-                                    .background(if (selected) bg else colors.stratumRaised)
-                                    .border(
-                                        spacing.hairlineWidth,
-                                        if (selected) fg else colors.hairline,
-                                        shapes.pill,
-                                    )
-                                    .clickable { onSelectAgent(ag) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = AgentVisualCatalog.iconFor(ag.icon),
-                                    contentDescription = null,
-                                    tint = if (selected) fg else colors.inkSecondary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = ag.friendlyName,
-                                    style = type.labelSmallUi,
-                                    color = if (selected) fg else colors.inkPrimary,
-                                )
-                            }
-                        }
-                    }
-                    if (activeAgent != null) {
-                        val (fg, bg) = AgentVisualCatalog.accentPair(activeAgent.color, colors)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shapes.sm)
-                                .background(bg)
-                                .border(spacing.hairlineWidth, fg.copy(alpha = 0.45f), shapes.sm)
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                        ) {
-                            AgentAvatarBadge(
-                                iconId = activeAgent.icon,
-                                colorId = activeAgent.color,
-                                size = 28.dp,
-                                iconSize = 15.dp,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Using ${activeAgent.friendlyName}",
-                                    style = type.labelSmallUi,
-                                    color = fg,
-                                )
-                                val sub = activeAgent.goal.ifBlank { activeAgent.description }
-                                if (sub.isNotBlank()) {
-                                    Text(
-                                        text = sub,
-                                        style = type.monoMicro,
-                                        color = colors.inkSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 1. Workspace Picker
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Project folder", style = type.labelUi, color = colors.inkSecondary)
-                    OutlinedButton(
-                        onClick = onBrowseFolder,
-                        shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colors.signalCyanDim,
-                            contentColor = colors.signalCyan,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Browse", style = type.labelSmallUi)
-                    }
-                }
-                if (recentWorkspaces.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        recentWorkspaces.forEach { ws ->
-                            WorkspaceFilterChip(
-                                label = basenameOfPath(ws),
-                                selected = form.cwd == ws,
-                                onClick = { onUpdateForm { it.copy(cwd = ws, error = null) } },
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = form.cwd,
-                    onValueChange = { v -> onUpdateForm { it.copy(cwd = v, error = null) } },
-                    placeholder = { Text("/home/user/projects/my-app", style = type.monoCode, color = colors.inkMuted) },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = onBrowseFolder,
-                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = "Browse host folders",
-                                tint = colors.signalCyan,
-                            )
-                        }
-                    },
-                    textStyle = type.monoCode,
-                    singleLine = true,
-                    shape = shapes.sm,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            // 2. Model Selector Chips
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Model", style = type.labelUi, color = colors.inkSecondary)
-                    if (!gatewayDefaultModel.isNullOrBlank()) {
-                        Text(
-                            text = "Host default: ${formatModelDisplayName(gatewayDefaultModel)}",
-                            style = type.monoMicro,
-                            color = colors.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    modelPresets.forEach { m ->
-                        val selected = form.model == m
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(shapes.pill)
-                                .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                                .border(
-                                    spacing.hairlineWidth,
-                                    if (selected) colors.signalCyan else colors.hairline,
-                                    shapes.pill,
-                                )
-                                .clickable { onUpdateForm { it.copy(model = m) } }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (m.isBlank()) "Default" else formatModelDisplayName(m),
-                                style = type.labelSmallUi,
-                                color = if (selected) colors.signalCyan else colors.inkPrimary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. Thinking Effort
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Text("Thinking effort", style = type.labelUi, color = colors.inkSecondary)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.pill)
-                        .background(colors.stratumRaised)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    thoughtOptions.forEach { (lvl, label) ->
-                        val selected = form.thoughtLevel == lvl
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(shapes.pill)
-                                .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                                .clickable { onUpdateForm { it.copy(thoughtLevel = lvl) } },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = type.labelSmallUi,
-                                color = if (selected) colors.signalCyan else colors.inkSecondary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. Tool Approval Mode
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Text("Tool approvals", style = type.labelUi, color = colors.inkSecondary)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    modeOptions.forEach { (m, label) ->
-                        val selected = form.mode == m
-                        val isRisky = m == "auto"
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp)
-                                .clip(shapes.pill)
-                                .background(
-                                    when {
-                                        selected && isRisky -> colors.signalAmberDim
-                                        selected -> colors.signalCyanDim
-                                        else -> colors.stratumRaised
-                                    },
-                                )
-                                .border(
-                                    spacing.hairlineWidth,
-                                    when {
-                                        selected && isRisky -> colors.signalAmber
-                                        selected -> colors.signalCyan
-                                        else -> colors.hairline
-                                    },
-                                    shapes.pill,
-                                )
-                                .clickable { onUpdateForm { it.copy(mode = m) } }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = type.labelSmallUi,
-                                color = when {
-                                    selected && isRisky -> colors.signalAmber
-                                    selected -> colors.signalCyan
-                                    else -> colors.inkSecondary
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 5. Collapsible Advanced Options (all features preserved!)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = spacing.touchFloor)
-                    .clip(shapes.sm)
-                    .background(colors.stratumRaised)
-                    .clickable { showAdvanced = !showAdvanced }
-                    .padding(horizontal = spacing.md, vertical = spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = colors.inkSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text("Advanced options", style = type.labelUi, color = colors.inkPrimary)
-                }
-                Icon(
-                    imageVector = if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (showAdvanced) "Hide advanced options" else "Show advanced options",
-                    tint = colors.inkMuted,
-                )
-            }
-
-            if (showAdvanced) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(spacing.md),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    OutlinedTextField(
-                        value = form.title,
-                        onValueChange = { v -> onUpdateForm { it.copy(title = v) } },
-                        label = { Text("Custom title (optional)", style = type.labelSmallUi) },
-                        textStyle = type.bodyProse,
-                        singleLine = true,
-                        shape = shapes.sm,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    OutlinedTextField(
-                        value = form.model,
-                        onValueChange = { v -> onUpdateForm { it.copy(model = v) } },
-                        label = { Text("Model ID override", style = type.labelSmallUi) },
-                        textStyle = type.monoCode,
-                        singleLine = true,
-                        shape = shapes.sm,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    if (spawnAddDirSupported) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                        ) {
-                            OutlinedTextField(
-                                value = form.addDirDraft,
-                                onValueChange = { v -> onUpdateForm { it.copy(addDirDraft = v) } },
-                                label = { Text("Extra workspace directory", style = type.labelSmallUi) },
-                                trailingIcon = {
-                                    IconButton(onClick = onBrowseExtraDir) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.FolderOpen,
-                                            contentDescription = "Browse extra folder",
-                                            tint = colors.signalCyan,
-                                        )
-                                    }
-                                },
-                                textStyle = type.monoCode,
-                                singleLine = true,
-                                shape = shapes.sm,
-                                colors = fieldColors,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedButton(
-                                onClick = onAddExtraDir,
-                                shape = shapes.pill,
-                                border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
-                                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                            ) {
-                                Text("Add", style = type.labelUi, color = colors.signalCyan)
-                            }
-                        }
-
-                        if (form.addDirs.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                            ) {
-                                form.addDirs.forEach { dir ->
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(shapes.pill)
-                                            .background(colors.stratumRaised)
-                                            .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
-                                            .defaultMinSize(minHeight = 36.dp)
-                                            .clickable { onRemoveExtraDir(dir) }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(dir, style = type.monoMicro, color = colors.inkPrimary)
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Remove $dir",
-                                            tint = colors.inkMuted,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = form.agent,
-                        onValueChange = { v -> onUpdateForm { it.copy(agent = v) } },
-                        label = { Text("Custom agent slug (optional)", style = type.labelSmallUi) },
-                        textStyle = type.monoCode,
-                        singleLine = true,
-                        shape = shapes.sm,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.sm)
-                            .background(colors.stratumRaised)
-                            .padding(horizontal = spacing.md, vertical = spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Sandbox mode", style = type.labelUi, color = colors.inkPrimary)
-                            Text("Isolate command execution (--sandbox)", style = type.bodyCompact, color = colors.inkSecondary)
-                        }
-                        Switch(
-                            checked = form.sandbox,
-                            onCheckedChange = { checked -> onUpdateForm { it.copy(sandbox = checked) } },
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.sm)
-                            .background(colors.stratumRaised)
-                            .padding(horizontal = spacing.md, vertical = spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("New Git worktree", style = type.labelUi, color = colors.inkPrimary)
-                            Text(
-                                "Create an isolated Git branch & worktree for parallel work",
-                                style = type.bodyCompact,
-                                color = colors.inkSecondary,
-                            )
-                        }
-                        Switch(
-                            checked = form.createWorktree,
-                            onCheckedChange = { checked -> onUpdateForm { it.copy(createWorktree = checked) } },
-                        )
-                    }
-
-                    if (form.createWorktree) {
-                        OutlinedTextField(
-                            value = form.worktreeBranch,
-                            onValueChange = { v -> onUpdateForm { it.copy(worktreeBranch = v) } },
-                            label = { Text("Worktree branch name (optional)", style = type.labelSmallUi) },
-                            placeholder = { Text("gw/feature-branch", style = type.monoCode, color = colors.inkMuted) },
-                            textStyle = type.monoCode,
-                            singleLine = true,
-                            shape = shapes.sm,
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
-            if (form.error != null) {
-                Text(form.error, style = type.bodyCompact, color = colors.signalCrimson)
-            }
-
-            Button(
-                onClick = onSubmit,
-                enabled = !form.isSubmitting && form.cwd.isNotBlank(),
-                shape = shapes.pill,
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.signalCyan,
-                    contentColor = colors.inkInverse,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = spacing.touchFloor),
-            ) {
-                Text(
-                    text = if (form.isSubmitting) "Starting chat..." else "Start chat",
-                    style = type.labelUi,
-                )
-            }
-            Spacer(modifier = Modifier.height(spacing.lg))
-        }
-    }
-}
-
 private val shortDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MMM d", Locale.US).withZone(ZoneId.systemDefault())
 

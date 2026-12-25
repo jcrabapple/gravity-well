@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.snakepit.gravitywell.theme.GravityWellPalette
+import us.snakepit.gravitywell.theme.ObsidianPalette
 import us.snakepit.gravitywell.ui.actions.describeCronExpression
 import us.snakepit.gravitywell.ui.actions.formatLocalDateTime
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
@@ -21,6 +22,31 @@ class UiAuditFixesTest {
         assertTrue("InkMuted on ChassisVoid must be >= 4.5:1 (was $onVoid)", onVoid >= 4.5)
         assertTrue("InkMuted on StratumBase must be >= 4.5:1 (was $onBase)", onBase >= 4.5)
         assertTrue("InkMuted on StratumRaised must be >= 4.5:1 (was $onRaised)", onRaised >= 4.5)
+    }
+
+    @Test
+    fun `obsidian expressive tokens meet WCAG 2_2 AA contrast across target surfaces`() {
+        val mutedChecks = listOf(
+            "ChassisVoid" to ObsidianPalette.ChassisVoid,
+            "StratumBase" to ObsidianPalette.StratumBase,
+            "StratumRaised" to ObsidianPalette.StratumRaised,
+            "StratumElevated" to ObsidianPalette.StratumElevated,
+        )
+        mutedChecks.forEach { (surfaceName, bg) ->
+            val ratio = contrastRatio(ObsidianPalette.InkMuted, bg)
+            assertTrue("Obsidian InkMuted on $surfaceName must be >= 4.5:1 (was $ratio)", ratio >= 4.5)
+        }
+
+        val semanticChecks = listOf(
+            Triple("InlineCodeInk on InlineCodeBg", ObsidianPalette.InlineCodeInk, ObsidianPalette.InlineCodeBg),
+            Triple("SignalCyan on SignalCyanDim", ObsidianPalette.SignalCyan, ObsidianPalette.SignalCyanDim),
+            Triple("SignalEmerald on SignalEmeraldDim", ObsidianPalette.SignalEmerald, ObsidianPalette.SignalEmeraldDim),
+            Triple("SignalCrimson on SignalCrimsonDim", ObsidianPalette.SignalCrimson, ObsidianPalette.SignalCrimsonDim),
+        )
+        semanticChecks.forEach { (label, fg, bg) ->
+            val ratio = contrastRatio(fg, bg)
+            assertTrue("$label must be >= 4.5:1 (was $ratio)", ratio >= 4.5)
+        }
     }
 
     @Test

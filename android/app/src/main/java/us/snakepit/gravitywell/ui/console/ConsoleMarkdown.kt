@@ -292,8 +292,8 @@ object ConsoleMarkdownParser {
                         withStyle(
                             SpanStyle(
                                 fontFamily = FontFamily.Monospace,
-                                background = colors.stratumRaised,
-                                color = colors.signalCyan,
+                                background = colors.inlineCodeBg,
+                                color = colors.inlineCodeInk,
                                 fontSize = 12.5.sp,
                             ),
                         ) {
@@ -571,7 +571,7 @@ fun MarkdownStratumContent(
                                     Text(
                                         text = if (block.ordered) "${block.startNumber + idx}." else "•",
                                         style = type.monoCode,
-                                        color = colors.signalCyan,
+                                        color = colors.inkMuted,
                                     )
                                     Text(
                                         text = ConsoleMarkdownParser.parseInline(itemText, colors),
@@ -589,14 +589,13 @@ fun MarkdownStratumContent(
                             modifier = Modifier
                                 .padding(horizontal = horizontalMargin)
                                 .fillMaxWidth()
-                                .clip(shapes.sm)
-                                .background(colors.stratumBase)
-                                .border(spacing.hairlineWidth, colors.hairline, shapes.sm),
+                                .clip(shapes.compactRow)
+                                .background(colors.stratumBase),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .widthIn(min = spacing.statusRailWidth)
-                                    .background(colors.signalCyan)
+                                    .background(colors.hairlineStrong)
                                     .padding(vertical = spacing.md),
                             )
                             Text(
@@ -650,9 +649,9 @@ fun MarkdownStratumContent(
                                 modifier = Modifier
                                     .padding(horizontal = horizontalMargin)
                                     .fillMaxWidth()
-                                    .clip(shapes.md)
+                                    .clip(shapes.cardRow)
                                     .background(colors.stratumWell)
-                                    .border(spacing.hairlineWidth, colors.hairline, shapes.md),
+                                    .border(spacing.hairlineWidth, colors.hairline.copy(alpha = 0.6f), shapes.cardRow),
                             ) {
                             Row(
                                 modifier = Modifier
@@ -706,7 +705,7 @@ fun MarkdownStratumContent(
                                         Text(
                                             text = if (copied) "Copied" else "Copy",
                                             style = type.labelSmallUi,
-                                            color = if (copied) colors.signalEmerald else colors.signalCyan,
+                                            color = if (copied) colors.signalEmerald else colors.inkSecondary,
                                         )
                                     }
                                 }
@@ -756,8 +755,8 @@ fun MarkdownStratumContent(
                         Box(
                             modifier = Modifier
                                 .padding(horizontal = horizontalMargin)
-                                .clip(shapes.md)
-                                .border(spacing.hairlineWidth, colors.hairline, shapes.md)
+                                .clip(shapes.cardRow)
+                                .border(spacing.hairlineWidth, colors.hairline.copy(alpha = 0.6f), shapes.cardRow)
                                 .horizontalScroll(rememberScrollState()),
                         ) {
                             Column {

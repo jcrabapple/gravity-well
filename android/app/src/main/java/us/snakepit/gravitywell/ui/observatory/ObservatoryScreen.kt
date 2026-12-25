@@ -2,10 +2,10 @@ package us.snakepit.gravitywell.ui.observatory
 
 import java.util.Locale
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,13 +41,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -70,6 +70,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.groupedItemShape
 import us.snakepit.gravitywell.ui.sessions.ExternalSessionPresenceDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
 import us.snakepit.gravitywell.ui.sessions.compactTimestamp
@@ -161,9 +166,8 @@ fun ObservatoryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shapes.sm)
+                            .clip(shapes.compactRow)
                             .background(colors.signalCrimsonDim)
-                            .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
                             .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -200,9 +204,8 @@ fun ObservatoryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.md)
+                        .clip(shapes.cardRow)
                         .background(colors.stratumBase)
-                        .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                         .padding(horizontal = spacing.lg, vertical = spacing.md),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -322,7 +325,7 @@ fun ObservatoryScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(spacing.md))
+            Spacer(modifier = Modifier.height(spacing.lg + LocalBottomNavigationInset.current))
         }
         }
     }
@@ -472,9 +475,8 @@ private fun VitalsMetricTile(
 
     Column(
         modifier = modifier
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -536,24 +538,34 @@ private fun QuotaGaugesSection(
                 }
             }
 
-            IconButton(
-                onClick = onRefreshBypassCache,
-                enabled = !isRefreshingUsage,
-                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-            ) {
-                if (isRefreshingUsage) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.signalCyan,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Force refresh quota",
-                        tint = colors.signalCyan,
-                    )
+            if (isRefreshingUsage) {
+                Box(
+                    modifier = Modifier.defaultMinSize(
+                        minWidth = spacing.touchFloor,
+                        minHeight = spacing.touchFloor,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(colors.stratumRaised),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ExpressiveLoadingSpinner(
+                            size = 20.dp,
+                            color = colors.signalCyan,
+                        )
+                    }
                 }
+            } else {
+                ExpressiveCircleIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "Force refresh quota",
+                    onClick = onRefreshBypassCache,
+                    contentColor = colors.signalCyan,
+                )
             }
         }
 
@@ -562,9 +574,8 @@ private fun QuotaGaugesSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.md)
+                    .clip(shapes.cardExpressive)
                     .background(colors.stratumBase)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                     .padding(spacing.lg),
             ) {
                 Text(
@@ -615,9 +626,8 @@ private fun QuotaGroupCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
@@ -744,16 +754,15 @@ fun QuotaBucketFuelGauge(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(10.dp)
+                .height(12.dp)
                 .clip(shapes.pill)
-                .background(colors.stratumRaised)
-                .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.pill),
+                .background(colors.stratumRaised),
         ) {
             if (clampedFraction > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(clampedFraction)
-                        .height(10.dp)
+                        .height(12.dp)
                         .clip(shapes.pill)
                         .background(tierColor),
                 )
@@ -763,21 +772,21 @@ fun QuotaBucketFuelGauge(
                 Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(10.dp)
+                        .height(12.dp)
                         .background(colors.chassisVoid.copy(alpha = 0.55f)),
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(10.dp)
+                        .height(12.dp)
                         .background(colors.chassisVoid.copy(alpha = 0.55f)),
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(10.dp)
+                        .height(12.dp)
                         .background(colors.chassisVoid.copy(alpha = 0.55f)),
                 )
                 Spacer(modifier = Modifier.weight(1f))
@@ -802,9 +811,8 @@ private fun ExternalRadarSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -835,46 +843,55 @@ private fun ExternalRadarSection(
                 color = colors.inkMuted,
             )
         } else {
-            activeSessions.forEach { ext ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = spacing.touchFloor)
-                        .clip(shapes.sm)
-                        .background(colors.stratumRaised)
-                        .clickable { onOpenOrResumeSession(ext) }
-                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = ext.title.ifBlank { ext.sessionId },
-                            style = type.labelUi,
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = ext.cwd?.let { basenameOfPath(it) } ?: "Unknown folder",
-                            style = type.labelSmallUi,
-                            color = colors.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(spacing.sm))
-                    Box(
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                activeSessions.forEachIndexed { index, ext ->
+                    Row(
                         modifier = Modifier
-                            .clip(shapes.pill)
-                            .background(if (ext.supervised) colors.signalEmeraldDim else colors.signalAmberDim)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = spacing.touchFloor)
+                            .clip(
+                                groupedItemShape(
+                                    index = index,
+                                    count = activeSessions.size,
+                                    outerRadius = 16.dp,
+                                    innerRadius = 6.dp,
+                                ),
+                            )
+                            .background(colors.stratumRaised)
+                            .clickable { onOpenOrResumeSession(ext) }
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = if (ext.supervised) "Open" else "Resume",
-                            style = type.labelSmallUi,
-                            color = if (ext.supervised) colors.signalEmerald else colors.signalAmber,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ext.title.ifBlank { ext.sessionId },
+                                style = type.labelUi,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = ext.cwd?.let { basenameOfPath(it) } ?: "Unknown folder",
+                                style = type.labelSmallUi,
+                                color = colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(spacing.sm))
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.pill)
+                                .background(if (ext.supervised) colors.signalEmeraldDim else colors.signalAmberDim)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = if (ext.supervised) "Open" else "Resume",
+                                style = type.labelSmallUi,
+                                color = if (ext.supervised) colors.signalEmerald else colors.signalAmber,
+                            )
+                        }
                     }
                 }
             }
@@ -882,6 +899,7 @@ private fun ExternalRadarSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RemoteControlDaemonPanel(
     remoteControl: RemoteControlStatusDto?,
@@ -906,9 +924,9 @@ private fun RemoteControlDaemonPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md),
+            .animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
         Row(
             modifier = Modifier
@@ -1040,13 +1058,19 @@ private fun RemoteControlDaemonPanel(
                     ) {
                         Text("Start daemon", style = type.labelUi)
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onStop,
                         enabled = !isBusy && active,
                         shape = shapes.pill,
-                        border = BorderStroke(
-                            spacing.hairlineWidth,
-                            if (active) colors.signalCrimson else colors.hairline,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.signalCrimsonDim,
+                            contentColor = colors.signalCrimson,
+                            disabledContainerColor = colors.stratumRaised,
+                            disabledContentColor = colors.inkMuted,
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(
+                            defaultElevation = spacing.elevationZero,
+                            pressedElevation = spacing.elevationZero,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -1055,7 +1079,6 @@ private fun RemoteControlDaemonPanel(
                         Text(
                             text = "Stop",
                             style = type.labelUi,
-                            color = if (active) colors.signalCrimson else colors.inkMuted,
                         )
                     }
                 }
@@ -1080,9 +1103,8 @@ private fun CliUpdaterPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -1117,9 +1139,8 @@ private fun CliUpdaterPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
+                    .clip(shapes.compactRow)
                     .background(colors.stratumWell)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                     .padding(spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1144,15 +1165,17 @@ private fun CliUpdaterPanel(
             }
         }
 
-        OutlinedButton(
+        Button(
             onClick = onRequestUpdateConfirm,
             enabled = !isUpdating,
             shape = shapes.pill,
-            border = BorderStroke(spacing.hairlineWidth, colors.signalAmber),
-            colors = ButtonDefaults.outlinedButtonColors(
+            colors = ButtonDefaults.buttonColors(
                 containerColor = colors.signalAmberDim,
                 contentColor = colors.signalAmber,
+                disabledContainerColor = colors.stratumRaised,
+                disabledContentColor = colors.inkMuted,
             ),
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = spacing.touchFloor),
@@ -1214,9 +1237,8 @@ private fun ConfirmAgyUpdateSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
+                    .clip(shapes.compactRow)
                     .background(colors.stratumWell)
-                    .border(spacing.hairlineWidth, colors.signalAmber, shapes.sm)
                     .padding(spacing.md),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1239,16 +1261,22 @@ private fun ConfirmAgyUpdateSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onDismiss,
                     enabled = !isUpdating,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkSecondary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    Text("Cancel", style = type.labelUi)
                 }
                 Button(
                     onClick = onConfirmRun,
@@ -1267,9 +1295,8 @@ private fun ConfirmAgyUpdateSheet(
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
                     if (isUpdating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
+                        ExpressiveLoadingSpinner(
+                            size = 18.dp,
                             color = colors.inkInverse,
                         )
                         Spacer(modifier = Modifier.width(spacing.xs))
@@ -1282,6 +1309,7 @@ private fun ConfirmAgyUpdateSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ObservatoryLogsPanel(
     source: LogSourceTab,
@@ -1311,9 +1339,9 @@ private fun ObservatoryLogsPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md),
+            .animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
         Row(
             modifier = Modifier
@@ -1505,50 +1533,35 @@ private fun LogFilterToolbar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Source toggle: cli.log | crashes/
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(shapes.pill)
-                    .background(colors.stratumRaised)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                LogSourceTab.entries.forEach { tab ->
-                    val selected = tab == source
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 40.dp)
-                            .clip(shapes.pill)
-                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                            .clickable(role = Role.Tab) { onSelectSource(tab) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = type.labelSmallUi,
-                            color = if (selected) colors.signalCyan else colors.inkSecondary,
-                        )
-                    }
-                }
-            }
+            ExpressiveConnectedSegmentedBar(
+                options = LogSourceTab.entries,
+                selected = source,
+                label = { it.label },
+                onSelect = onSelectSource,
+                unselectedContainerColor = colors.stratumRaised,
+                modifier = Modifier.weight(1f),
+            )
 
             // Tail selector: 200 | 500 | 2000
             Row(
-                modifier = Modifier
-                    .clip(shapes.pill)
-                    .background(colors.stratumRaised)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                ObservatoryTelemetryMath.TAIL_OPTIONS.forEach { opt ->
+                ObservatoryTelemetryMath.TAIL_OPTIONS.forEachIndexed { index, opt ->
                     val selected = opt == tailLines
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
-                            .clip(shapes.pill)
+                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                            .clip(
+                                groupedItemShape(
+                                    index = index,
+                                    count = ObservatoryTelemetryMath.TAIL_OPTIONS.size,
+                                    outerRadius = 999.dp,
+                                    innerRadius = 8.dp,
+                                ),
+                            )
                             .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                            .clickable { onSelectTail(opt) }
+                            .clickable(role = Role.Tab) { onSelectTail(opt) }
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1573,23 +1586,26 @@ private fun LogFilterToolbar(
                     val selected = file == selectedCrashFile
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
+                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                             .clip(shapes.pill)
-                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                            .border(
-                                spacing.hairlineWidth,
-                                if (selected) colors.signalCyan else colors.hairline,
-                                shapes.pill,
-                            )
                             .clickable { onSelectCrashFile(file) }
-                            .padding(horizontal = spacing.md, vertical = 6.dp),
+                            .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = file,
-                            style = type.monoMicro,
-                            color = if (selected) colors.signalCyan else colors.inkSecondary,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(shapes.pill)
+                                .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                                .padding(horizontal = spacing.md, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = file,
+                                style = type.monoMicro,
+                                color = if (selected) colors.signalCyan else colors.inkSecondary,
+                            )
+                        }
                     }
                 }
             }
@@ -1667,9 +1683,8 @@ private fun RedactedLogViewport(
 
     Box(
         modifier = modifier
-            .clip(shapes.sm)
-            .background(colors.stratumWell)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.sm),
+            .clip(shapes.compactRow)
+            .background(colors.stratumWell),
     ) {
         if (lines.isEmpty()) {
             Box(

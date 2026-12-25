@@ -1,12 +1,66 @@
 @import "tailwindcss";
 
 @theme {
-  /* Canonical Chat-First Dark Instrument palette (DIRECTION-gravity-well.md) */
+  /* Primary Material 3 Expressive Obsidian palette (DESIGN.md) */
+  --color-chassis-void: #050608;
+  --color-stratum-base: #111217;
+  --color-stratum-raised: #1C1E26;
+  --color-stratum-elevated: #262833;
+  --color-stratum-user: #1C1E26;
+  --color-stratum-well: #0B0D12;
+  --color-inline-code-bg: #141925;
+  --color-inline-code-ink: #93B4E8;
+
+  --color-hairline: #232631;
+  --color-hairline-strong: #343846;
+
+  --color-ink-primary: #F3F4F8;
+  --color-ink-secondary: #A6ADBE;
+  --color-ink-muted: #8890A4;
+  --color-ink-inverse: #050608;
+
+  --color-signal-cyan: #8AB4F8;
+  --color-signal-cyan-dim: #192840;
+  --color-signal-amber: #F6C358;
+  --color-signal-amber-dim: #2B2416;
+  --color-signal-emerald: #6DD58C;
+  --color-signal-emerald-dim: #0F261A;
+  --color-signal-crimson: #F28B82;
+  --color-signal-crimson-dim: #2A1617;
+  --color-signal-violet: #C58AF9;
+  --color-signal-violet-dim: #261B38;
+
+  --color-diff-add-bg: #0F261A;
+  --color-diff-add-word: #1B452F;
+  --color-diff-add-ink: #6DD58C;
+  --color-diff-del-bg: #2A1617;
+  --color-diff-del-word: #4F2326;
+  --color-diff-del-ink: #F28B82;
+  --color-diff-hunk-bg: #151822;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  accent-color: var(--color-signal-cyan);
+  scrollbar-color: var(--color-hairline-strong) transparent;
+  scrollbar-width: thin;
+}
+
+/* Classic Slate palette (legacy Gravity Well dark instrument aesthetic) */
+:root[data-theme="gravity-well"] {
+  color-scheme: dark;
+
   --color-chassis-void: #0E1117;
   --color-stratum-base: #151A23;
   --color-stratum-raised: #1E2533;
+  --color-stratum-elevated: #273042;
   --color-stratum-user: #1C3554;
   --color-stratum-well: #0B0E14;
+  --color-inline-code-bg: #162033;
+  --color-inline-code-ink: #7DD3FC;
 
   --color-hairline: #252D3D;
   --color-hairline-strong: #364257;
@@ -34,13 +88,6 @@
   --color-diff-del-word: #5A232B;
   --color-diff-del-ink: #F87171;
   --color-diff-hunk-bg: #161D29;
-
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-:root {
-  color-scheme: dark;
 }
 
 /* Official Google Antigravity desktop dark aesthetic */
@@ -50,8 +97,11 @@
   --color-chassis-void: #131314;
   --color-stratum-base: #1B1C1E;
   --color-stratum-raised: #26282B;
+  --color-stratum-elevated: #31343A;
   --color-stratum-user: #242B38;
   --color-stratum-well: #0E0F10;
+  --color-inline-code-bg: #20242C;
+  --color-inline-code-ink: #93B4E8;
 
   --color-hairline: #2E3033;
   --color-hairline-strong: #444746;
@@ -91,8 +141,11 @@
   --color-chassis-void: #FFFFFF;
   --color-stratum-base: #F8F9FA;
   --color-stratum-raised: #F0F4F9;
+  --color-stratum-elevated: #E3EAF4;
   --color-stratum-user: #E8F0FE;
   --color-stratum-well: #F1F3F4;
+  --color-inline-code-bg: #EEF2F8;
+  --color-inline-code-ink: #0B57D0;
 
   --color-hairline: #E3E3E3;
   --color-hairline-strong: #C4C7C5;
@@ -140,20 +193,25 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom subtle scrollbars following active theme */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--color-hairline);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--color-hairline-strong);
+/* Legacy scrollbar fallback for browsers without scrollbar-color support */
+@supports not (scrollbar-color: auto) {
+  :root {
+    scrollbar-width: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-hairline);
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-hairline-strong);
+  }
 }
 
 /* Markdown prose rules inside AI response strata */
@@ -228,11 +286,11 @@ body,
 .gw-prose :not(pre) > code {
   font-family: var(--font-mono);
   font-size: 0.86em;
-  background: var(--color-stratum-raised);
-  border: 1px solid var(--color-hairline);
-  border-radius: 4px;
-  padding: 1px 5px;
-  color: var(--color-ink-primary);
+  background: var(--color-inline-code-bg);
+  border: none;
+  border-radius: 6px;
+  padding: 1.5px 6px;
+  color: var(--color-inline-code-ink);
 }
 .gw-prose .katex {
   color: var(--color-ink-primary);
@@ -241,9 +299,9 @@ body,
 .gw-prose .katex-display {
   margin: 0.75em 0;
   padding: 0.75rem 1rem;
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--color-stratum-well);
-  border: 1px solid var(--color-hairline);
+  border: none;
   overflow-x: auto;
   overflow-y: hidden;
   max-width: 100%;

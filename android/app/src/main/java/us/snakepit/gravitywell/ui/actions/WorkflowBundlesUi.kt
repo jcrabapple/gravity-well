@@ -1,8 +1,6 @@
 package us.snakepit.gravitywell.ui.actions
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -37,13 +36,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -54,10 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
 import us.snakepit.gravitywell.ui.deck.AgentAvatarBadge
 import us.snakepit.gravitywell.ui.deck.AgentVisualCatalog
 import us.snakepit.gravitywell.ui.deck.ControlDeckValidation
@@ -105,7 +105,7 @@ fun WorkflowBundlesPane(
             start = spacing.lg,
             end = spacing.lg,
             top = spacing.sm,
-            bottom = spacing.xxl,
+            bottom = spacing.xxl + LocalBottomNavigationInset.current,
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
@@ -133,15 +133,15 @@ fun WorkflowBundlesPane(
                             body = "A Workflow Bundle packages related custom agents, skills, rules, plugins, and optional starter Action jobs into one kit. Preview and apply any role in seconds, or pack your own setup to share.",
                         )
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onOpenPackSetup,
                         shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                        colors = ButtonDefaults.outlinedButtonColors(
+                        colors = ButtonDefaults.buttonColors(
                             containerColor = colors.signalCyanDim,
                             contentColor = colors.signalCyan,
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier.defaultMinSize(
                             minWidth = spacing.touchFloor,
                             minHeight = spacing.touchFloor,
@@ -153,42 +153,50 @@ fun WorkflowBundlesPane(
                     }
                 }
 
-                // Search bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    singleLine = true,
-                    textStyle = type.bodyCompact,
-                    placeholder = {
-                        Text("Search bundles...", style = type.bodyCompact, color = colors.inkMuted)
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.inkMuted)
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.defaultMinSize(
-                                    minWidth = spacing.touchFloor,
-                                    minHeight = spacing.touchFloor,
-                                ),
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.inkSecondary)
-                            }
+                // Borderless tonal search bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = spacing.touchFloor)
+                        .clip(shapes.pill)
+                        .background(colors.stratumBase)
+                        .padding(horizontal = spacing.md, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text("Search bundles...", style = type.bodyCompact, color = colors.inkMuted)
                         }
-                    },
-                    shape = shapes.pill,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.stratumBase,
-                        unfocusedContainerColor = colors.stratumBase,
-                        focusedBorderColor = colors.signalCyan,
-                        unfocusedBorderColor = colors.hairline,
-                        focusedTextColor = colors.inkPrimary,
-                        unfocusedTextColor = colors.inkPrimary,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = type.bodyCompact.copy(color = colors.inkPrimary),
+                            cursorBrush = SolidColor(colors.signalCyan),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.size(spacing.touchFloor),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
 
                 // Category filter chips
                 Row(
@@ -201,23 +209,26 @@ fun WorkflowBundlesPane(
                         val selected = cat == categoryFilter
                         Box(
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 36.dp)
+                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                 .clip(shapes.pill)
-                                .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                                .border(
-                                    spacing.hairlineWidth,
-                                    if (selected) colors.signalCyan else colors.hairline,
-                                    shapes.pill,
-                                )
                                 .clickable(role = Role.Tab) { onSelectCategory(cat) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = cat.label,
-                                style = type.labelSmallUi,
-                                color = if (selected) colors.signalCyan else colors.inkSecondary,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 36.dp)
+                                    .clip(shapes.pill)
+                                    .background(if (selected) colors.signalCyanDim else colors.stratumBase)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = cat.label,
+                                    style = type.labelSmallUi,
+                                    color = if (selected) colors.signalCyan else colors.inkSecondary,
+                                )
+                            }
                         }
                     }
                 }
@@ -233,9 +244,8 @@ fun WorkflowBundlesPane(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
+                    ExpressiveLoadingSpinner(
+                        size = 24.dp,
                         color = colors.signalCyan,
                     )
                     Spacer(Modifier.width(spacing.sm))
@@ -247,9 +257,8 @@ fun WorkflowBundlesPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.md)
+                        .clip(shapes.cardRow)
                         .background(colors.stratumBase)
-                        .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                         .padding(spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
@@ -307,15 +316,10 @@ private fun WorkflowBundleCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(
-                spacing.hairlineWidth,
-                if (bundle.isInstalled) colors.signalEmerald.copy(alpha = 0.5f) else colors.hairline,
-                shapes.md,
-            )
             .clickable(onClick = onClick)
-            .padding(spacing.md),
+            .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         Row(
@@ -393,16 +397,16 @@ private fun WorkflowBundleCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            OutlinedButton(
+            Button(
                 onClick = onClick,
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, accentFg.copy(alpha = 0.65f)),
-                colors = ButtonDefaults.outlinedButtonColors(
+                colors = ButtonDefaults.buttonColors(
                     containerColor = accentBg,
                     contentColor = accentFg,
                 ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
             ) {
                 Text(
                     text = if (bundle.isInstalled) "Manage bundle" else "Preview & apply",
@@ -475,9 +479,8 @@ fun BundleDetailSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.signalEmeraldDim)
-                        .border(spacing.hairlineWidth, colors.signalEmerald, shapes.sm)
                         .padding(spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -491,9 +494,8 @@ fun BundleDetailSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
                         .padding(spacing.sm),
                 ) {
                     Text(draft.errorMessage, style = type.bodyCompact, color = colors.signalCrimson)
@@ -663,9 +665,8 @@ fun BundleDetailSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
+                    .clip(shapes.compactRow)
                     .background(colors.stratumWell)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -708,9 +709,8 @@ fun BundleDetailSheet(
                     .defaultMinSize(minHeight = spacing.touchFloor),
             ) {
                 if (draft.isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
+                    ExpressiveLoadingSpinner(
+                        size = 18.dp,
                         color = colors.inkInverse,
                     )
                     Spacer(Modifier.width(8.dp))
@@ -732,47 +732,65 @@ fun BundleDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onExportPlugin,
                     enabled = !draft.isBusy,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkPrimary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
                     Icon(Icons.Rounded.FileUpload, null, tint = colors.signalCyan, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Export plugin", style = type.labelSmallUi, color = colors.inkPrimary)
+                    Text("Export plugin", style = type.labelSmallUi)
                 }
                 if (bundle.isInstalled || bundle.isPartial) {
-                    OutlinedButton(
+                    Button(
                         onClick = onRequestRemove,
                         enabled = !draft.isBusy,
                         shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.signalCrimsonDim,
+                            contentColor = colors.signalCrimson,
+                            disabledContainerColor = colors.stratumWell,
+                            disabledContentColor = colors.inkMuted,
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = spacing.touchFloor),
                     ) {
-                        Text("Remove items", style = type.labelSmallUi, color = colors.signalCrimson)
+                        Text("Remove items", style = type.labelSmallUi)
                     }
                 }
             }
 
             if (!bundle.builtin) {
-                OutlinedButton(
+                Button(
                     onClick = onRequestDeleteCustom,
                     enabled = !draft.isBusy,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.signalCrimsonDim,
+                        contentColor = colors.signalCrimson,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, null, tint = colors.signalCrimson, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Delete custom bundle definition", style = type.labelSmallUi, color = colors.signalCrimson)
+                    Text("Delete custom bundle definition", style = type.labelSmallUi)
                 }
             }
 
@@ -886,9 +904,8 @@ fun PackCustomBundleSheet(
                     Box(
                         modifier = Modifier
                             .size(spacing.touchFloor)
-                            .clip(shapes.md)
+                            .clip(shapes.iconBox)
                             .background(if (selected) bg else colors.stratumRaised)
-                            .border(spacing.hairlineWidth, if (selected) fg else colors.hairline, shapes.md)
                             .clickable(role = Role.RadioButton) { onUpdateForm { it.copy(icon = choice.id) } },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -903,25 +920,34 @@ fun PackCustomBundleSheet(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 AgentVisualCatalog.colors.forEach { choice ->
                     val (fg, bg) = AgentVisualCatalog.accentPair(choice.id, colors)
                     val selected = form.color == choice.id
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
+                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                             .clip(shapes.pill)
-                            .background(if (selected) bg else colors.stratumRaised)
-                            .border(spacing.hairlineWidth, if (selected) fg else colors.hairline, shapes.pill)
                             .clickable(role = Role.RadioButton) { onUpdateForm { it.copy(color = choice.id) } }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(fg))
-                        Text(choice.label, style = type.labelSmallUi, color = if (selected) fg else colors.inkSecondary)
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(shapes.pill)
+                                .background(if (selected) bg else colors.stratumRaised)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(fg))
+                            Text(choice.label, style = type.labelSmallUi, color = if (selected) fg else colors.inkSecondary)
+                        }
                     }
                 }
             }
@@ -934,7 +960,7 @@ fun PackCustomBundleSheet(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.signalCyan)
+                    ExpressiveLoadingSpinner(size = 20.dp, color = colors.signalCyan)
                     Spacer(Modifier.width(spacing.sm))
                     Text("Scanning your installed setup...", style = type.bodyCompact, color = colors.inkSecondary)
                 }
@@ -1019,9 +1045,8 @@ fun PackCustomBundleSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
                         .padding(spacing.sm),
                 ) {
                     Text(form.errorMessage, style = type.bodyCompact, color = colors.signalCrimson)
@@ -1032,16 +1057,22 @@ fun PackCustomBundleSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onDismiss,
                     enabled = !form.isSubmitting,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkSecondary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    Text("Cancel", style = type.labelUi)
                 }
                 Button(
                     onClick = onSubmit,
@@ -1103,7 +1134,7 @@ private fun BundleCheckRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = spacing.touchFloor)
-            .clip(shapes.sm)
+            .clip(shapes.compactRow)
             .background(colors.stratumRaised)
             .clickable(enabled = enabled) { onToggle(!checked) }
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
@@ -1178,29 +1209,32 @@ private fun PackChipGroup(
         ) {
             items.forEach { (id, display) ->
                 val isSelected = id in selected
-                Row(
+                Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
+                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                         .clip(shapes.pill)
-                        .background(if (isSelected) colors.signalCyanDim else colors.stratumRaised)
-                        .border(
-                            spacing.hairlineWidth,
-                            if (isSelected) colors.signalCyan else colors.hairline,
-                            shapes.pill,
-                        )
                         .clickable { onToggle(id) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (isSelected) {
-                        Icon(Icons.Rounded.Check, null, tint = colors.signalCyan, modifier = Modifier.size(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .clip(shapes.pill)
+                            .background(if (isSelected) colors.signalCyanDim else colors.stratumRaised)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (isSelected) {
+                            Icon(Icons.Rounded.Check, null, tint = colors.signalCyan, modifier = Modifier.size(14.dp))
+                        }
+                        Text(
+                            text = display,
+                            style = type.labelSmallUi,
+                            color = if (isSelected) colors.signalCyan else colors.inkPrimary,
+                        )
                     }
-                    Text(
-                        text = display,
-                        style = type.labelSmallUi,
-                        color = if (isSelected) colors.signalCyan else colors.inkPrimary,
-                    )
                 }
             }
         }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BookOpen,
+  Check,
   CheckCircle2,
   Edit3,
   ExternalLink,
@@ -101,7 +102,7 @@ function normalizePluginItem(raw: unknown): PluginItem | null {
 export function SettingsView({
   client,
   info,
-  appTheme = 'gravity-well',
+  appTheme = 'obsidian',
   onSelectTheme,
   compactDensity = false,
   onToggleCompactDensity,
@@ -518,10 +519,10 @@ export function SettingsView({
                       <div className="flex items-center justify-between text-xs font-mono">
                         <span className="text-ink-secondary">Theme</span>
                         <span className="text-[11px] text-ink-muted">
-                          {APP_THEMES.find((t) => t.id === appTheme)?.label ?? 'Gravity Well'}
+                          {APP_THEMES.find((t) => t.id === appTheme)?.label ?? 'Obsidian'}
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label="App theme">
+                      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="App theme">
                         {APP_THEMES.map((opt) => {
                           const selected = opt.id === appTheme;
                           return (
@@ -531,22 +532,36 @@ export function SettingsView({
                               role="radio"
                               aria-checked={selected}
                               onClick={() => onSelectTheme(opt.id)}
-                              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors ${
+                              className={`flex flex-col gap-2 p-2 rounded-2xl text-left transition-colors ${
                                 selected
-                                  ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
-                                  : 'bg-stratum-raised border-hairline text-ink-primary hover:border-hairline-strong'
+                                  ? 'bg-signal-cyan-dim ring-2 ring-signal-cyan text-signal-cyan'
+                                  : 'bg-stratum-raised text-ink-primary hover:bg-stratum-elevated'
                               }`}
                             >
-                              <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
-                                {opt.swatches.map((hex, i) => (
+                              <span
+                                className="flex flex-col justify-between w-full h-11 p-2 rounded-xl"
+                                style={{ backgroundColor: opt.swatches[0], forcedColorAdjust: 'none' }}
+                                aria-hidden="true"
+                              >
+                                <span
+                                  className="w-5 h-1.5 rounded-full"
+                                  style={{ backgroundColor: opt.swatches[2] }}
+                                />
+                                <span className="flex flex-col gap-1">
                                   <span
-                                    key={i}
-                                    className="w-2.5 h-2.5 rounded-full border border-hairline-strong"
-                                    style={{ backgroundColor: hex }}
+                                    className="w-4/5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: opt.swatches[1] }}
                                   />
-                                ))}
+                                  <span
+                                    className="w-3/5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: opt.swatches[1] }}
+                                  />
+                                </span>
                               </span>
-                              <span className="text-xs font-medium truncate">{opt.label}</span>
+                              <span className="flex items-center justify-between gap-1 px-0.5 w-full">
+                                <span className="text-xs font-medium truncate">{opt.label}</span>
+                                {selected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                              </span>
                             </button>
                           );
                         })}

@@ -1757,6 +1757,103 @@ class ConsoleEnginesAndControllerTest {
         assertEquals(2, parsedMulti!!.uris.size)
     }
 
+    @Test
+    fun `computeTurnDiffSummary prefers live gitChanges and falls back to deduplicated latest turn diffs`() {
+        val sampleDiffA = DiffEngine.parseUnifiedDiff(
+            """
+            --- a/FileA.kt
+            +++ b/FileA.kt
+            @@ -1,2 +1,3 @@
+             line1
+            -old
+            +new1
+            +new2
+            """.trimIndent(),
+        )
+        val sampleDiffA2 = DiffEngine.parseUnifiedDiff(
+            """
+            --- a/FileA.kt
+            +++ b/FileA.kt
+            @@ -10,1 +10,2 @@
+             keep
+            +extra
+            """.trimIndent(),
+        )
+        val sampleDiffOld = DiffEngine.parseUnifiedDiff(
+            """
+            --- a/OldTurn.kt
+            +++ b/OldTurn.kt
+            @@ -1,1 +1,2 @@
+             old
+            +ignored
+            """.trimIndent(),
+        )
+        val ledger = listOf(
+            LedgerItem.ToolCallBlock(
+                id = "t_old",
+                seq = 1L,
+                ts = "2026-12-24T12:00:00Z",
+                toolCallId = "tc_old",
+                title = "Edit OldTurn.kt",
+                kind = "edit",
+                status = "completed",
+                rawInputSummary = "",
+                rawOutputSummary = "",
+                parsedDiff = sampleDiffOld,
+            ),
+            LedgerItem.UserTurn(id = "u1", seq = 2L, ts = "2026-12-24T12:01:00Z", text = "Update FileA"),
+            LedgerItem.ToolCallBlock(
+                id = "t1",
+                seq = 3L,
+                ts = "2026-12-24T12:01:05Z",
+                toolCallId = "tc_1",
+                title = "Edit FileA.kt",
+                kind = "edit",
+                status = "completed",
+                rawInputSummary = "",
+                rawOutputSummary = "",
+                parsedDiff = sampleDiffA,
+            ),
+            LedgerItem.ToolCallBlock(
+                id = "t2",
+                seq = 4L,
+                ts = "2026-12-24T12:01:09Z",
+                toolCallId = "tc_2",
+                title = "Edit FileA.kt again",
+                kind = "edit",
+                status = "completed",
+                rawInputSummary = "",
+                rawOutputSummary = "",
+                parsedDiff = sampleDiffA2,
+            ),
+        )
+
+        // Fallback aggregates only tool calls after the latest UserTurn and deduplicates by filePath
+        val fallbackSummary = computeTurnDiffSummary(ledger = ledger, gitChanges = null)
+        assertNotNull(fallbackSummary)
+        assertEquals(1, fallbackSummary!!.fileCount)
+        assertEquals(3, fallbackSummary.additions)
+        assertEquals(1, fallbackSummary.deletions)
+
+        // Live Git changes take priority over parsed tool diffs when populated
+        val liveGit = us.snakepit.gravitywell.ui.sessions.GitChangesResponseDto(
+            isGitRepo = true,
+            branch = "main",
+            files = listOf(
+                us.snakepit.gravitywell.ui.sessions.GitFileChangeDto(path = "A.kt", additions = 20, deletions = 4),
+                us.snakepit.gravitywell.ui.sessions.GitFileChangeDto(path = "B.kt", additions = 6, deletions = 5),
+            ),
+        )
+        val liveSummary = computeTurnDiffSummary(ledger = ledger, gitChanges = liveGit)
+        assertNotNull(liveSummary)
+        assertEquals(2, liveSummary!!.fileCount)
+        assertEquals(26, liveSummary.additions)
+        assertEquals(9, liveSummary.deletions)
+
+        // Empty repo with no tool diffs returns null
+        assertNull(computeTurnDiffSummary(emptyList(), null))
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

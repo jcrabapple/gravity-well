@@ -134,9 +134,9 @@ fun QuickNoteOverlayDialog(
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 460.dp)
                 .heightIn(max = 640.dp)
-                .clip(shapes.lg)
+                .clip(shapes.cardExpressive)
                 .background(colors.stratumBase)
-                .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.lg)
+                .border(spacing.hairlineWidth, colors.hairline, shapes.cardExpressive)
                 .verticalScroll(rememberScrollState())
                 .padding(spacing.lg),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -156,8 +156,7 @@ fun QuickNoteOverlayDialog(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(colors.signalAmberDim)
-                            .border(spacing.hairlineWidth, colors.signalAmber, CircleShape),
+                            .background(colors.signalAmberDim),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -196,9 +195,8 @@ fun QuickNoteOverlayDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.md)
+                        .clip(shapes.cardRow)
                         .background(colors.signalAmberDim)
-                        .border(spacing.hairlineWidth, colors.signalAmber, shapes.md)
                         .padding(spacing.md),
                     verticalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {

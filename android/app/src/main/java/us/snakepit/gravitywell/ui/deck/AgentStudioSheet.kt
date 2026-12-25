@@ -1,9 +1,7 @@
 package us.snakepit.gravitywell.ui.deck
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +35,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Search
@@ -49,13 +45,11 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RichTooltip
@@ -85,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import us.snakepit.gravitywell.theme.GravityWellColors
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
 
@@ -141,15 +137,13 @@ fun AgentAvatarBadge(
 ) {
     val palette = GravityWellTheme.colors
     val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
     val (fg, bg) = AgentVisualCatalog.accentPair(colorId, palette)
 
     Box(
         modifier = modifier
             .size(size)
-            .clip(shapes.md)
-            .background(bg)
-            .border(spacing.hairlineWidth, fg.copy(alpha = 0.55f), shapes.md),
+            .clip(shapes.iconBox)
+            .background(bg),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -259,8 +253,7 @@ private fun StudioSectionHeader(
                 modifier = Modifier
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(colors.signalCyanDim)
-                    .border(spacing.hairlineWidth, colors.signalCyan, CircleShape),
+                    .background(colors.signalCyanDim),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(step, style = type.monoMicro, color = colors.signalCyan)
@@ -403,32 +396,35 @@ fun AgentStudioSheet(
                         AGENT_STUDIO_TEMPLATES.forEach { tpl ->
                             val (fg, bg) = AgentVisualCatalog.accentPair(tpl.color, colors)
                             val active = form.displayName == tpl.displayName && form.icon == tpl.icon
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
+                                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                     .clip(shapes.pill)
-                                    .background(if (active) bg else colors.stratumRaised)
-                                    .border(
-                                        spacing.hairlineWidth,
-                                        if (active) fg else colors.hairline,
-                                        shapes.pill,
-                                    )
                                     .clickable { onApplyTemplate(tpl) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = AgentVisualCatalog.iconFor(tpl.icon),
-                                    contentDescription = null,
-                                    tint = fg,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = tpl.label,
-                                    style = type.labelSmallUi,
-                                    color = if (active) fg else colors.inkPrimary,
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 40.dp)
+                                        .clip(shapes.pill)
+                                        .background(if (active) bg else colors.stratumRaised)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = AgentVisualCatalog.iconFor(tpl.icon),
+                                        contentDescription = null,
+                                        tint = fg,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = tpl.label,
+                                        style = type.labelSmallUi,
+                                        color = if (active) fg else colors.inkPrimary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -563,13 +559,8 @@ fun AgentStudioSheet(
                             Box(
                                 modifier = Modifier
                                     .size(spacing.touchFloor)
-                                    .clip(shapes.md)
+                                    .clip(shapes.iconBox)
                                     .background(if (selected) accentBg else colors.stratumRaised)
-                                    .border(
-                                        spacing.hairlineWidth,
-                                        if (selected) accentFg else colors.hairline,
-                                        shapes.md,
-                                    )
                                     .clickable(role = Role.RadioButton) {
                                         onUpdateForm { it.copy(icon = choice.id) }
                                     },
@@ -586,40 +577,45 @@ fun AgentStudioSheet(
                     }
                     // Color accent pills
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
                         AgentVisualCatalog.colors.forEach { choice ->
                             val (fg, bg) = AgentVisualCatalog.accentPair(choice.id, colors)
                             val selected = form.color == choice.id
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 36.dp)
+                                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                     .clip(shapes.pill)
-                                    .background(if (selected) bg else colors.stratumRaised)
-                                    .border(
-                                        spacing.hairlineWidth,
-                                        if (selected) fg else colors.hairline,
-                                        shapes.pill,
-                                    )
                                     .clickable(role = Role.RadioButton) {
                                         onUpdateForm { it.copy(color = choice.id) }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(fg),
-                                )
-                                Text(
-                                    text = choice.label,
-                                    style = type.labelSmallUi,
-                                    color = if (selected) fg else colors.inkSecondary,
-                                )
+                                        .defaultMinSize(minHeight = 36.dp)
+                                        .clip(shapes.pill)
+                                        .background(if (selected) bg else colors.stratumRaised)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(fg),
+                                    )
+                                    Text(
+                                        text = choice.label,
+                                        style = type.labelSmallUi,
+                                        color = if (selected) fg else colors.inkSecondary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -628,58 +624,29 @@ fun AgentStudioSheet(
                 // Scope Selector: For Me vs For My Team
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     Text("Availability", style = type.labelSmallUi, color = colors.inkSecondary)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.pill)
-                            .background(colors.stratumRaised)
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        listOf(
-                            Triple("personal", "For Me", Icons.Rounded.Person),
-                            Triple("team", "For My Team", Icons.Rounded.Group),
-                        ).forEach { (scopeVal, label, vec) ->
-                            val selected = form.scope == scopeVal
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = spacing.touchFloor)
-                                    .clip(shapes.pill)
-                                    .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                                    .clickable(
-                                        enabled = !form.isEditingExisting,
-                                        role = Role.Tab,
-                                    ) {
-                                        onUpdateForm { cur ->
-                                            cur.copy(
-                                                scope = scopeVal,
-                                                projectPath = if (scopeVal == "team" && cur.projectPath.isBlank()) {
-                                                    cur.workspace
-                                                } else {
-                                                    cur.projectPath
-                                                },
-                                            )
-                                        }
+                    val scopeOptions = remember {
+                        listOf("personal" to "For Me", "team" to "For My Team")
+                    }
+                    val selectedScope = scopeOptions.firstOrNull { it.first == form.scope } ?: scopeOptions.first()
+                    ExpressiveConnectedSegmentedBar(
+                        options = scopeOptions,
+                        selected = selectedScope,
+                        label = { it.second },
+                        enabled = !form.isEditingExisting,
+                        unselectedContainerColor = colors.stratumRaised,
+                        onSelect = { (scopeVal, _) ->
+                            onUpdateForm { cur ->
+                                cur.copy(
+                                    scope = scopeVal,
+                                    projectPath = if (scopeVal == "team" && cur.projectPath.isBlank()) {
+                                        cur.workspace
+                                    } else {
+                                        cur.projectPath
                                     },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    imageVector = vec,
-                                    contentDescription = null,
-                                    tint = if (selected) colors.signalCyan else colors.inkSecondary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = label,
-                                    style = type.labelUi,
-                                    color = if (selected) colors.signalCyan else colors.inkSecondary,
                                 )
                             }
-                        }
-                    }
+                        },
+                    )
                     Text(
                         text = if (form.scope == "team") {
                             "Saved inside <project>/.agents/agents/${derivedSlug.ifBlank { "<slug>" }}.md so teammates can use it via Git."
@@ -696,9 +663,8 @@ fun AgentStudioSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shapes.md)
+                            .clip(shapes.cardRow)
                             .background(colors.stratumRaised)
-                            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                             .padding(spacing.md),
                         verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
@@ -708,17 +674,23 @@ fun AgentStudioSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text("Team repository folder", style = type.labelUi, color = colors.inkPrimary)
-                            OutlinedButton(
+                            Button(
                                 onClick = { onBrowseFolder(AgentFolderPickerTarget.TEAM_PROJECT) },
                                 enabled = !form.isEditingExisting,
                                 shape = shapes.pill,
-                                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.signalCyanDim,
+                                    contentColor = colors.signalCyan,
+                                    disabledContainerColor = colors.stratumWell,
+                                    disabledContentColor = colors.inkMuted,
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
                             ) {
-                                Icon(Icons.Rounded.FolderOpen, null, tint = colors.signalCyan, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Rounded.FolderOpen, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Browse", style = type.labelSmallUi, color = colors.signalCyan)
+                                Text("Browse", style = type.labelSmallUi)
                             }
                         }
                         if (availableProjects.isNotEmpty() && !form.isEditingExisting) {
@@ -732,14 +704,8 @@ fun AgentStudioSheet(
                                     val selected = form.projectPath == proj.path
                                     Box(
                                         modifier = Modifier
-                                            .defaultMinSize(minHeight = 36.dp)
+                                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                             .clip(shapes.pill)
-                                            .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                                            .border(
-                                                spacing.hairlineWidth,
-                                                if (selected) colors.signalCyan else colors.hairline,
-                                                shapes.pill,
-                                            )
                                             .clickable {
                                                 onUpdateForm {
                                                     it.copy(
@@ -748,14 +714,23 @@ fun AgentStudioSheet(
                                                     )
                                                 }
                                             }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            .padding(vertical = 6.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(
-                                            text = proj.name.ifBlank { basenameOfPath(proj.path) },
-                                            style = type.labelSmallUi,
-                                            color = if (selected) colors.signalCyan else colors.inkPrimary,
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 36.dp)
+                                                .clip(shapes.pill)
+                                                .background(if (selected) colors.signalCyanDim else colors.stratumBase)
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = proj.name.ifBlank { basenameOfPath(proj.path) },
+                                                style = type.labelSmallUi,
+                                                color = if (selected) colors.signalCyan else colors.inkPrimary,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -812,19 +787,14 @@ fun AgentStudioSheet(
                         disabledContainerColor = colors.stratumRaised,
                         disabledContentColor = colors.inkMuted,
                     ),
-                    border = BorderStroke(
-                        spacing.hairlineWidth,
-                        if (form.goal.isNotBlank() && !form.isGeneratingDraft) colors.signalViolet else colors.hairline,
-                    ),
                     elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
                     if (form.isGeneratingDraft) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                        ExpressiveLoadingSpinner(
+                            size = 18.dp,
                             color = colors.signalViolet,
                         )
                         Spacer(Modifier.width(8.dp))
@@ -844,9 +814,8 @@ fun AgentStudioSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shapes.sm)
+                            .clip(shapes.compactRow)
                             .background(colors.signalEmeraldDim)
-                            .border(spacing.hairlineWidth, colors.signalEmerald, shapes.sm)
                             .padding(spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -895,16 +864,20 @@ fun AgentStudioSheet(
                                     Text("Clear", style = type.labelSmallUi, color = colors.inkSecondary)
                                 }
                             }
-                            OutlinedButton(
+                            Button(
                                 onClick = { onBrowseFolder(AgentFolderPickerTarget.WORKSPACE) },
                                 shape = shapes.pill,
-                                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.signalCyanDim,
+                                    contentColor = colors.signalCyan,
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
                             ) {
-                                Icon(Icons.Rounded.FolderOpen, null, tint = colors.signalCyan, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Rounded.FolderOpen, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Browse", style = type.labelSmallUi, color = colors.signalCyan)
+                                Text("Browse", style = type.labelSmallUi)
                             }
                         }
                     }
@@ -919,27 +892,30 @@ fun AgentStudioSheet(
                                 val selected = form.workspace == proj.path
                                 Box(
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 36.dp)
+                                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                         .clip(shapes.pill)
-                                        .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                                        .border(
-                                            spacing.hairlineWidth,
-                                            if (selected) colors.signalCyan else colors.hairline,
-                                            shapes.pill,
-                                        )
                                         .clickable {
                                             onUpdateForm {
                                                 it.copy(workspace = if (selected) "" else proj.path)
                                             }
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        .padding(vertical = 6.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
-                                        text = proj.name.ifBlank { basenameOfPath(proj.path) },
-                                        style = type.labelSmallUi,
-                                        color = if (selected) colors.signalCyan else colors.inkPrimary,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .clip(shapes.pill)
+                                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = proj.name.ifBlank { basenameOfPath(proj.path) },
+                                            style = type.labelSmallUi,
+                                            color = if (selected) colors.signalCyan else colors.inkPrimary,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -963,16 +939,20 @@ fun AgentStudioSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text("Extra context folders", style = type.labelSmallUi, color = colors.inkSecondary)
-                        OutlinedButton(
+                        Button(
                             onClick = { onBrowseFolder(AgentFolderPickerTarget.EXTRA_DIR) },
                             shape = shapes.pill,
-                            border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.stratumRaised,
+                                contentColor = colors.signalCyan,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
                         ) {
-                            Icon(Icons.Rounded.Add, null, tint = colors.signalCyan, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Add folder", style = type.labelSmallUi, color = colors.signalCyan)
+                            Text("Add folder", style = type.labelSmallUi)
                         }
                     }
                     if (form.extraDirs.isNotEmpty()) {
@@ -981,26 +961,33 @@ fun AgentStudioSheet(
                             verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             form.extraDirs.forEach { dir ->
-                                Row(
+                                Box(
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 36.dp)
+                                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                         .clip(shapes.pill)
-                                        .background(colors.stratumRaised)
-                                        .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
                                         .clickable {
                                             onUpdateForm { it.copy(extraDirs = it.extraDirs - dir) }
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(basenameOfPath(dir), style = type.monoMicro, color = colors.inkPrimary)
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Remove $dir",
-                                        tint = colors.inkMuted,
-                                        modifier = Modifier.size(14.dp),
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .clip(shapes.pill)
+                                            .background(colors.stratumRaised)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(basenameOfPath(dir), style = type.monoMicro, color = colors.inkPrimary)
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove $dir",
+                                            tint = colors.inkMuted,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1129,7 +1116,7 @@ fun AgentStudioSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = spacing.touchFloor)
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.stratumRaised)
                         .clickable { showLaunchDefaults = !showLaunchDefaults }
                         .padding(start = spacing.md, end = spacing.xs, top = spacing.xs, bottom = spacing.xs),
@@ -1162,9 +1149,8 @@ fun AgentStudioSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shapes.md)
+                            .clip(shapes.cardRow)
                             .background(colors.stratumWell)
-                            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                             .padding(spacing.md),
                         verticalArrangement = Arrangement.spacedBy(spacing.md),
                     ) {
@@ -1172,29 +1158,32 @@ fun AgentStudioSheet(
                             Text("Default model", style = type.labelSmallUi, color = colors.inkSecondary)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
                             ) {
                                 modelFamilies.forEach { m ->
                                     val selected = form.defaultModel == m
                                     Box(
                                         modifier = Modifier
-                                            .defaultMinSize(minHeight = 36.dp)
+                                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                                             .clip(shapes.pill)
-                                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                                            .border(
-                                                spacing.hairlineWidth,
-                                                if (selected) colors.signalCyan else colors.hairline,
-                                                shapes.pill,
-                                            )
                                             .clickable { onUpdateForm { it.copy(defaultModel = m) } }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            .padding(vertical = 6.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(
-                                            text = if (m.isBlank()) "Host default" else formatModelDisplayName(m),
-                                            style = type.labelSmallUi,
-                                            color = if (selected) colors.signalCyan else colors.inkPrimary,
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 36.dp)
+                                                .clip(shapes.pill)
+                                                .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = if (m.isBlank()) "Host default" else formatModelDisplayName(m),
+                                                style = type.labelSmallUi,
+                                                color = if (selected) colors.signalCyan else colors.inkPrimary,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1202,33 +1191,14 @@ fun AgentStudioSheet(
 
                         Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                             Text("Thinking effort", style = type.labelSmallUi, color = colors.inkSecondary)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shapes.pill)
-                                    .background(colors.stratumRaised)
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                thoughtOptions.forEach { (lvl, label) ->
-                                    val selected = form.defaultThoughtLevel == lvl
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .defaultMinSize(minHeight = 36.dp)
-                                            .clip(shapes.pill)
-                                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                                            .clickable { onUpdateForm { it.copy(defaultThoughtLevel = lvl) } },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = type.labelSmallUi,
-                                            color = if (selected) colors.signalCyan else colors.inkSecondary,
-                                        )
-                                    }
-                                }
-                            }
+                            val selectedThought = thoughtOptions.firstOrNull { it.first == form.defaultThoughtLevel } ?: thoughtOptions.first()
+                            ExpressiveConnectedSegmentedBar(
+                                options = thoughtOptions,
+                                selected = selectedThought,
+                                label = { it.second },
+                                unselectedContainerColor = colors.stratumRaised,
+                                onSelect = { (lvl, _) -> onUpdateForm { it.copy(defaultThoughtLevel = lvl) } },
+                            )
                         }
 
                         Row(
@@ -1264,9 +1234,8 @@ fun AgentStudioSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
                         .padding(spacing.md),
                 ) {
                     Text(form.formError, style = type.bodyCompact, color = colors.signalCrimson)
@@ -1291,16 +1260,22 @@ fun AgentStudioSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onDismiss,
                     enabled = !isMutating,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkSecondary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    Text("Cancel", style = type.labelUi)
                 }
                 Button(
                     onClick = onSubmit,
@@ -1318,9 +1293,8 @@ fun AgentStudioSheet(
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
                     if (isMutating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
+                        ExpressiveLoadingSpinner(
+                            size = 18.dp,
                             color = colors.inkInverse,
                         )
                         Spacer(Modifier.width(6.dp))
@@ -1352,10 +1326,9 @@ private fun AgentStudioPreviewCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shapes.md)
-            .background(colors.stratumWell)
-            .border(spacing.hairlineWidth, fg.copy(alpha = 0.45f), shapes.md)
-            .padding(spacing.md),
+            .clip(shapes.cardExpressive)
+            .background(colors.stratumRaised)
+            .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         Row(
@@ -1455,34 +1428,37 @@ private fun ResourceMultiSelectChips(
         ) {
             items.forEach { (id, display) ->
                 val selected = id in selectedIds
-                Row(
+                Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
+                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                         .clip(shapes.pill)
-                        .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                        .border(
-                            spacing.hairlineWidth,
-                            if (selected) colors.signalCyan else colors.hairline,
-                            shapes.pill,
-                        )
                         .clickable { onToggle(id) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = colors.signalCyan,
-                            modifier = Modifier.size(14.dp),
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .clip(shapes.pill)
+                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.signalCyan,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Text(
+                            text = display,
+                            style = type.labelSmallUi,
+                            color = if (selected) colors.signalCyan else colors.inkPrimary,
                         )
                     }
-                    Text(
-                        text = display,
-                        style = type.labelSmallUi,
-                        color = if (selected) colors.signalCyan else colors.inkPrimary,
-                    )
                 }
             }
         }

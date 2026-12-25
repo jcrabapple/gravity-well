@@ -75,6 +75,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserItem
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
@@ -161,6 +163,7 @@ fun SessionConsoleScreen(
     onSubmitSpokenPrompt: (spokenText: String, onError: (String) -> Unit) -> Unit = { _, _ -> },
     onAppendVoiceNotice: (label: String, message: String) -> Unit = { _, _ -> },
     onSelectAtMention: (AtMentionCandidate) -> Unit = {},
+    hostLabel: String = "",
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -541,12 +544,16 @@ fun SessionConsoleScreen(
         }
     }
 
+    val turnDiffSummary = remember(state.session.ledger, state.gitChanges) {
+        computeTurnDiffSummary(state.session.ledger, state.gitChanges)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.chassisVoid),
     ) {
-        // 1. Clean Single-Row Chat Header with Tappable Model Pill & Persistent Context Bar
+        // 1. Minimalist Chat Header with circular tonal buttons & subtle context hairline
         ConsoleTopBar(
             title = state.session.title,
             modelId = state.session.modelId,
@@ -575,8 +582,9 @@ fun SessionConsoleScreen(
             onOpenWorkspaceRules = onOpenWorkspaceRules,
             onExportMarkdown = { SessionMarkdownExporter.shareExport(context, state.session) },
             onCloseSession = onCloseSession,
+            workspaceName = state.session.cwd.takeIf { it.isNotBlank() }?.let(::basenameOfPath),
+            hostLabel = hostLabel,
         )
-        HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
 
         // 2. Active Subagent / Swarm Strip (shown only when child workers are present)
         if (state.session.swarmWorkers.isNotEmpty()) {
@@ -677,7 +685,6 @@ fun SessionConsoleScreen(
                                 modifier = Modifier
                                     .clip(shapes.pill)
                                     .background(colors.stratumBase)
-                                    .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Text(
@@ -729,6 +736,14 @@ fun SessionConsoleScreen(
                             is LedgerItem.SystemNotice -> SystemNoticeStratum(entry)
                         }
                     }
+                    if (!state.session.isTurnActive && turnDiffSummary != null) {
+                        item(key = "__turn_files_changed_card__") {
+                            TurnFilesChangedCard(
+                                summary = turnDiffSummary,
+                                onClick = onOpenChanges,
+                            )
+                        }
+                    }
                     item(key = LEDGER_BOTTOM_ANCHOR_KEY) {
                         val lastItem = state.session.ledger.lastOrNull()
                         val lastToolActive = lastItem is LedgerItem.ToolCallBlock &&
@@ -750,10 +765,9 @@ fun SessionConsoleScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
+                                ExpressiveLoadingSpinner(
                                     color = colors.signalCyan,
+                                    size = 16.dp,
                                 )
                                 Text(
                                     text = label,
@@ -796,36 +810,27 @@ fun SessionConsoleScreen(
                     .align(Alignment.BottomEnd)
                     .padding(spacing.lg),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(spacing.touchFloor)
-                        .clip(CircleShape)
-                        .background(colors.stratumRaised)
-                        .border(spacing.hairlineWidth, colors.hairlineStrong, CircleShape)
-                        .clickable {
-                            uiScope.launch {
-                                if (state.session.ledger.isNotEmpty()) {
-                                    stickToBottom = true
-                                    programmaticScrollDepth++
-                                    try {
-                                        listState.animateScrollToItem(
-                                            ConsoleScrollPolicy.bottomAnchorIndex(state.session.ledger.size),
-                                        )
-                                    } finally {
-                                        programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
-                                    }
+                ExpressiveCircleIconButton(
+                    icon = Icons.Rounded.ArrowDownward,
+                    contentDescription = "Jump to latest message",
+                    containerColor = colors.stratumRaised,
+                    contentColor = colors.inkPrimary,
+                    onClick = {
+                        uiScope.launch {
+                            if (state.session.ledger.isNotEmpty()) {
+                                stickToBottom = true
+                                programmaticScrollDepth++
+                                try {
+                                    listState.animateScrollToItem(
+                                        ConsoleScrollPolicy.bottomAnchorIndex(state.session.ledger.size),
+                                    )
+                                } finally {
+                                    programmaticScrollDepth = (programmaticScrollDepth - 1).coerceAtLeast(0)
                                 }
                             }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDownward,
-                        contentDescription = "Jump to latest message",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                        }
+                    },
+                )
             }
         }
 
@@ -850,35 +855,6 @@ fun SessionConsoleScreen(
                 onResolve = { action ->
                     onResolveQuestion(qst.requestId, action)
                 },
-            )
-        }
-
-        // 4b. Live Agent Step Checklist (from update_steps tool calls)
-        if (
-            state.session.planSteps.isNotEmpty() &&
-            (state.session.isTurnActive || state.session.planSteps.any { it.status == "in_progress" || it.status == "pending" })
-        ) {
-            LiveStepChecklistBar(
-                steps = state.session.planSteps,
-                expanded = stepsChecklistExpanded,
-                onToggleExpanded = { stepsChecklistExpanded = !stepsChecklistExpanded },
-            )
-        }
-
-        // 5. Queued Follow-Up Tray
-        if (state.session.queuedFollowups.isNotEmpty() || state.session.queuePaused) {
-            QueuedFollowupTray(
-                items = state.session.queuedFollowups,
-                queuePaused = state.session.queuePaused,
-                editingItemId = state.editingQueueItemId,
-                editingText = state.editingQueueText,
-                onResumeQueue = onResumeQueue,
-                onStartEdit = onStartEditQueueItem,
-                onUpdateEditText = onUpdateEditQueueText,
-                onSaveEdit = onSaveEditQueueItem,
-                onCancelEdit = onCancelEditQueueItem,
-                onDelete = onDeleteQueueItem,
-                onSendNow = onSendQueueItemNow,
             )
         }
 
@@ -966,7 +942,7 @@ fun SessionConsoleScreen(
             )
         }
 
-        // 6. Two-Tier Rounded Chat Composer Dock
+        // 6. Unified Expressive Bottom Dock (Steps + Queue + Composer)
         ThumbZoneComposerDock(
             draftText = state.draftText,
             draftCursorIndex = state.draftCursorIndex,
@@ -990,6 +966,21 @@ fun SessionConsoleScreen(
             onToggleVoiceMode = { requestOrRunMicAction("voice") },
             onOpenFullscreenComposer = { showFullscreenComposer = true },
             onSubmit = onSubmitPrompt,
+            planSteps = state.session.planSteps,
+            stepsExpanded = stepsChecklistExpanded,
+            onToggleStepsExpanded = { stepsChecklistExpanded = !stepsChecklistExpanded },
+            queuedFollowups = state.session.queuedFollowups,
+            queuePaused = state.session.queuePaused,
+            editingQueueItemId = state.editingQueueItemId,
+            editingQueueText = state.editingQueueText,
+            onResumeQueue = onResumeQueue,
+            onStartEditQueueItem = onStartEditQueueItem,
+            onUpdateEditQueueText = onUpdateEditQueueText,
+            onSaveEditQueueItem = onSaveEditQueueItem,
+            onCancelEditQueueItem = onCancelEditQueueItem,
+            onDeleteQueueItem = onDeleteQueueItem,
+            onSendQueueItemNow = onSendQueueItemNow,
+            onOpenCodeSearch = onOpenCodeSearch,
         )
     }
 
@@ -1315,9 +1306,8 @@ fun ConsoleQuickAttachBay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = spacing.touchFloor)
-                                .clip(shapes.md)
+                                .clip(shapes.cardRow)
                                 .background(colors.stratumBase)
-                                .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                                 .clickable { onAttachSession(item.sessionId) }
                                 .padding(horizontal = spacing.lg, vertical = spacing.md),
                             verticalAlignment = Alignment.CenterVertically,

@@ -1,8 +1,6 @@
 package us.snakepit.gravitywell.ui.actions
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +23,14 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -60,6 +58,8 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.groupedItemShape
 
 private val CRON_PRESETS: List<Pair<String, String>> = listOf(
     "Daily 07:00" to "0 7 * * *",
@@ -135,9 +135,8 @@ fun ActionJobEditorSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
                         .padding(start = spacing.md, end = spacing.xs, top = spacing.xs, bottom = spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -174,44 +173,32 @@ fun ActionJobEditorSheet(
 
             // Trigger type selector
             Text("Trigger", style = type.labelUi, color = colors.inkSecondary)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shapes.pill)
-                    .background(colors.stratumRaised)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                listOf("cron" to "Cron", "once" to "Once", "manual" to "Manual", "webhook" to "Hook").forEach { (trig, label) ->
-                    val sel = form.triggerType == trig
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                            .clip(shapes.pill)
-                            .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
-                            .clickable(role = Role.Tab) {
-                                onUpdateForm { cur ->
-                                    if (trig == "once" && cur.runAt.isBlank()) {
-                                        val defaultOnce = ZonedDateTime.now(localZone)
-                                            .plusHours(1)
-                                            .withMinute(0)
-                                            .withSecond(0)
-                                            .withNano(0)
-                                            .toInstant()
-                                            .toString()
-                                        cur.copy(triggerType = trig, runAt = defaultOnce)
-                                    } else {
-                                        cur.copy(triggerType = trig)
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(label, style = type.labelSmallUi, color = if (sel) colors.signalCyan else colors.inkSecondary)
-                    }
-                }
+            val triggerOptions = remember {
+                listOf("cron" to "Cron", "once" to "Once", "manual" to "Manual", "webhook" to "Hook")
             }
+            val selectedTrigger = triggerOptions.firstOrNull { it.first == form.triggerType } ?: triggerOptions.first()
+            ExpressiveConnectedSegmentedBar(
+                options = triggerOptions,
+                selected = selectedTrigger,
+                label = { it.second },
+                unselectedContainerColor = colors.stratumRaised,
+                onSelect = { (trig, _) ->
+                    onUpdateForm { cur ->
+                        if (trig == "once" && cur.runAt.isBlank()) {
+                            val defaultOnce = ZonedDateTime.now(localZone)
+                                .plusHours(1)
+                                .withMinute(0)
+                                .withSecond(0)
+                                .withNano(0)
+                                .toInstant()
+                                .toString()
+                            cur.copy(triggerType = trig, runAt = defaultOnce)
+                        } else {
+                            cur.copy(triggerType = trig)
+                        }
+                    }
+                },
+            )
 
             if (form.triggerType == "cron") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
@@ -230,11 +217,6 @@ fun ActionJobEditorSheet(
                                     .defaultMinSize(minHeight = 36.dp)
                                     .clip(shapes.pill)
                                     .background(if (active) colors.signalCyanDim else colors.stratumRaised)
-                                    .border(
-                                        spacing.hairlineWidth,
-                                        if (active) colors.signalCyan else colors.hairline,
-                                        shapes.pill,
-                                    )
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -294,10 +276,14 @@ fun ActionJobEditorSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = { showDatePicker = true },
                             shape = shapes.pill,
-                            border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.stratumRaised,
+                                contentColor = colors.inkPrimary,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = spacing.touchFloor),
@@ -311,10 +297,14 @@ fun ActionJobEditorSheet(
                             Spacer(Modifier.width(6.dp))
                             Text(dateLabel, style = type.labelSmallUi, color = colors.inkPrimary)
                         }
-                        OutlinedButton(
+                        Button(
                             onClick = { showTimePicker = true },
                             shape = shapes.pill,
-                            border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.stratumRaised,
+                                contentColor = colors.inkPrimary,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = spacing.touchFloor),
@@ -342,9 +332,8 @@ fun ActionJobEditorSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.stratumWell)
-                        .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                         .padding(spacing.md),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
@@ -406,39 +395,17 @@ fun ActionJobEditorSheet(
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 Text("Reasoning", style = type.labelUi, color = colors.inkSecondary)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    listOf("low" to "Low", "medium" to "Med", "high" to "High", "xhigh" to "XHigh").forEach { (lvl, label) ->
-                        val sel = form.thoughtLevel == lvl
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                                .clip(shapes.pill)
-                                .clickable { onUpdateForm { it.copy(thoughtLevel = lvl) } }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 36.dp)
-                                    .clip(shapes.pill)
-                                    .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
-                                    .border(spacing.hairlineWidth, if (sel) colors.signalCyan else colors.hairline, shapes.pill),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = type.labelSmallUi,
-                                    color = if (sel) colors.signalCyan else colors.inkSecondary,
-                                )
-                            }
-                        }
-                    }
+                val reasoningOptions = remember {
+                    listOf("low" to "Low", "medium" to "Med", "high" to "High", "xhigh" to "XHigh")
                 }
+                val selectedReasoning = reasoningOptions.firstOrNull { it.first == form.thoughtLevel } ?: reasoningOptions[2]
+                ExpressiveConnectedSegmentedBar(
+                    options = reasoningOptions,
+                    selected = selectedReasoning,
+                    label = { it.second },
+                    unselectedContainerColor = colors.stratumRaised,
+                    onSelect = { (lvl, _) -> onUpdateForm { it.copy(thoughtLevel = lvl) } },
+                )
             }
 
             // Session Mode
@@ -447,39 +414,17 @@ fun ActionJobEditorSheet(
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 Text("Session mode", style = type.labelUi, color = colors.inkSecondary)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    listOf("ephemeral" to "Ephemeral", "rolling" to "Rolling").forEach { (id, label) ->
-                        val sel = form.sessionMode == id
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                                .clip(shapes.pill)
-                                .clickable { onUpdateForm { it.copy(sessionMode = id) } }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 36.dp)
-                                    .clip(shapes.pill)
-                                    .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
-                                    .border(spacing.hairlineWidth, if (sel) colors.signalCyan else colors.hairline, shapes.pill),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = type.labelSmallUi,
-                                    color = if (sel) colors.signalCyan else colors.inkSecondary,
-                                )
-                            }
-                        }
-                    }
+                val sessionModeOptions = remember {
+                    listOf("ephemeral" to "Ephemeral", "rolling" to "Rolling")
                 }
+                val selectedSessionMode = sessionModeOptions.firstOrNull { it.first == form.sessionMode } ?: sessionModeOptions.first()
+                ExpressiveConnectedSegmentedBar(
+                    options = sessionModeOptions,
+                    selected = selectedSessionMode,
+                    label = { it.second },
+                    unselectedContainerColor = colors.stratumRaised,
+                    onSelect = { (id, _) -> onUpdateForm { it.copy(sessionMode = id) } },
+                )
             }
 
             // Quota Floor Thresholds
@@ -513,18 +458,30 @@ fun ActionJobEditorSheet(
 
             // Permission Policy
             Text("PERMISSION POLICY", style = type.labelTelemetry, color = colors.inkSecondary)
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                PERMISSION_POLICIES.forEach { (id, title, subtitle) ->
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                PERMISSION_POLICIES.forEachIndexed { index, (id, title, subtitle) ->
                     val sel = form.permissionPolicy == id
                     val accent = if (id == "unrestricted") colors.signalCrimson else colors.signalCyan
+                    val rowBg = when {
+                        sel && id == "unrestricted" -> colors.signalCrimsonDim
+                        sel -> colors.signalCyanDim
+                        else -> colors.stratumRaised
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shapes.sm)
-                            .background(if (sel) colors.stratumRaised else colors.chassisVoid)
-                            .border(spacing.hairlineWidth, if (sel) accent else colors.hairline, shapes.sm)
+                            .clip(
+                                groupedItemShape(
+                                    index = index,
+                                    count = PERMISSION_POLICIES.size,
+                                    outerRadius = 20.dp,
+                                    innerRadius = 6.dp,
+                                ),
+                            )
+                            .background(rowBg)
                             .clickable { onUpdateForm { it.copy(permissionPolicy = id) } }
-                            .padding(spacing.sm),
+                            .padding(horizontal = spacing.md, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(title, style = type.labelUi, color = if (sel) accent else colors.inkPrimary)
                         Text(subtitle, style = type.monoMicro, color = colors.inkMuted)
@@ -559,7 +516,6 @@ fun ActionJobEditorSheet(
                                 .defaultMinSize(minHeight = 36.dp)
                                 .clip(shapes.pill)
                                 .background(if (sel) colors.signalCyanDim else colors.stratumRaised)
-                                .border(spacing.hairlineWidth, if (sel) colors.signalCyan else colors.hairline, shapes.pill)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -622,7 +578,8 @@ fun ActionJobEditorSheet(
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            containerColor = colors.stratumBase,
+            containerColor = colors.stratumRaised,
+            shape = shapes.cardExpressive,
             tonalElevation = 0.dp,
             title = { Text("Select run time", style = type.titleBar, color = colors.inkPrimary) },
             text = { TimePicker(state = timePickerState) },

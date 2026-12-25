@@ -1,7 +1,6 @@
 package us.snakepit.gravitywell.ui.actions
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,10 +42,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
@@ -77,6 +74,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
+import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
 import us.snakepit.gravitywell.ui.console.ConsoleMarkdownParser
 import us.snakepit.gravitywell.ui.console.DiffEngine
 import us.snakepit.gravitywell.ui.console.DiffLineKind
@@ -190,7 +191,6 @@ fun ActionsScreen(
                         StatusBanner(
                             text = state.errorBanner,
                             bg = colors.signalCrimsonDim,
-                            border = colors.signalCrimson,
                             ink = colors.signalCrimson,
                             onDismiss = onDismissBanners,
                         )
@@ -198,7 +198,6 @@ fun ActionsScreen(
                         StatusBanner(
                             text = state.noticeBanner,
                             bg = colors.signalEmeraldDim,
-                            border = colors.signalEmerald,
                             ink = colors.signalEmerald,
                             onDismiss = onDismissBanners,
                         )
@@ -326,7 +325,8 @@ fun ActionsScreen(
     state.confirmDeleteJob?.let { target ->
         AlertDialog(
             onDismissRequest = onCancelDeleteJob,
-            containerColor = colors.stratumBase,
+            containerColor = colors.stratumRaised,
+            shape = shapes.cardExpressive,
             title = { Text("Delete Action?", style = type.titleBar, color = colors.inkPrimary) },
             text = {
                 Text(
@@ -374,7 +374,8 @@ fun ActionsScreen(
     state.confirmRemoveBundle?.let { target ->
         AlertDialog(
             onDismissRequest = onCancelRemoveBundle,
-            containerColor = colors.stratumBase,
+            containerColor = colors.stratumRaised,
+            shape = shapes.cardExpressive,
             title = { Text("Remove bundle items?", style = type.titleBar, color = colors.inkPrimary) },
             text = {
                 Text(
@@ -399,7 +400,8 @@ fun ActionsScreen(
     state.confirmDeleteCustomBundle?.let { target ->
         AlertDialog(
             onDismissRequest = onCancelDeleteCustomBundle,
-            containerColor = colors.stratumBase,
+            containerColor = colors.stratumRaised,
+            shape = shapes.cardExpressive,
             title = { Text("Delete custom bundle?", style = type.titleBar, color = colors.inkPrimary) },
             text = {
                 Text(
@@ -441,9 +443,8 @@ private fun ActionsDisabledCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(shapes.md)
+                .clip(shapes.cardExpressive)
                 .background(colors.stratumBase)
-                .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                 .padding(spacing.lg),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
@@ -465,9 +466,8 @@ private fun ActionsDisabledCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
+                    .clip(shapes.compactRow)
                     .background(colors.stratumWell)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                     .padding(spacing.md),
             ) {
                 Text(
@@ -495,8 +495,6 @@ private fun ActionsSubTabBar(
     onPrimaryAddClick: () -> Unit,
 ) {
     val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
 
     Row(
@@ -507,73 +505,33 @@ private fun ActionsSubTabBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(shapes.pill)
-                .background(colors.stratumBase)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            ActionsSubTab.entries.forEach { tab ->
-                val selected = tab == active
-                val count = when (tab) {
+        ExpressiveConnectedSegmentedBar(
+            options = ActionsSubTab.entries,
+            selected = active,
+            label = { it.label },
+            onSelect = onSelect,
+            badgeCount = { tab ->
+                when (tab) {
                     ActionsSubTab.INBOX -> summary.unreadInbox
                     ActionsSubTab.JOBS -> summary.enabledJobs
                     ActionsSubTab.BUNDLES -> installedBundlesCount
                     ActionsSubTab.ISSUES -> summary.issuesCount
                 }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                        .clip(shapes.pill)
-                        .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                        .clickable(role = Role.Tab) { onSelect(tab) }
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = tab.label,
-                        style = type.labelSmallUi,
-                        color = if (selected) colors.signalCyan else colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (count > 0) {
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = count.toString(),
-                            style = type.monoMicro,
-                            color = when {
-                                tab == ActionsSubTab.ISSUES -> colors.signalCrimson
-                                selected -> colors.signalCyan
-                                else -> colors.inkSecondary
-                            },
-                        )
-                    }
-                }
-            }
-        }
+            },
+            badgeColor = { tab ->
+                if (tab == ActionsSubTab.ISSUES) colors.signalCrimson else null
+            },
+            modifier = Modifier.weight(1f),
+        )
 
         if (actionsEnabled || active == ActionsSubTab.BUNDLES) {
-            Box(
-                modifier = Modifier
-                    .size(spacing.touchFloor)
-                    .clip(CircleShape)
-                    .background(colors.signalCyanDim)
-                    .border(spacing.hairlineWidth, colors.signalCyan, CircleShape)
-                    .clickable(role = Role.Button, onClick = onPrimaryAddClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = if (active == ActionsSubTab.BUNDLES) "Pack custom bundle" else "New action",
-                    tint = colors.signalCyan,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            ExpressiveCircleIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = if (active == ActionsSubTab.BUNDLES) "Pack custom bundle" else "New action",
+                onClick = onPrimaryAddClick,
+                containerColor = colors.signalCyanDim,
+                contentColor = colors.signalCyan,
+            )
         }
     }
 }
@@ -582,28 +540,37 @@ private fun ActionsSubTabBar(
 private fun StatusBanner(
     text: String,
     bg: Color,
-    border: Color,
     ink: Color,
     onDismiss: () -> Unit,
 ) {
     val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(bg)
-            .border(spacing.hairlineWidth, border)
-            .padding(horizontal = spacing.lg, vertical = spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = spacing.md, vertical = spacing.xs),
     ) {
-        Text(
-            text = text,
-            style = type.bodyCompact,
-            color = ink,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onDismiss) {
-            Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = ink)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shapes.compactRow)
+                .background(bg)
+                .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                style = type.bodyCompact,
+                color = ink,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = ink)
+            }
         }
     }
 }
@@ -633,7 +600,6 @@ private fun InboxSearchAndFilters(
                 .defaultMinSize(minHeight = spacing.touchFloor)
                 .clip(shapes.pill)
                 .background(colors.stratumBase)
-                .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
                 .padding(horizontal = spacing.md, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
@@ -683,11 +649,6 @@ private fun InboxSearchAndFilters(
                             .defaultMinSize(minHeight = 36.dp)
                             .clip(shapes.pill)
                             .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                            .border(
-                                spacing.hairlineWidth,
-                                if (selected) colors.signalCyan else colors.hairline,
-                                shapes.pill,
-                            )
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -734,7 +695,12 @@ private fun InboxRunsList(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = spacing.md, end = spacing.md, top = spacing.xs, bottom = spacing.xxl),
+        contentPadding = PaddingValues(
+            start = spacing.md,
+            end = spacing.md,
+            top = spacing.xs,
+            bottom = spacing.xxl + LocalBottomNavigationInset.current,
+        ),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         items(runs, key = { it.runId }) { run ->
@@ -750,25 +716,30 @@ private fun InboxRunsList(
                 else -> colors.inkMuted to run.status
             }
             val selected = run.runId == selectedRunId
+            val selectedBorder = if (selected) {
+                Modifier.border(
+                    width = spacing.hairlineWidth,
+                    color = colors.signalCyan.copy(alpha = 0.45f),
+                    shape = shapes.cardRow,
+                )
+            } else {
+                Modifier
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.md)
+                    .clip(shapes.cardRow)
                     .background(if (selected) colors.stratumRaised else colors.stratumBase)
-                    .border(
-                        width = spacing.hairlineWidth,
-                        color = if (selected) colors.signalCyan else colors.hairline,
-                        shape = shapes.md,
-                    )
+                    .then(selectedBorder)
                     .clickable { onOpenRun(run.runId) }
-                    .padding(horizontal = spacing.lg, vertical = 12.dp),
+                    .padding(horizontal = spacing.lg, vertical = 14.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
                 Box(
                     modifier = Modifier
                         .padding(top = 7.dp)
-                        .size(9.dp)
+                        .size(8.dp)
                         .clip(CircleShape)
                         .background(dotColor)
                         .semantics {
@@ -917,7 +888,12 @@ private fun JobsListPane(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = spacing.md, end = spacing.md, top = spacing.xs, bottom = spacing.xxl),
+        contentPadding = PaddingValues(
+            start = spacing.md,
+            end = spacing.md,
+            top = spacing.xs,
+            bottom = spacing.xxl + LocalBottomNavigationInset.current,
+        ),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         items(jobs, key = { it.jobId }) { job ->
@@ -932,10 +908,9 @@ private fun JobsListPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.md)
+                    .clip(shapes.cardRow)
                     .background(colors.stratumBase)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-                    .padding(start = spacing.lg, end = spacing.sm, top = 12.dp, bottom = 8.dp),
+                    .padding(start = spacing.lg, end = spacing.sm, top = 14.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
@@ -945,7 +920,7 @@ private fun JobsListPane(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(dotColor)
                             .semantics { contentDescription = "Action status: $statusDesc" },
@@ -1002,18 +977,31 @@ private fun JobsListPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = { onRunNow(job) },
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                            .clip(shapes.pill)
+                            .clickable(role = Role.Button) { onRunNow(job) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = colors.signalEmerald,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Run now", style = type.labelUi, color = colors.signalEmerald)
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(shapes.pill)
+                                .background(colors.signalEmeraldDim)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = colors.signalEmerald,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text("Run now", style = type.labelUi, color = colors.signalEmerald)
+                        }
                     }
 
                     Box {
@@ -1030,14 +1018,9 @@ private fun JobsListPane(
                                 tint = colors.inkSecondary,
                             )
                         }
-                        DropdownMenu(
+                        ExpressiveDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
-                            containerColor = colors.stratumRaised,
-                            tonalElevation = spacing.elevationZero,
-                            shadowElevation = spacing.elevationZero,
-                            shape = shapes.md,
-                            border = BorderStroke(spacing.hairlineWidth, colors.hairline),
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Edit action", style = type.bodyCompact, color = colors.inkPrimary) },
@@ -1095,7 +1078,12 @@ private fun IssuesListPane(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = spacing.md, end = spacing.md, top = spacing.xs, bottom = spacing.xxl),
+        contentPadding = PaddingValues(
+            start = spacing.md,
+            end = spacing.md,
+            top = spacing.xs,
+            bottom = spacing.xxl + LocalBottomNavigationInset.current,
+        ),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         if (brokenJobs.isNotEmpty()) {
@@ -1111,9 +1099,8 @@ private fun IssuesListPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.md)
+                        .clip(shapes.cardRow)
                         .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.md)
                         .padding(spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -1162,9 +1149,8 @@ private fun IssuesListPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.md)
+                        .clip(shapes.cardRow)
                         .background(colors.stratumBase)
-                        .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                         .clickable { onOpenRun(run.runId) }
                         .padding(spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1258,14 +1244,17 @@ private fun ActionReportDetailPane(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.stratumBase)
+                .background(colors.chassisVoid)
                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             if (showBackButton) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = colors.inkPrimary)
-                }
+                ExpressiveCircleIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                )
             }
             Column(modifier = Modifier.weight(1f).padding(horizontal = spacing.xs)) {
                 Text(run.jobName, style = type.titleBar, color = colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1278,55 +1267,34 @@ private fun ActionReportDetailPane(
                 )
             }
             if (run.status in listOf("running", "queued", "awaiting_approval")) {
-                IconButton(onClick = onCancel) {
-                    Icon(Icons.Rounded.Stop, contentDescription = "Cancel run", tint = colors.signalCrimson)
-                }
+                ExpressiveCircleIconButton(
+                    icon = Icons.Rounded.Stop,
+                    contentDescription = "Cancel run",
+                    onClick = onCancel,
+                    containerColor = colors.signalCrimsonDim,
+                    contentColor = colors.signalCrimson,
+                )
             }
         }
-        HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
 
         // Report vs Diff toggle when diff exists
         if (parsedDiff != null) {
-            Row(
+            ExpressiveConnectedSegmentedBar(
+                options = ReportViewMode.entries,
+                selected = viewMode,
+                label = { m ->
+                    if (m == ReportViewMode.DIFF) {
+                        "Diff (+${parsedDiff.addedCount} -${parsedDiff.removedCount})"
+                    } else {
+                        "Report"
+                    }
+                },
+                onSelect = onSetViewMode,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.stratumRaised)
+                    .background(colors.chassisVoid)
                     .padding(horizontal = spacing.lg, vertical = spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                ReportViewMode.entries.forEach { m ->
-                    val active = m == viewMode
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                            .clip(shapes.pill)
-                            .clickable(role = Role.Tab) { onSetViewMode(m) }
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 36.dp)
-                                .clip(shapes.pill)
-                                .background(if (active) colors.signalCyanDim else colors.stratumBase)
-                                .border(spacing.hairlineWidth, if (active) colors.signalCyan else colors.hairline, shapes.pill)
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (m == ReportViewMode.DIFF) {
-                                    "Diff (+${parsedDiff.addedCount} -${parsedDiff.removedCount})"
-                                } else {
-                                    "Report"
-                                },
-                                style = type.labelSmallUi,
-                                color = if (active) colors.signalCyan else colors.inkSecondary,
-                            )
-                        }
-                    }
-                }
-            }
-            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+            )
         }
 
         // Body
@@ -1341,9 +1309,8 @@ private fun ActionReportDetailPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
                         .padding(spacing.md),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -1362,9 +1329,8 @@ private fun ActionReportDetailPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.stratumWell)
-                        .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                         .padding(spacing.md),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -1383,9 +1349,8 @@ private fun ActionReportDetailPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.stratumWell)
-                        .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                         .horizontalScroll(rememberScrollState()),
                 ) {
                     parsedDiff.hunks.forEach { hunk ->
@@ -1426,66 +1391,70 @@ private fun ActionReportDetailPane(
             }
         }
 
-        HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-
-        // Bottom Action Bar
-        Row(
+        // Bottom Floating Expressive Dock
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.stratumBase)
-                .padding(horizontal = spacing.md, vertical = spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .background(colors.chassisVoid)
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                IconButton(
-                    onClick = onToggleStar,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(
-                        imageVector = if (run.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shapes.dock)
+                    .background(colors.stratumBase)
+                    .border(spacing.hairlineWidth, colors.hairline, shapes.dock)
+                    .padding(horizontal = spacing.sm, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ExpressiveCircleIconButton(
+                        icon = if (run.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         contentDescription = "Star",
-                        tint = if (run.isStarred) colors.signalAmber else colors.inkSecondary,
+                        onClick = onToggleStar,
+                        containerColor = if (run.isStarred) colors.signalAmberDim else colors.stratumRaised,
+                        contentColor = if (run.isStarred) colors.signalAmber else colors.inkSecondary,
+                    )
+                    ExpressiveCircleIconButton(
+                        icon = Icons.Rounded.Archive,
+                        contentDescription = "Archive",
+                        onClick = onToggleArchive,
+                        contentColor = colors.inkSecondary,
+                    )
+                    ExpressiveCircleIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Re-run job",
+                        onClick = onRetry,
+                        contentColor = colors.inkSecondary,
                     )
                 }
-                IconButton(
-                    onClick = onToggleArchive,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(Icons.Rounded.Archive, contentDescription = "Archive", tint = colors.inkSecondary)
-                }
-                IconButton(
-                    onClick = onRetry,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Re-run job", tint = colors.inkSecondary)
-                }
-            }
 
-            if (!run.sessionId.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                        .clip(shapes.pill)
-                        .background(colors.signalCyan)
-                        .clickable(role = Role.Button, onClick = onContinueInChat)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Chat,
-                        contentDescription = null,
-                        tint = colors.inkInverse,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Continue in chat",
-                        style = type.labelUi,
-                        color = colors.inkInverse,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (!run.sessionId.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                            .clip(shapes.pill)
+                            .background(colors.signalCyan)
+                            .clickable(role = Role.Button, onClick = onContinueInChat)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Chat,
+                            contentDescription = null,
+                            tint = colors.inkInverse,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Continue in chat",
+                            style = type.labelUi,
+                            color = colors.inkInverse,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

@@ -288,9 +288,8 @@ fun GitChangesReviewSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(shapes.sm)
-                                    .background(colors.stratumRaised)
-                                    .border(spacing.hairlineWidth, colors.hairline, shapes.sm),
+                                    .clip(shapes.cardRow)
+                                    .background(colors.stratumRaised),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -682,12 +681,12 @@ fun SideQuestionFloatingCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .clip(shapes.md)
-            .background(colors.stratumBase)
+            .clip(shapes.cardExpressive)
+            .background(colors.stratumRaised)
             .border(
                 spacing.hairlineWidth,
-                if (record.isError) colors.signalCrimson else colors.signalViolet,
-                shapes.md,
+                if (record.isError) colors.signalCrimson.copy(alpha = 0.65f) else colors.hairline,
+                shapes.cardExpressive,
             )
             .padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -950,9 +949,8 @@ fun SwarmBoardSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(shapes.sm)
+                                        .clip(shapes.cardRow)
                                         .background(colors.stratumRaised)
-                                        .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                                         .clickable { onJumpToWorkerTool(w) }
                                         .padding(horizontal = spacing.md, vertical = spacing.sm),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -988,9 +986,8 @@ fun SwarmBoardSheet(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(shapes.sm)
+                                        .clip(shapes.cardRow)
                                         .background(colors.stratumRaised)
-                                        .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                                         .clickable { onOpenSubagentTranscript(sub.conversationId) }
                                         .padding(horizontal = spacing.md, vertical = spacing.sm),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1153,13 +1150,8 @@ fun TurnOutlineSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(shapes.md)
-                                .background(if (isActive) colors.signalCyanDim else colors.stratumWell)
-                                .border(
-                                    width = spacing.hairlineWidth,
-                                    color = if (isActive) colors.signalCyan else colors.hairline,
-                                    shape = shapes.md,
-                                )
+                                .clip(shapes.cardRow)
+                                .background(if (isActive) colors.signalCyanDim else colors.stratumRaised)
                                 .clickable { onSelectTurn(turn) }
                                 .padding(horizontal = spacing.md, vertical = spacing.sm),
                             verticalAlignment = Alignment.Top,

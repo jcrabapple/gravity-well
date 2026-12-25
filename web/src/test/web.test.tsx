@@ -582,9 +582,16 @@ describe('reduceEventsToTimeline', () => {
     mermaidInitMock.mockClear();
     mermaidRenderMock.mockClear();
 
+    expect(getNextAppTheme('obsidian')).toBe('gravity-well');
     expect(getNextAppTheme('gravity-well')).toBe('antigravity-dark');
     expect(getNextAppTheme('antigravity-dark')).toBe('antigravity-light');
-    expect(getNextAppTheme('antigravity-light')).toBe('gravity-well');
+    expect(getNextAppTheme('antigravity-light')).toBe('obsidian');
+
+    applyTheme('gravity-well', true);
+    expect(document.documentElement.dataset.theme).toBe('gravity-well');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('gravity-well');
+    expect(loadStoredTheme()).toBe('gravity-well');
 
     applyTheme('antigravity-dark', true);
     expect(document.documentElement.dataset.theme).toBe('antigravity-dark');
@@ -611,7 +618,7 @@ describe('reduceEventsToTimeline', () => {
     });
 
     // Reset back to default theme for subsequent tests
-    applyTheme('gravity-well', true);
+    applyTheme('obsidian', true);
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });

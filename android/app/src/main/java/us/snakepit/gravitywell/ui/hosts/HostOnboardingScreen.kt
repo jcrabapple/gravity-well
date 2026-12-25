@@ -1,8 +1,6 @@
 package us.snakepit.gravitywell.ui.hosts
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,13 +36,10 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -58,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -71,6 +67,9 @@ import us.snakepit.gravitywell.net.VerificationLegId
 import us.snakepit.gravitywell.net.VerificationLegState
 import us.snakepit.gravitywell.net.VerificationLegStatus
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.groupedItemShape
 
 @Composable
 fun HostOnboardingScreen(
@@ -143,7 +142,7 @@ fun HostOnboardingScreen(
                 Column {
                     Text(
                         text = if (state.editingHostId != null) "Re-verify host" else "Connect to Antigravity",
-                        style = type.headlineSection,
+                        style = type.headlineScreen,
                         color = colors.inkPrimary,
                     )
                     Text(
@@ -154,16 +153,12 @@ fun HostOnboardingScreen(
                 }
             }
             if (onCancel != null) {
-                IconButton(
+                ExpressiveCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close host setup",
                     onClick = onCancel,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close host setup",
-                        tint = colors.inkSecondary,
-                    )
-                }
+                    contentColor = colors.inkSecondary,
+                )
             }
         }
 
@@ -177,10 +172,9 @@ fun HostOnboardingScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.md)
+                    .clip(shapes.cardExpressive)
                     .background(colors.stratumBase)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.md)
-                    .padding(spacing.md),
+                    .padding(spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 Text(
@@ -202,6 +196,7 @@ fun HostOnboardingScreen(
                             onClick = onScanPairingQr,
                             enabled = !state.isRedeemingPairing && !state.isRunningPreflight,
                             shape = shapes.pill,
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.signalCyan,
                                 contentColor = colors.inkInverse,
@@ -213,9 +208,8 @@ fun HostOnboardingScreen(
                                 .defaultMinSize(minHeight = spacing.touchFloor),
                         ) {
                             if (state.isRedeemingPairing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
+                                ExpressiveLoadingSpinner(
+                                    size = 18.dp,
                                     color = colors.inkInverse,
                                 )
                                 Spacer(modifier = Modifier.width(spacing.xs))
@@ -232,14 +226,20 @@ fun HostOnboardingScreen(
                         }
                     }
                     if (onSubmitPairingUri != null) {
-                        OutlinedButton(
+                        Button(
                             onClick = {
                                 pairingUriDraft = ""
                                 showPastePairingDialog = true
                             },
                             enabled = !state.isRedeemingPairing && !state.isRunningPreflight,
                             shape = shapes.pill,
-                            border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.stratumRaised,
+                                contentColor = colors.inkPrimary,
+                                disabledContainerColor = colors.stratumWell,
+                                disabledContentColor = colors.inkMuted,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = spacing.touchFloor),
@@ -251,7 +251,7 @@ fun HostOnboardingScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(spacing.xs))
-                            Text("Paste link", style = type.labelUi, color = colors.inkPrimary)
+                            Text("Paste link", style = type.labelUi)
                         }
                     }
                 }
@@ -259,7 +259,6 @@ fun HostOnboardingScreen(
                     DiagnosticNoticeBanner(
                         text = state.pairingStatusMessage,
                         bgColor = colors.signalCyanDim,
-                        borderColor = colors.signalCyan,
                         inkColor = colors.signalCyan,
                     )
                 }
@@ -267,7 +266,6 @@ fun HostOnboardingScreen(
                     DiagnosticNoticeBanner(
                         text = state.pairingError,
                         bgColor = colors.signalCrimsonDim,
-                        borderColor = colors.signalCrimson,
                         inkColor = colors.signalCrimson,
                     )
                 }
@@ -279,6 +277,7 @@ fun HostOnboardingScreen(
             AlertDialog(
                 onDismissRequest = onDismissExternalPairing,
                 containerColor = colors.stratumRaised,
+                shape = shapes.cardExpressive,
                 title = {
                     Text("Confirm pairing link", style = type.titleBar, color = colors.inkPrimary)
                 },
@@ -292,9 +291,8 @@ fun HostOnboardingScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(shapes.sm)
+                                .clip(shapes.compactRow)
                                 .background(colors.stratumWell)
-                                .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                                 .padding(spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -330,6 +328,7 @@ fun HostOnboardingScreen(
             AlertDialog(
                 onDismissRequest = { showPastePairingDialog = false },
                 containerColor = colors.stratumRaised,
+                shape = shapes.cardExpressive,
                 title = {
                     Text("Paste pairing link", style = type.titleBar, color = colors.inkPrimary)
                 },
@@ -412,14 +411,12 @@ fun HostOnboardingScreen(
             DiagnosticNoticeBanner(
                 text = state.urlValidationError,
                 bgColor = colors.signalCrimsonDim,
-                borderColor = colors.signalCrimson,
                 inkColor = colors.signalCrimson,
             )
         } else if (state.showDebugCleartextWarning) {
             DiagnosticNoticeBanner(
                 text = "Debug HTTP mode — use only on trusted local networks.",
                 bgColor = colors.signalAmberDim,
-                borderColor = colors.signalAmber,
                 inkColor = colors.signalAmber,
             )
         }
@@ -458,12 +455,12 @@ fun HostOnboardingScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        OutlinedButton(
+        Button(
             onClick = onRunPreflight,
             enabled = !state.isRunningPreflight && state.baseUrl.isNotBlank(),
             shape = shapes.pill,
-            border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-            colors = ButtonDefaults.outlinedButtonColors(
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+            colors = ButtonDefaults.buttonColors(
                 containerColor = colors.signalCyanDim,
                 contentColor = colors.signalCyan,
                 disabledContainerColor = colors.stratumRaised,
@@ -474,9 +471,8 @@ fun HostOnboardingScreen(
                 .defaultMinSize(minHeight = spacing.touchFloor),
         ) {
             if (state.isRunningPreflight) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
+                ExpressiveLoadingSpinner(
+                    size = 18.dp,
                     color = colors.signalCyan,
                 )
                 Spacer(modifier = Modifier.width(spacing.sm))
@@ -493,36 +489,40 @@ fun HostOnboardingScreen(
                 color = colors.inkSecondary,
             )
 
-            PreflightLegRow(
-                stepTitle = "1. Server & TLS",
-                endpointHint = "GET /api/health",
-                legState = state.legs[VerificationLegId.REACHABILITY_TLS]
-                    ?: VerificationLegState(VerificationLegId.REACHABILITY_TLS),
-                capabilities = null,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                PreflightLegRow(
+                    stepTitle = "1. Server & TLS",
+                    endpointHint = "GET /api/health",
+                    legState = state.legs[VerificationLegId.REACHABILITY_TLS]
+                        ?: VerificationLegState(VerificationLegId.REACHABILITY_TLS),
+                    capabilities = null,
+                    shape = groupedItemShape(index = 0, count = 3, outerRadius = 20.dp, innerRadius = 6.dp),
+                )
 
-            PreflightLegRow(
-                stepTitle = "2. Authentication & capabilities",
-                endpointHint = "GET /api/info",
-                legState = state.legs[VerificationLegId.AUTH_CAPABILITIES]
-                    ?: VerificationLegState(VerificationLegId.AUTH_CAPABILITIES),
-                capabilities = state.lastReport?.info?.capabilities,
-            )
+                PreflightLegRow(
+                    stepTitle = "2. Authentication & capabilities",
+                    endpointHint = "GET /api/info",
+                    legState = state.legs[VerificationLegId.AUTH_CAPABILITIES]
+                        ?: VerificationLegState(VerificationLegId.AUTH_CAPABILITIES),
+                    capabilities = state.lastReport?.info?.capabilities,
+                    shape = groupedItemShape(index = 1, count = 3, outerRadius = 20.dp, innerRadius = 6.dp),
+                )
 
-            PreflightLegRow(
-                stepTitle = "3. Live chat stream",
-                endpointHint = "POST /api/ws-ticket · WS /api/ws",
-                legState = state.legs[VerificationLegId.WS_TICKET_HELLO]
-                    ?: VerificationLegState(VerificationLegId.WS_TICKET_HELLO),
-                capabilities = null,
-            )
+                PreflightLegRow(
+                    stepTitle = "3. Live chat stream",
+                    endpointHint = "POST /api/ws-ticket · WS /api/ws",
+                    legState = state.legs[VerificationLegId.WS_TICKET_HELLO]
+                        ?: VerificationLegState(VerificationLegId.WS_TICKET_HELLO),
+                    capabilities = null,
+                    shape = groupedItemShape(index = 2, count = 3, outerRadius = 20.dp, innerRadius = 6.dp),
+                )
+            }
         }
 
         if (state.saveError != null) {
             DiagnosticNoticeBanner(
                 text = state.saveError,
                 bgColor = colors.signalCrimsonDim,
-                borderColor = colors.signalCrimson,
                 inkColor = colors.signalCrimson,
             )
         }
@@ -556,6 +556,7 @@ private fun PreflightLegRow(
     endpointHint: String,
     legState: VerificationLegState,
     capabilities: CapabilitiesDto?,
+    shape: Shape = GravityWellTheme.shapes.cardRow,
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -579,13 +580,8 @@ private fun PreflightLegRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shape)
             .background(colors.stratumBase)
-            .border(
-                spacing.hairlineWidth,
-                if (legState.status == VerificationLegStatus.FAILED) colors.signalCrimson else colors.hairline,
-                shapes.md,
-            )
             .padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -623,9 +619,8 @@ private fun PreflightLegRow(
                         tint = colors.signalCrimson,
                         modifier = Modifier.size(16.dp),
                     )
-                    VerificationLegStatus.RUNNING -> CircularProgressIndicator(
-                        modifier = Modifier.size(13.dp),
-                        strokeWidth = 2.dp,
+                    VerificationLegStatus.RUNNING -> ExpressiveLoadingSpinner(
+                        size = 16.dp,
                         color = colors.signalCyan,
                     )
                     VerificationLegStatus.NOT_RUN -> Unit
@@ -675,9 +670,8 @@ private fun PreflightLegRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
-                    .background(colors.stratumWell)
-                    .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
+                    .clip(shapes.compactRow)
+                    .background(colors.signalCrimsonDim)
                     .padding(spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -723,7 +717,6 @@ private fun CapabilityChip(
 private fun DiagnosticNoticeBanner(
     text: String,
     bgColor: Color,
-    borderColor: Color,
     inkColor: Color,
 ) {
     val type = GravityWellTheme.typography
@@ -733,9 +726,8 @@ private fun DiagnosticNoticeBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shapes.sm)
+            .clip(shapes.compactRow)
             .background(bgColor)
-            .border(spacing.hairlineWidth, borderColor, shapes.sm)
             .padding(spacing.md),
     ) {
         Text(
@@ -785,15 +777,15 @@ fun HostSwitcherSheet(
                     style = type.headlineSection,
                     color = colors.inkPrimary,
                 )
-                OutlinedButton(
+                Button(
                     onClick = onAddNewHost,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                    colors = ButtonDefaults.outlinedButtonColors(
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(
                         containerColor = colors.signalCyanDim,
                         contentColor = colors.signalCyan,
                     ),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = 40.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -805,23 +797,16 @@ fun HostSwitcherSheet(
                 }
             }
 
-            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-
             hosts.forEach { host ->
                 val isSelected = host.hostId == activeHostId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.md)
+                        .clip(shapes.cardRow)
                         .background(if (isSelected) colors.signalCyanDim else colors.stratumRaised)
-                        .border(
-                            width = spacing.hairlineWidth,
-                            color = if (isSelected) colors.signalCyan else colors.hairline,
-                            shape = shapes.md,
-                        )
                         .clickable { onSelectHost(host.hostId) }
                         .defaultMinSize(minHeight = spacing.touchFloor)
-                        .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm)
+                        .padding(start = spacing.lg, end = spacing.xs, top = spacing.sm, bottom = spacing.sm)
                         .semantics { contentDescription = "Select host ${host.label}" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -851,7 +836,7 @@ fun HostSwitcherSheet(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Re-verify ${host.label}",
-                            tint = colors.signalCyan,
+                            tint = colors.inkSecondary,
                         )
                     }
                     IconButton(

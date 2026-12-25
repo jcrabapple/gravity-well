@@ -2,10 +2,7 @@ package us.snakepit.gravitywell.ui.deck
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +24,10 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -45,11 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,34 +98,18 @@ fun AddMcpServerSheet(
                 )
             }
 
-            // Type pill toggle: stdio | http
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shapes.pill)
-                    .background(colors.stratumRaised)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                listOf("stdio" to "Local (stdio)", "http" to "Remote (HTTP)").forEach { (kind, label) ->
-                    val selected = form.type == kind
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                            .clip(shapes.pill)
-                            .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                            .clickable(role = Role.Tab) { onUpdateForm { it.copy(type = kind) } },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = type.labelUi,
-                            color = if (selected) colors.signalCyan else colors.inkSecondary,
-                        )
-                    }
-                }
+            // Type connected segmented toggle: stdio | http
+            val mcpTypeOptions = remember {
+                listOf("stdio" to "Local (stdio)", "http" to "Remote (HTTP)")
             }
+            val selectedMcpType = mcpTypeOptions.firstOrNull { it.first == form.type } ?: mcpTypeOptions.first()
+            ExpressiveConnectedSegmentedBar(
+                options = mcpTypeOptions,
+                selected = selectedMcpType,
+                label = { it.second },
+                unselectedContainerColor = colors.stratumRaised,
+                onSelect = { (kind, _) -> onUpdateForm { it.copy(type = kind) } },
+            )
 
             OutlinedTextField(
                 value = form.name,
@@ -305,16 +285,22 @@ fun AddMcpServerSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onDismiss,
                     enabled = !isMutating,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkSecondary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    Text("Cancel", style = type.labelUi)
                 }
                 Button(
                     onClick = onSubmit,
@@ -333,9 +319,8 @@ fun AddMcpServerSheet(
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
                     if (isMutating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
+                        ExpressiveLoadingSpinner(
+                            size = 18.dp,
                             color = if (form.type == "http") colors.signalCyan else colors.inkInverse,
                         )
                         Spacer(modifier = Modifier.width(spacing.xs))
@@ -399,9 +384,8 @@ fun McpOAuthSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.sm)
+                        .clip(shapes.compactRow)
                         .background(colors.signalCrimsonDim)
-                        .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
                         .padding(spacing.md),
                 ) {
                     Text(flow.error, style = type.bodyCompact, color = colors.signalCrimson)
@@ -414,9 +398,8 @@ fun McpOAuthSheet(
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
+                    ExpressiveLoadingSpinner(
+                        size = 20.dp,
                         color = colors.signalCyan,
                     )
                     Text(
@@ -429,9 +412,8 @@ fun McpOAuthSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shapes.md)
+                        .clip(shapes.cardRow)
                         .background(colors.stratumWell)
-                        .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                         .padding(spacing.md),
                     verticalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
@@ -503,16 +485,22 @@ fun McpOAuthSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         enabled = !flow.isCompleting,
                         shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.stratumRaised,
+                            contentColor = colors.inkSecondary,
+                            disabledContainerColor = colors.stratumWell,
+                            disabledContentColor = colors.inkMuted,
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = spacing.touchFloor),
                     ) {
-                        Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                        Text("Cancel", style = type.labelUi)
                     }
                     Button(
                         onClick = onSubmitCode,
@@ -528,9 +516,8 @@ fun McpOAuthSheet(
                             .defaultMinSize(minHeight = spacing.touchFloor),
                     ) {
                         if (flow.isCompleting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
+                            ExpressiveLoadingSpinner(
+                                size = 18.dp,
                                 color = colors.inkInverse,
                             )
                             Spacer(modifier = Modifier.width(spacing.xs))
@@ -570,15 +557,19 @@ fun McpOAuthSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.stratumRaised,
+                            contentColor = colors.inkSecondary,
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = spacing.touchFloor),
                     ) {
-                        Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                        Text("Cancel", style = type.labelUi)
                     }
                     Button(
                         onClick = onStartDiscovery,
@@ -705,16 +696,22 @@ fun AgentEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onDismiss,
                     enabled = !isMutating,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkSecondary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    Text("Cancel", style = type.labelUi)
                 }
                 Button(
                     onClick = onSubmit,
@@ -786,16 +783,22 @@ fun DestructiveActionConfirmSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onDismiss,
                     enabled = !isBusy,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkSecondary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
+                    Text("Cancel", style = type.labelUi)
                 }
                 Button(
                     onClick = onConfirm,

@@ -1,6 +1,13 @@
 package us.snakepit.gravitywell.ui.shell
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,21 +26,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,9 +50,13 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected as semanticsSelected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.cache.CachedHost
@@ -55,6 +68,7 @@ import us.snakepit.gravitywell.theme.AppTheme
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.actions.ActionsController
 import us.snakepit.gravitywell.ui.actions.ActionsScreen
+import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
 import us.snakepit.gravitywell.ui.console.ConsoleQuickAttachBay
 import us.snakepit.gravitywell.ui.console.SessionConsoleController
 import us.snakepit.gravitywell.ui.console.SessionConsoleScreen
@@ -91,7 +105,9 @@ fun GravityWellAdaptiveShell(
     val actionsCtrl by controller.actionsController.collectAsState()
     val observatoryCtrl by controller.observatoryController.collectAsState()
     val deckCtrl by controller.controlDeckController.collectAsState()
-    val actionsBadgeSummary = actionsCtrl?.state?.collectAsState()?.value?.summary
+    val actionsUiState = actionsCtrl?.state?.collectAsState()?.value
+    val actionsBadgeSummary = actionsUiState?.summary
+    val actionsHasOpenRun = actionsUiState?.selectedRun != null
 
     val colors = GravityWellTheme.colors
     val spacing = GravityWellTheme.spacing
@@ -135,6 +151,10 @@ fun GravityWellAdaptiveShell(
             destination = shellState.destination,
             attachedSessionId = shellState.attachedSessionId,
         )
+        val inCompactActionDetail = !layout.isExpanded &&
+            shellState.destination == TopLevelDestination.ACTIONS &&
+            actionsHasOpenRun
+        val showFloatingBottomBar = layout.showBottomNavigationBar && !inCompactActionDetail
 
         BackHandler(enabled = layout.showCompactConsoleBackButton) {
             controller.exitCompactConsoleToSessions()
@@ -151,7 +171,10 @@ fun GravityWellAdaptiveShell(
                     onSelectDestination = controller::selectDestination,
                     onOpenHostSwitcher = { controller.setShowHostSwitcher(true) },
                 )
-                VerticalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+                VerticalDivider(
+                    thickness = spacing.hairlineWidth,
+                    color = colors.hairline.copy(alpha = 0.6f),
+                )
             }
 
             Column(
@@ -163,6 +186,7 @@ fun GravityWellAdaptiveShell(
                 // On >=600dp two-pane Sessions+Console, render PersistentHostTopBar only over the left
                 // master column so it never stacks above ConsoleTopBar in the detail pane.
                 val showFullWidthTopHostBar = !layout.showTwoPaneSessionsConsole &&
+                    !inCompactActionDetail &&
                     (shellState.destination != TopLevelDestination.CONSOLE || shellState.attachedSessionId == null)
 
                 if (showFullWidthTopHostBar) {
@@ -179,7 +203,10 @@ fun GravityWellAdaptiveShell(
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
-                    if (layout.showTwoPaneSessionsConsole) {
+                    CompositionLocalProvider(
+                        LocalBottomNavigationInset provides if (showFloatingBottomBar) 92.dp else 0.dp,
+                    ) {
+                        if (layout.showTwoPaneSessionsConsole) {
                         // >= 600dp Expanded Two-Pane Instrument Bench: 360dp Sessions + Console Detail
                         Row(modifier = Modifier.fillMaxSize()) {
                             Column(
@@ -198,6 +225,8 @@ fun GravityWellAdaptiveShell(
                                         BoundSessionBrowserPane(
                                             controller = bCtrl,
                                             selectedSessionId = shellState.attachedSessionId,
+                                            hostLabel = shellState.activeHost?.label.orEmpty(),
+                                            onOpenHostSwitcher = { controller.setShowHostSwitcher(true) },
                                             density = chatListDensity,
                                             onDensityChange = controller::setChatListDensity,
                                             onOpenSession = controller::openSessionInConsole,
@@ -221,6 +250,7 @@ fun GravityWellAdaptiveShell(
                                 BoundConsoleOrQuickAttachPane(
                                     consoleCtrl = consoleCtrl,
                                     browserCtrl = browserCtrl,
+                                    hostLabel = shellState.activeHost?.label.orEmpty(),
                                     showBackButton = false,
                                     onBack = controller::exitCompactConsoleToSessions,
                                     onAttachSession = controller::openSessionInConsole,
@@ -235,6 +265,8 @@ fun GravityWellAdaptiveShell(
                                     BoundSessionBrowserPane(
                                         controller = bCtrl,
                                         selectedSessionId = shellState.attachedSessionId,
+                                        hostLabel = shellState.activeHost?.label.orEmpty(),
+                                        onOpenHostSwitcher = { controller.setShowHostSwitcher(true) },
                                         density = chatListDensity,
                                         onDensityChange = controller::setChatListDensity,
                                         onOpenSession = controller::openSessionInConsole,
@@ -253,6 +285,7 @@ fun GravityWellAdaptiveShell(
                                 BoundConsoleOrQuickAttachPane(
                                     consoleCtrl = consoleCtrl,
                                     browserCtrl = browserCtrl,
+                                    hostLabel = shellState.activeHost?.label.orEmpty(),
                                     showBackButton = layout.showCompactConsoleBackButton,
                                     onBack = controller::exitCompactConsoleToSessions,
                                     onAttachSession = controller::openSessionInConsole,
@@ -304,16 +337,45 @@ fun GravityWellAdaptiveShell(
                             }
                         }
                     }
-                }
+                    }
 
-                if (layout.showBottomNavigationBar) {
-                    HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-                    VernierNavigationBar(
-                        activeDestination = shellState.destination,
-                        actionsUnreadCount = actionsBadgeSummary?.unreadInbox ?: 0,
-                        actionsIssuesCount = (actionsBadgeSummary?.issuesCount ?: 0) + (actionsBadgeSummary?.awaitingApproval ?: 0),
-                        onSelectDestination = controller::selectDestination,
-                    )
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFloatingBottomBar,
+                        enter = slideInVertically(
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        ) { it / 2 } + fadeIn(
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        ),
+                        exit = slideOutVertically(
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        ) { it / 2 } + fadeOut(
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        ),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            colors.chassisVoid.copy(alpha = 0f),
+                                            colors.chassisVoid.copy(alpha = 0.88f),
+                                            colors.chassisVoid,
+                                        ),
+                                    ),
+                                )
+                                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            VernierNavigationBar(
+                                activeDestination = shellState.destination,
+                                actionsUnreadCount = actionsBadgeSummary?.unreadInbox ?: 0,
+                                actionsIssuesCount = (actionsBadgeSummary?.issuesCount ?: 0) + (actionsBadgeSummary?.awaitingApproval ?: 0),
+                                onSelectDestination = controller::selectDestination,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -595,6 +657,8 @@ private fun BoundSessionBrowserPane(
     density: ChatListDensity,
     onDensityChange: (ChatListDensity) -> Unit,
     onOpenSession: (String) -> Unit,
+    hostLabel: String = "",
+    onOpenHostSwitcher: () -> Unit = {},
     onOpenCreatedSession: (String) -> Unit = onOpenSession,
     onDismissNewSession: () -> Unit = {},
     onSessionDeleted: (String) -> Unit = {},
@@ -604,6 +668,8 @@ private fun BoundSessionBrowserPane(
     SessionBrowserScreen(
         state = st,
         selectedSessionId = selectedSessionId,
+        hostLabel = hostLabel,
+        onOpenHostSwitcher = onOpenHostSwitcher,
         density = density,
         onDensityChange = onDensityChange,
         onScopeChange = controller::setScope,
@@ -692,6 +758,7 @@ private fun BoundSessionBrowserPane(
 private fun BoundConsoleOrQuickAttachPane(
     consoleCtrl: SessionConsoleController?,
     browserCtrl: SessionBrowserController?,
+    hostLabel: String = "",
     showBackButton: Boolean,
     onBack: () -> Unit,
     onAttachSession: (String) -> Unit,
@@ -712,6 +779,7 @@ private fun BoundConsoleOrQuickAttachPane(
     key(st.session.sessionId) {
         SessionConsoleScreen(
             state = st,
+            hostLabel = hostLabel,
             showBackButton = showBackButton,
             onBack = onBack,
             onRenameTitleClick = consoleCtrl::openRenameDialog,
@@ -808,7 +876,7 @@ private fun BoundConsoleOrQuickAttachPane(
     }
 }
 
-// ── Modern Chat-First NavigationBar (<600dp) & NavigationRail (>=600dp) ───
+// ── Material 3 Expressive Floating Pill Nav (<600dp) & Tonal Rail (>=600dp) ──
 
 @Composable
 fun VernierNavigationBar(
@@ -822,6 +890,8 @@ fun VernierNavigationBar(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
+    val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
 
     val highlightedTab = if (activeDestination == TopLevelDestination.CONSOLE) {
         TopLevelDestination.SESSIONS
@@ -831,10 +901,13 @@ fun VernierNavigationBar(
 
     Row(
         modifier = modifier
+            .widthIn(max = 420.dp)
             .fillMaxWidth()
             .height(68.dp)
+            .clip(shapes.dock)
             .background(colors.stratumBase)
-            .padding(horizontal = spacing.md, vertical = 6.dp)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.dock)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
             .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -842,27 +915,49 @@ fun VernierNavigationBar(
             val selected = dest == highlightedTab
             val showDot = dest == TopLevelDestination.ACTIONS && (actionsUnreadCount > 0 || actionsIssuesCount > 0)
             val dotColor = if (actionsIssuesCount > 0) colors.signalCrimson else colors.signalCyan
+            val pillBg by animateColorAsState(
+                targetValue = if (selected) colors.signalCyanDim else colors.stratumBase.copy(alpha = 0f),
+                animationSpec = effectsSpec,
+                label = "nav_bar_bg_${dest.name}",
+            )
+            val pillPadH by animateDpAsState(
+                targetValue = if (selected) 18.dp else 12.dp,
+                animationSpec = spatialSpec,
+                label = "nav_bar_pad_${dest.name}",
+            )
+            val iconTint by animateColorAsState(
+                targetValue = if (selected) colors.signalCyan else colors.inkMuted,
+                animationSpec = effectsSpec,
+                label = "nav_bar_icon_${dest.name}",
+            )
+            val labelTint by animateColorAsState(
+                targetValue = if (selected) colors.inkPrimary else colors.inkMuted,
+                animationSpec = effectsSpec,
+                label = "nav_bar_label_${dest.name}",
+            )
+
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                    .clip(shapes.md)
-                    .clickable(role = Role.Tab) { onSelectDestination(dest) },
+                    .clip(shapes.cardRow)
+                    .clickable(role = Role.Tab) { onSelectDestination(dest) }
+                    .semantics { semanticsSelected = selected },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box(
                     modifier = Modifier
                         .clip(shapes.pill)
-                        .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .background(pillBg)
+                        .padding(horizontal = pillPadH, vertical = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = destinationIcon(dest),
                         contentDescription = dest.label,
-                        tint = if (selected) colors.signalCyan else colors.inkMuted,
+                        tint = iconTint,
                         modifier = Modifier.size(21.dp),
                     )
                     if (showDot) {
@@ -871,15 +966,19 @@ fun VernierNavigationBar(
                                 .align(Alignment.TopEnd)
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(dotColor),
+                                .background(dotColor)
+                                .border(1.5.dp, colors.stratumBase, CircleShape),
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = dest.label,
-                    style = type.labelSmallUi,
-                    color = if (selected) colors.inkPrimary else colors.inkMuted,
+                    style = type.labelSmallUi.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = labelTint,
+                    maxLines = 1,
                 )
             }
         }
@@ -901,6 +1000,8 @@ fun VernierNavigationRail(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
+    val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
 
     val highlightedTab = if (activeDestination == TopLevelDestination.CONSOLE) {
         TopLevelDestination.SESSIONS
@@ -910,7 +1011,7 @@ fun VernierNavigationRail(
 
     Column(
         modifier = modifier
-            .width(82.dp)
+            .width(84.dp)
             .fillMaxHeight()
             .background(colors.stratumBase)
             .padding(vertical = spacing.md)
@@ -923,14 +1024,13 @@ fun VernierNavigationRail(
                 .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                 .clip(shapes.pill)
                 .background(colors.stratumRaised)
-                .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
-                .clickable(onClick = onOpenHostSwitcher)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .clickable(role = Role.Button, onClick = onOpenHostSwitcher)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -939,7 +1039,7 @@ fun VernierNavigationRail(
                         .background(wsDotColor(wsState)),
                 )
                 Icon(
-                    imageVector = Icons.Default.Dns,
+                    imageVector = Icons.Rounded.Dns,
                     contentDescription = activeHost?.label ?: "Switch host",
                     tint = colors.inkPrimary,
                     modifier = Modifier.size(16.dp),
@@ -953,13 +1053,35 @@ fun VernierNavigationRail(
             val selected = dest == highlightedTab
             val showDot = dest == TopLevelDestination.ACTIONS && (actionsUnreadCount > 0 || actionsIssuesCount > 0)
             val dotColor = if (actionsIssuesCount > 0) colors.signalCrimson else colors.signalCyan
+            val pillBg by animateColorAsState(
+                targetValue = if (selected) colors.signalCyanDim else colors.stratumBase.copy(alpha = 0f),
+                animationSpec = effectsSpec,
+                label = "nav_rail_bg_${dest.name}",
+            )
+            val pillPadH by animateDpAsState(
+                targetValue = if (selected) 16.dp else 12.dp,
+                animationSpec = spatialSpec,
+                label = "nav_rail_pad_${dest.name}",
+            )
+            val iconTint by animateColorAsState(
+                targetValue = if (selected) colors.signalCyan else colors.inkMuted,
+                animationSpec = effectsSpec,
+                label = "nav_rail_icon_${dest.name}",
+            )
+            val labelTint by animateColorAsState(
+                targetValue = if (selected) colors.inkPrimary else colors.inkMuted,
+                animationSpec = effectsSpec,
+                label = "nav_rail_label_${dest.name}",
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = spacing.sm)
                     .defaultMinSize(minHeight = 60.dp)
-                    .clip(shapes.md)
+                    .clip(shapes.cardRow)
                     .clickable(role = Role.Tab) { onSelectDestination(dest) }
+                    .semantics { semanticsSelected = selected }
                     .padding(vertical = spacing.xs),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -967,14 +1089,14 @@ fun VernierNavigationRail(
                 Box(
                     modifier = Modifier
                         .clip(shapes.pill)
-                        .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                        .background(pillBg)
+                        .padding(horizontal = pillPadH, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = destinationIcon(dest),
                         contentDescription = dest.label,
-                        tint = if (selected) colors.signalCyan else colors.inkMuted,
+                        tint = iconTint,
                         modifier = Modifier.size(20.dp),
                     )
                     if (showDot) {
@@ -983,15 +1105,18 @@ fun VernierNavigationRail(
                                 .align(Alignment.TopEnd)
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(dotColor),
+                                .background(dotColor)
+                                .border(1.5.dp, colors.stratumBase, CircleShape),
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = dest.label,
-                    style = type.labelSmallUi,
-                    color = if (selected) colors.inkPrimary else colors.inkMuted,
+                    style = type.labelSmallUi.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = labelTint,
                     maxLines = 1,
                 )
             }
@@ -1023,15 +1148,15 @@ fun PersistentHostTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 58.dp)
+            .defaultMinSize(minHeight = 64.dp)
             .background(colors.chassisVoid)
-            .padding(horizontal = spacing.lg, vertical = spacing.xs),
+            .padding(horizontal = spacing.xl, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = screenTitle,
-            style = type.headlineSection,
+            style = type.headlineScreen,
             color = colors.inkPrimary,
         )
 
@@ -1039,19 +1164,18 @@ fun PersistentHostTopBar(
             modifier = Modifier
                 .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                 .clip(shapes.pill)
-                .clickable(onClick = onOpenHostSwitcher)
-                .padding(vertical = 4.dp),
+                .clickable(role = Role.Button, onClick = onOpenHostSwitcher)
+                .padding(vertical = 5.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 40.dp)
+                    .defaultMinSize(minHeight = 38.dp)
                     .clip(shapes.pill)
-                    .background(colors.stratumBase)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .background(colors.stratumRaised)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
                     modifier = Modifier

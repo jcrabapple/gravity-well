@@ -8,7 +8,6 @@ import java.io.File
 import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.MoreVert
@@ -46,15 +46,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -87,6 +84,11 @@ import us.snakepit.gravitywell.service.AvailableAppUpdate
 import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.theme.AppTheme
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.groupedItemShape
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.ChatListDensity
 import us.snakepit.gravitywell.ui.sessions.HostFolderPickerSheet
@@ -172,7 +174,7 @@ fun ControlDeckScreen(
     onConfirmRiskyCliSetting: () -> Unit = {},
     chatListDensity: ChatListDensity = ChatListDensity.COMFORTABLE,
     onSelectChatListDensity: (ChatListDensity) -> Unit = {},
-    appTheme: AppTheme = AppTheme.GRAVITY_WELL,
+    appTheme: AppTheme = AppTheme.OBSIDIAN,
     onSelectAppTheme: (AppTheme) -> Unit = {},
     onApplyAgentTemplate: (AgentStudioTemplate) -> Unit = {},
     onGenerateAgentDraft: () -> Unit = {},
@@ -223,45 +225,17 @@ fun ControlDeckScreen(
         val isExpanded = maxWidth.value.toInt() >= AdaptiveShellBreakpoints.EXPANDED_WIDTH_DP
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // ── Full-Width 4-Tab Pill Strip (pull-to-refresh replaces stray refresh button) ──
-            Row(
+            // ── Full-Width 4-Tab Connected Segmented Bar ───────────────────
+            ExpressiveConnectedSegmentedBar(
+                options = ControlDeckTab.entries,
+                selected = state.activeTab,
+                label = { it.label },
+                onSelect = onSelectTab,
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.chassisVoid)
                     .padding(horizontal = spacing.lg, vertical = spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.pill)
-                        .background(colors.stratumBase)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    ControlDeckTab.entries.forEach { tab ->
-                        val selected = tab == state.activeTab
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                                .clip(shapes.pill)
-                                .background(if (selected) colors.signalCyanDim else colors.stratumBase)
-                                .clickable(role = Role.Tab) { onSelectTab(tab) }
-                                .padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = tab.label,
-                                style = type.labelSmallUi,
-                                color = if (selected) colors.signalCyan else colors.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
+            )
 
             PullToRefreshBox(
                 isRefreshing = state.isLoading,
@@ -276,7 +250,7 @@ fun ControlDeckScreen(
                         start = spacing.lg,
                         end = spacing.lg,
                         top = spacing.sm,
-                        bottom = spacing.xxl,
+                        bottom = spacing.xxl + LocalBottomNavigationInset.current,
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
@@ -311,14 +285,14 @@ fun ControlDeckScreen(
                                         style = type.titleBar,
                                         color = colors.inkPrimary,
                                     )
-                                    OutlinedButton(
+                                    Button(
                                         onClick = onOpenAddMcpSheet,
                                         shape = shapes.pill,
-                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                                        colors = ButtonDefaults.outlinedButtonColors(
+                                        colors = ButtonDefaults.buttonColors(
                                             containerColor = colors.signalCyanDim,
                                             contentColor = colors.signalCyan,
                                         ),
+                                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                                         modifier = Modifier.defaultMinSize(
                                             minWidth = spacing.touchFloor,
                                             minHeight = spacing.touchFloor,
@@ -339,9 +313,8 @@ fun ControlDeckScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(shapes.md)
+                                            .clip(shapes.cardRow)
                                             .background(colors.stratumBase)
-                                            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                                             .padding(spacing.lg),
                                     ) {
                                         Text(
@@ -408,13 +381,8 @@ fun ControlDeckScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = spacing.touchFloor)
-                                        .clip(shapes.md)
+                                        .clip(shapes.cardRow)
                                         .background(colors.signalVioletDim)
-                                        .border(
-                                            spacing.hairlineWidth,
-                                            colors.signalViolet.copy(alpha = 0.55f),
-                                            shapes.md,
-                                        )
                                         .clickable(role = Role.Button, onClick = onOpenWorkflowBundles)
                                         .padding(spacing.md),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -422,10 +390,9 @@ fun ControlDeckScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(shapes.sm)
-                                            .background(colors.stratumBase)
-                                            .border(spacing.hairlineWidth, colors.signalViolet.copy(alpha = 0.45f), shapes.sm),
+                                            .size(40.dp)
+                                            .clip(shapes.iconBox)
+                                            .background(colors.stratumBase),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
@@ -576,14 +543,14 @@ fun ControlDeckScreen(
                                             body = "Create personal ('For Me') or shared repository ('For My Team') agents with a custom icon, goal, attached folders/tools, and AI-drafted instructions. Launch any agent in one tap.",
                                         )
                                     }
-                                    OutlinedButton(
+                                    Button(
                                         onClick = onOpenNewAgentSheet,
                                         shape = shapes.pill,
-                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                                        colors = ButtonDefaults.outlinedButtonColors(
+                                        colors = ButtonDefaults.buttonColors(
                                             containerColor = colors.signalCyanDim,
                                             contentColor = colors.signalCyan,
                                         ),
+                                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                                         modifier = Modifier.defaultMinSize(
                                             minWidth = spacing.touchFloor,
                                             minHeight = spacing.touchFloor,
@@ -604,9 +571,8 @@ fun ControlDeckScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(shapes.md)
+                                            .clip(shapes.cardRow)
                                             .background(colors.stratumBase)
-                                            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
                                             .padding(spacing.lg),
                                         verticalArrangement = Arrangement.spacedBy(spacing.sm),
                                     ) {
@@ -696,14 +662,14 @@ fun ControlDeckScreen(
                                         style = type.titleBar,
                                         color = colors.inkPrimary,
                                     )
-                                    OutlinedButton(
+                                    Button(
                                         onClick = onOpenNewSkillSheet,
                                         shape = shapes.pill,
-                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                                        colors = ButtonDefaults.outlinedButtonColors(
+                                        colors = ButtonDefaults.buttonColors(
                                             containerColor = colors.signalCyanDim,
                                             contentColor = colors.signalCyan,
                                         ),
+                                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                                         modifier = Modifier.defaultMinSize(
                                             minWidth = spacing.touchFloor,
                                             minHeight = spacing.touchFloor,
@@ -747,14 +713,14 @@ fun ControlDeckScreen(
                                         style = type.titleBar,
                                         color = colors.inkPrimary,
                                     )
-                                    OutlinedButton(
+                                    Button(
                                         onClick = onOpenNewRuleSheet,
                                         shape = shapes.pill,
-                                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                                        colors = ButtonDefaults.outlinedButtonColors(
+                                        colors = ButtonDefaults.buttonColors(
                                             containerColor = colors.signalCyanDim,
                                             contentColor = colors.signalCyan,
                                         ),
+                                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                                         modifier = Modifier.defaultMinSize(
                                             minWidth = spacing.touchFloor,
                                             minHeight = spacing.touchFloor,
@@ -1014,15 +980,13 @@ private fun BannerStrip(
     val spacing = GravityWellTheme.spacing
 
     val bg = if (isError) colors.signalCrimsonDim else colors.signalEmeraldDim
-    val border = if (isError) colors.signalCrimson else colors.signalEmerald
     val fg = if (isError) colors.signalCrimson else colors.signalEmerald
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.sm)
+            .clip(shapes.compactRow)
             .background(bg)
-            .border(spacing.hairlineWidth, border, shapes.sm)
             .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1082,9 +1046,8 @@ private fun McpServerCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(start = spacing.lg, end = spacing.sm, top = spacing.md, bottom = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -1152,14 +1115,9 @@ private fun McpServerCard(
                             tint = colors.inkSecondary,
                         )
                     }
-                    DropdownMenu(
+                    ExpressiveDropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
-                        containerColor = colors.stratumRaised,
-                        tonalElevation = spacing.elevationZero,
-                        shadowElevation = spacing.elevationZero,
-                        shape = shapes.md,
-                        border = BorderStroke(spacing.hairlineWidth, colors.hairline),
                     ) {
                         if (server.type == "http" && server.oauthStatus?.authenticated == true) {
                             if (server.oauthStatus.hasRefreshToken) {
@@ -1213,7 +1171,6 @@ private fun McpServerCard(
                         modifier = Modifier
                             .clip(shapes.pill)
                             .background(colors.stratumWell)
-                            .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1265,15 +1222,17 @@ private fun McpServerCard(
                         .padding(end = spacing.sm),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = { onAuthenticate(server.name) },
                         enabled = !isMutating,
                         shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                        colors = ButtonDefaults.outlinedButtonColors(
+                        colors = ButtonDefaults.buttonColors(
                             containerColor = colors.signalCyanDim,
                             contentColor = colors.signalCyan,
+                            disabledContainerColor = colors.stratumRaised,
+                            disabledContentColor = colors.inkMuted,
                         ),
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                         modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
                     ) {
                         Text("Authenticate", style = type.labelUi)
@@ -1307,9 +1266,8 @@ private fun PluginInstallValidateCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -1363,16 +1321,22 @@ private fun PluginInstallValidateCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            OutlinedButton(
+            Button(
                 onClick = onValidate,
                 enabled = !isMutating,
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.signalCyanDim,
+                    contentColor = colors.signalCyan,
+                    disabledContainerColor = colors.stratumRaised,
+                    disabledContentColor = colors.inkMuted,
+                ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = spacing.touchFloor),
             ) {
-                Text("Validate", style = type.labelUi, color = colors.signalCyan)
+                Text("Validate", style = type.labelUi)
             }
             Button(
                 onClick = onInstall,
@@ -1398,13 +1362,8 @@ private fun PluginInstallValidateCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
-                    .background(colors.stratumWell)
-                    .border(
-                        spacing.hairlineWidth,
-                        if (validationResult.valid) colors.signalEmerald else colors.signalCrimson,
-                        shapes.sm,
-                    )
+                    .clip(shapes.compactRow)
+                    .background(if (validationResult.valid) colors.signalEmeraldDim else colors.signalCrimsonDim)
                     .padding(spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1449,9 +1408,8 @@ private fun PluginCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(start = spacing.lg, end = spacing.sm, top = spacing.md, bottom = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -1525,14 +1483,9 @@ private fun PluginCard(
                                 tint = colors.inkSecondary,
                             )
                         }
-                        DropdownMenu(
+                        ExpressiveDropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
-                            containerColor = colors.stratumRaised,
-                            tonalElevation = spacing.elevationZero,
-                            shadowElevation = spacing.elevationZero,
-                            shape = shapes.md,
-                            border = BorderStroke(spacing.hairlineWidth, colors.hairline),
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Uninstall plugin", style = type.bodyCompact, color = colors.signalCrimson) },
@@ -1567,9 +1520,8 @@ private fun PermissionRulesCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -1605,42 +1557,57 @@ private fun PermissionRulesCard(
                 color = colors.inkMuted,
             )
         } else {
-            rules.forEach { rule ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.sm)
-                        .background(colors.stratumRaised)
-                        .padding(spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${rule.toolKind} · ${rule.commandPrefix.ifBlank { "*" }}",
-                            style = type.monoCode,
-                            color = colors.inkPrimary,
-                        )
-                        Text(
-                            text = rule.workspaceRoot,
-                            style = type.monoMicro,
-                            color = colors.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(spacing.sm))
-                    OutlinedButton(
-                        onClick = { onRevokeRule(rule.ruleId) },
-                        enabled = !isMutating,
-                        shape = shapes.pill,
-                        border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                rules.forEachIndexed { index, rule ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(
+                                groupedItemShape(
+                                    index = index,
+                                    count = rules.size,
+                                    outerRadius = 16.dp,
+                                    innerRadius = 6.dp,
+                                ),
+                            )
+                            .background(colors.stratumRaised)
+                            .padding(spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Revoke", style = type.labelUi, color = colors.signalCrimson)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${rule.toolKind} · ${rule.commandPrefix.ifBlank { "*" }}",
+                                style = type.monoCode,
+                                color = colors.inkPrimary,
+                            )
+                            Text(
+                                text = rule.workspaceRoot,
+                                style = type.monoMicro,
+                                color = colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(spacing.sm))
+                        Button(
+                            onClick = { onRevokeRule(rule.ruleId) },
+                            enabled = !isMutating,
+                            shape = shapes.pill,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.signalCrimsonDim,
+                                contentColor = colors.signalCrimson,
+                                disabledContainerColor = colors.stratumWell,
+                                disabledContentColor = colors.inkMuted,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                            modifier = Modifier.defaultMinSize(
+                                minWidth = spacing.touchFloor,
+                                minHeight = spacing.touchFloor,
+                            ),
+                        ) {
+                            Text("Revoke", style = type.labelUi)
+                        }
                     }
                 }
             }
@@ -1675,9 +1642,8 @@ private fun AgentCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(start = spacing.md, end = spacing.sm, top = spacing.md, bottom = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -1750,14 +1716,9 @@ private fun AgentCard(
                         tint = colors.inkSecondary,
                     )
                 }
-                DropdownMenu(
+                ExpressiveDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = colors.stratumRaised,
-                    tonalElevation = spacing.elevationZero,
-                    shadowElevation = spacing.elevationZero,
-                    shape = shapes.md,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairline),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Start chat with agent", style = type.bodyCompact, color = colors.signalCyan) },
@@ -1841,17 +1802,19 @@ private fun AgentCard(
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedButton(
+            Button(
                 onClick = { onStartChat(agent) },
                 enabled = !isMutating,
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, accentFg.copy(alpha = 0.65f)),
-                colors = ButtonDefaults.outlinedButtonColors(
+                colors = ButtonDefaults.buttonColors(
                     containerColor = accentBg,
                     contentColor = accentFg,
+                    disabledContainerColor = colors.stratumRaised,
+                    disabledContentColor = colors.inkMuted,
                 ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Chat,
@@ -1862,15 +1825,21 @@ private fun AgentCard(
                 Text("Start chat", style = type.labelSmallUi)
             }
             if (agent.editable) {
-                OutlinedButton(
+                Button(
                     onClick = { onEdit(agent) },
                     enabled = !isMutating,
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.stratumRaised,
+                        contentColor = colors.inkPrimary,
+                        disabledContainerColor = colors.stratumWell,
+                        disabledContentColor = colors.inkMuted,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
                 ) {
-                    Text("Edit", style = type.labelSmallUi, color = colors.inkPrimary)
+                    Text("Edit", style = type.labelSmallUi)
                 }
             }
         }
@@ -2045,9 +2014,8 @@ private fun AppThemePanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -2058,56 +2026,114 @@ private fun AppThemePanel(
             color = colors.inkSecondary,
         )
 
-        AppTheme.entries.forEach { option ->
-            val selected = option == selectedTheme
-            val preview = option.colors()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = spacing.touchFloor)
-                    .clip(shapes.sm)
-                    .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                    .border(
-                        spacing.hairlineWidth,
-                        if (selected) colors.signalCyan else colors.hairline,
-                        shapes.sm,
-                    )
-                    .clickable(role = Role.RadioButton) { onSelectTheme(option) }
-                    .padding(horizontal = spacing.md, vertical = spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                // 3-dot palette swatch (canvas, surface, accent)
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            AppTheme.entries.chunked(2).forEach { pair ->
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    listOf(preview.chassisVoid, preview.stratumBase, preview.signalCyan).forEach { swatch ->
-                        Box(
+                    pair.forEach { option ->
+                        val selected = option == selectedTheme
+                        val preview = option.colors()
+                        val selectedRing = if (selected) {
+                            Modifier.border(2.dp, colors.signalCyan, shapes.cardRow)
+                        } else {
+                            Modifier
+                        }
+                        Column(
                             modifier = Modifier
-                                .size(14.dp)
-                                .clip(shapes.pill)
-                                .background(swatch)
-                                .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.pill),
-                        )
+                                .weight(1f)
+                                .defaultMinSize(minHeight = spacing.touchFloor)
+                                .clip(shapes.cardRow)
+                                .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                                .then(selectedRing)
+                                .clickable(role = Role.RadioButton) { onSelectTheme(option) }
+                                .padding(spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .clip(shapes.compactRow)
+                                    .background(preview.chassisVoid)
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 20.dp, height = 6.dp)
+                                            .clip(shapes.pill)
+                                            .background(preview.signalCyan),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(shapes.pill)
+                                            .background(preview.inkMuted),
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.85f)
+                                            .height(10.dp)
+                                            .clip(shapes.inlineCode)
+                                            .background(preview.stratumBase),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.6f)
+                                            .height(10.dp)
+                                            .clip(shapes.inlineCode)
+                                            .background(preview.stratumRaised),
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    style = type.labelUi,
+                                    color = if (selected) colors.signalCyan else colors.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (selected) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Active theme",
+                                        tint = colors.signalCyan,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = option.description,
+                                style = type.labelSmallUi,
+                                color = colors.inkSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        }
                     }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = option.label,
-                        style = type.labelUi,
-                        color = if (selected) colors.signalCyan else colors.inkPrimary,
-                    )
-                    Text(
-                        text = option.description,
-                        style = type.labelSmallUi,
-                        color = colors.inkSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (selected) {
-                    Text("Active", style = type.labelSmallUi, color = colors.signalCyan)
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -2128,9 +2154,8 @@ private fun ChatDensityPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -2141,33 +2166,13 @@ private fun ChatDensityPanel(
             color = colors.inkSecondary,
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shapes.pill)
-                .background(colors.stratumRaised)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            ChatListDensity.entries.forEach { option ->
-                val selected = option == density
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                        .clip(shapes.pill)
-                        .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                        .clickable(role = Role.RadioButton) { onSelectDensity(option) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = option.label,
-                        style = type.labelUi,
-                        color = if (selected) colors.signalCyan else colors.inkSecondary,
-                    )
-                }
-            }
-        }
+        ExpressiveConnectedSegmentedBar(
+            options = ChatListDensity.entries,
+            selected = density,
+            label = { it.label },
+            onSelect = onSelectDensity,
+            unselectedContainerColor = colors.stratumRaised,
+        )
 
         Text(
             text = "${density.label}: ${density.description}.",
@@ -2237,9 +2242,8 @@ private fun KeepaliveAndNotificationsPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -2271,10 +2275,14 @@ private fun KeepaliveAndNotificationsPanel(
             onCheckedChange = onSetKeepalive,
         )
 
-        OutlinedButton(
+        Button(
             onClick = onOpenNotificationSettings,
             shape = shapes.pill,
-            border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.stratumRaised,
+                contentColor = colors.inkPrimary,
+            ),
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = spacing.touchFloor),
@@ -2330,12 +2338,14 @@ private fun DefaultModelPanel(
         "xhigh" to "XHigh",
     )
 
+    val shownFamilies = families.take(6)
+    val selectedThoughtOption = thoughtOptions.firstOrNull { it.first == activeThought.lowercase() } ?: thoughtOptions[2]
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -2346,64 +2356,47 @@ private fun DefaultModelPanel(
             color = colors.inkSecondary,
         )
 
-        families.take(6).forEach { fam ->
-            val selected = fam == activeFamily
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = spacing.touchFloor)
-                    .clip(shapes.sm)
-                    .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                    .border(
-                        spacing.hairlineWidth,
-                        if (selected) colors.signalCyan else colors.hairline,
-                        shapes.sm,
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            shownFamilies.forEachIndexed { index, fam ->
+                val selected = fam == activeFamily
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = spacing.touchFloor)
+                        .clip(
+                            groupedItemShape(
+                                index = index,
+                                count = shownFamilies.size,
+                                outerRadius = 18.dp,
+                                innerRadius = 6.dp,
+                            ),
+                        )
+                        .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
+                        .clickable(enabled = !isMutating) { onSetDefaultModel(fam, activeThought) }
+                        .padding(horizontal = spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = formatModelDisplayName(fam),
+                        style = type.bodyCompact,
+                        color = if (selected) colors.signalCyan else colors.inkPrimary,
                     )
-                    .clickable(enabled = !isMutating) { onSetDefaultModel(fam, activeThought) }
-                    .padding(horizontal = spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatModelDisplayName(fam),
-                    style = type.bodyCompact,
-                    color = if (selected) colors.signalCyan else colors.inkPrimary,
-                )
-                if (selected) {
-                    Text("Default", style = type.labelSmallUi, color = colors.signalCyan)
+                    if (selected) {
+                        Text("Default", style = type.labelSmallUi, color = colors.signalCyan)
+                    }
                 }
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shapes.pill)
-                .background(colors.stratumRaised)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            thoughtOptions.forEach { (lvl, label) ->
-                val selected = activeThought.lowercase() == lvl
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                        .clip(shapes.pill)
-                        .background(if (selected) colors.signalCyanDim else colors.stratumRaised)
-                        .clickable(enabled = !isMutating && activeFamily.isNotBlank()) {
-                            onSetDefaultModel(activeFamily, lvl)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = type.labelSmallUi,
-                        color = if (selected) colors.signalCyan else colors.inkSecondary,
-                    )
-                }
-            }
-        }
+        ExpressiveConnectedSegmentedBar(
+            options = thoughtOptions,
+            selected = selectedThoughtOption,
+            label = { it.second },
+            enabled = !isMutating && activeFamily.isNotBlank(),
+            unselectedContainerColor = colors.stratumRaised,
+            onSelect = { (lvl, _) -> onSetDefaultModel(activeFamily, lvl) },
+        )
     }
 }
 
@@ -2425,9 +2418,8 @@ private fun HostManagerPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardExpressive)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -2437,114 +2429,121 @@ private fun HostManagerPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Connected hosts (${hosts.size})", style = type.titleBar, color = colors.inkPrimary)
-            OutlinedButton(
+            Button(
                 onClick = onAddNewHost,
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.signalCyanDim,
+                    contentColor = colors.signalCyan,
+                ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                 modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
             ) {
                 Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(spacing.xs))
-                Text("Add host", style = type.labelUi, color = colors.signalCyan)
+                Text("Add host", style = type.labelUi)
             }
         }
 
-        hosts.forEach { host ->
-            val isActive = host.hostId == activeHost?.hostId
-            var hostMenuExpanded by remember(host.hostId) { mutableStateOf(false) }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shapes.sm)
-                    .background(if (isActive) colors.signalCyanDim else colors.stratumRaised)
-                    .border(
-                        spacing.hairlineWidth,
-                        if (isActive) colors.signalCyan else colors.hairline,
-                        shapes.sm,
-                    )
-                    .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(spacing.xs),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            hosts.forEachIndexed { index, host ->
+                val isActive = host.hostId == activeHost?.hostId
+                var hostMenuExpanded by remember(host.hostId) { mutableStateOf(false) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(
+                            groupedItemShape(
+                                index = index,
+                                count = hosts.size,
+                                outerRadius = 18.dp,
+                                innerRadius = 6.dp,
+                            ),
+                        )
+                        .background(if (isActive) colors.signalCyanDim else colors.stratumRaised)
+                        .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${host.label} · v${host.agyVersion ?: "unknown"}",
-                            style = type.labelUi,
-                            color = colors.inkPrimary,
-                        )
-                        Text(
-                            text = host.baseUrl,
-                            style = type.monoMicro,
-                            color = colors.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isActive) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(shapes.pill)
-                                    .background(colors.signalEmeraldDim)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                            ) {
-                                Text("Active", style = type.labelSmallUi, color = colors.signalEmerald)
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { onSelectHost(host.hostId) },
-                                shape = shapes.pill,
-                                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier.defaultMinSize(
-                                    minWidth = spacing.touchFloor,
-                                    minHeight = spacing.touchFloor,
-                                ),
-                            ) {
-                                Text("Switch", style = type.labelSmallUi, color = colors.signalCyan)
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${host.label} · v${host.agyVersion ?: "unknown"}",
+                                style = type.labelUi,
+                                color = colors.inkPrimary,
+                            )
+                            Text(
+                                text = host.baseUrl,
+                                style = type.monoMicro,
+                                color = colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Box {
-                            IconButton(
-                                onClick = { hostMenuExpanded = true },
-                                modifier = Modifier.defaultMinSize(
-                                    minWidth = spacing.touchFloor,
-                                    minHeight = spacing.touchFloor,
-                                ),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Host actions for ${host.label}",
-                                    tint = colors.inkSecondary,
-                                )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(shapes.pill)
+                                        .background(colors.signalEmeraldDim)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text("Active", style = type.labelSmallUi, color = colors.signalEmerald)
+                                }
+                            } else {
+                                Button(
+                                    onClick = { onSelectHost(host.hostId) },
+                                    shape = shapes.pill,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.signalCyanDim,
+                                        contentColor = colors.signalCyan,
+                                    ),
+                                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = spacing.touchFloor,
+                                        minHeight = spacing.touchFloor,
+                                    ),
+                                ) {
+                                    Text("Switch", style = type.labelSmallUi)
+                                }
                             }
-                            DropdownMenu(
-                                expanded = hostMenuExpanded,
-                                onDismissRequest = { hostMenuExpanded = false },
-                                containerColor = colors.stratumRaised,
-                                tonalElevation = spacing.elevationZero,
-                                shadowElevation = spacing.elevationZero,
-                                shape = shapes.md,
-                                border = BorderStroke(spacing.hairlineWidth, colors.hairline),
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Re-verify host", style = type.bodyCompact, color = colors.inkPrimary) },
-                                    onClick = {
-                                        hostMenuExpanded = false
-                                        onReverifyHost(host)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Remove host", style = type.bodyCompact, color = colors.signalCrimson) },
-                                    onClick = {
-                                        hostMenuExpanded = false
-                                        onRequestDeleteHost(host.hostId)
-                                    },
-                                )
+                            Box {
+                                IconButton(
+                                    onClick = { hostMenuExpanded = true },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = spacing.touchFloor,
+                                        minHeight = spacing.touchFloor,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "Host actions for ${host.label}",
+                                        tint = colors.inkSecondary,
+                                    )
+                                }
+                                ExpressiveDropdownMenu(
+                                    expanded = hostMenuExpanded,
+                                    onDismissRequest = { hostMenuExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Re-verify host", style = type.bodyCompact, color = colors.inkPrimary) },
+                                        onClick = {
+                                            hostMenuExpanded = false
+                                            onReverifyHost(host)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Remove host", style = type.bodyCompact, color = colors.signalCrimson) },
+                                        onClick = {
+                                            hostMenuExpanded = false
+                                            onRequestDeleteHost(host.hostId)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -2595,9 +2594,8 @@ private fun AppUpdatesPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md)
             .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -2637,9 +2635,8 @@ private fun AppUpdatesPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
+                    .clip(shapes.compactRow)
                     .background(colors.signalCyanDim)
-                    .border(spacing.hairlineWidth, colors.signalCyan, shapes.sm)
                     .padding(spacing.md),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
@@ -2747,13 +2744,8 @@ private fun AppUpdatesPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shapes.sm)
+                    .clip(shapes.compactRow)
                     .background(if (isStatusError) colors.signalCrimsonDim else colors.stratumRaised)
-                    .border(
-                        spacing.hairlineWidth,
-                        if (isStatusError) colors.signalCrimson else colors.hairline,
-                        shapes.sm,
-                    )
                     .padding(spacing.sm),
             ) {
                 Text(
@@ -2768,7 +2760,7 @@ private fun AppUpdatesPanel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            OutlinedButton(
+            Button(
                 onClick = {
                     scope.launch {
                         isChecking = true
@@ -2795,32 +2787,36 @@ private fun AppUpdatesPanel(
                 },
                 enabled = !isChecking && !isDownloading,
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.signalCyanDim,
+                    contentColor = colors.signalCyan,
+                    disabledContainerColor = colors.stratumRaised,
+                    disabledContentColor = colors.inkMuted,
+                ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = spacing.touchFloor),
             ) {
                 if (isChecking) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
+                    ExpressiveLoadingSpinner(
+                        size = 18.dp,
                         color = colors.signalCyan,
                     )
                     Spacer(modifier = Modifier.width(spacing.xs))
-                    Text("Checking...", style = type.labelUi, color = colors.signalCyan)
+                    Text("Checking...", style = type.labelUi)
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = null,
-                        tint = colors.signalCyan,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(spacing.xs))
-                    Text("Check for updates", style = type.labelUi, color = colors.signalCyan)
+                    Text("Check for updates", style = type.labelUi)
                 }
             }
 
-            OutlinedButton(
+            Button(
                 onClick = {
                     runCatching {
                         val intent = Intent(
@@ -2831,14 +2827,17 @@ private fun AppUpdatesPanel(
                     }
                 },
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.stratumRaised,
+                    contentColor = colors.inkSecondary,
+                ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = "Open GitHub Releases",
-                    tint = colors.inkSecondary,
                     modifier = Modifier.size(16.dp),
                 )
             }

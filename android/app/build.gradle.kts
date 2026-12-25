@@ -15,7 +15,11 @@ val signingProps: Properties? = run {
 
 android {
     namespace = "us.snakepit.gravitywell"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "us.snakepit.gravitywell"

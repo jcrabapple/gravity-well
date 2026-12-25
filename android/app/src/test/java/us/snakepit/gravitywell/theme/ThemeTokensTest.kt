@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.theme
 
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -7,12 +8,51 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.snakepit.gravitywell.ui.components.groupedItemShape
 
 class ThemeTokensTest {
 
     @Test
     fun `dynamicColor is strictly disabled`() {
         assertFalse(GravityWellTheme.DYNAMIC_COLOR)
+    }
+
+    @Test
+    fun `obsidian expressive palette and surface containers match DESIGN md`() {
+        val c = AppTheme.OBSIDIAN.colors()
+        assertFalse(c.isLight)
+        assertEquals(Color(0xFF050608), c.chassisVoid)
+        assertEquals(Color(0xFF111217), c.stratumBase)
+        assertEquals(Color(0xFF1C1E26), c.stratumRaised)
+        assertEquals(Color(0xFF262833), c.stratumElevated)
+        assertEquals(Color(0xFF1C1E26), c.stratumUser)
+        assertEquals(Color(0xFF0B0D12), c.stratumWell)
+        assertEquals(Color(0xFF141925), c.inlineCodeBg)
+        assertEquals(Color(0xFF93B4E8), c.inlineCodeInk)
+        assertEquals(Color(0xFF1A2B52), c.ambientGlow)
+        assertEquals(Color(0xFF232631), c.hairline)
+        assertEquals(Color(0xFF343846), c.hairlineStrong)
+        assertEquals(Color(0xFFF3F4F8), c.inkPrimary)
+        assertEquals(Color(0xFFA6ADBE), c.inkSecondary)
+        assertEquals(Color(0xFF8890A4), c.inkMuted)
+        assertEquals(Color(0xFF050608), c.inkInverse)
+        assertEquals(Color(0xFF8AB4F8), c.signalCyan)
+        assertEquals(Color(0xFF192840), c.signalCyanDim)
+        assertEquals(Color(0xFFF6C358), c.signalAmber)
+        assertEquals(Color(0xFF6DD58C), c.signalEmerald)
+        assertEquals(Color(0xFFF28B82), c.signalCrimson)
+        assertEquals(Color(0xFFC58AF9), c.signalViolet)
+
+        val scheme = ObsidianDarkColorScheme
+        assertEquals(ObsidianPalette.ChassisVoid, scheme.background)
+        assertEquals(ObsidianPalette.ChassisVoid, scheme.surfaceContainerLowest)
+        assertEquals(ObsidianPalette.StratumBase, scheme.surfaceContainerLow)
+        assertEquals(ObsidianPalette.StratumRaised, scheme.surfaceContainerHigh)
+        assertEquals(ObsidianPalette.StratumElevated, scheme.surfaceContainerHighest)
+        assertEquals(ObsidianPalette.SignalCyan, scheme.primary)
+        assertEquals(ObsidianPalette.SignalCyanDim, scheme.primaryContainer)
+        assertEquals(ObsidianPalette.Hairline, scheme.outlineVariant)
+        assertEquals(ObsidianPalette.HairlineStrong, scheme.outline)
     }
 
     @Test
@@ -62,6 +102,7 @@ class ThemeTokensTest {
         assertEquals(GravityWellPalette.ChassisVoid, scheme.background)
         assertEquals(GravityWellPalette.StratumBase, scheme.surface)
         assertEquals(GravityWellPalette.StratumRaised, scheme.surfaceVariant)
+        assertEquals(GravityWellPalette.StratumElevated, scheme.surfaceContainerHighest)
         assertEquals(GravityWellPalette.HairlineStrong, scheme.outline)
         assertEquals(GravityWellPalette.Hairline, scheme.outlineVariant)
         assertEquals(GravityWellPalette.SignalCrimson, scheme.error)
@@ -74,13 +115,24 @@ class ThemeTokensTest {
             assertEquals(FontFamily.Monospace, style.fontFamily)
             assertEquals("tnum", style.fontFeatureSettings)
         }
-        listOf(t.headlineSection, t.titleBar, t.bodyProse, t.bodyCompact, t.labelUi, t.labelSmallUi).forEach { style ->
+        listOf(
+            t.displayGreeting,
+            t.headlineScreen,
+            t.headlineSection,
+            t.titleBar,
+            t.bodyProse,
+            t.bodyCompact,
+            t.labelUi,
+            t.labelSmallUi,
+        ).forEach { style ->
             assertEquals(FontFamily.SansSerif, style.fontFamily)
         }
+        assertEquals(t.displayGreeting, GravityWellMaterialTypography.displayMedium)
+        assertEquals(t.headlineScreen, GravityWellMaterialTypography.headlineMedium)
     }
 
     @Test
-    fun `shapes and spacing provide chat bubble geometry and preserve touch floor`() {
+    fun `shapes and spacing provide expressive geometry and preserve touch floor`() {
         val shapes = DefaultGravityWellShapes
         val spacing = DefaultGravityWellSpacing
         assertEquals(0.dp, spacing.elevationZero)
@@ -88,13 +140,43 @@ class ThemeTokensTest {
         assertEquals(18.dp, spacing.proseHorizontalMargin)
         assertEquals(1.dp, spacing.hairlineWidth)
         assertEquals(3.dp, spacing.statusRailWidth)
+        assertEquals(112.dp, spacing.floatingNavBottomClearance)
         assertTrue(shapes.none != shapes.md)
         assertTrue(shapes.userBubble != shapes.sm)
         assertTrue(shapes.pill != shapes.md)
+        assertEquals(CornerSize(6.dp), shapes.inlineCode.topStart)
+        assertEquals(CornerSize(12.dp), shapes.iconBox.topStart)
+        assertEquals(CornerSize(14.dp), shapes.compactRow.topStart)
+        assertEquals(CornerSize(20.dp), shapes.cardRow.topStart)
+        assertEquals(CornerSize(24.dp), shapes.cardExpressive.topStart)
+        assertEquals(CornerSize(28.dp), shapes.dock.topStart)
     }
 
     @Test
-    fun `Antigravity Dark and Light presets define distinct neutral palettes and persist via ThemePreferences`() {
+    fun `groupedItemShape computes single first middle and last corner radii`() {
+        val single = groupedItemShape(index = 0, count = 1, outerRadius = 24.dp, innerRadius = 6.dp)
+        assertEquals(CornerSize(24.dp), single.topStart)
+        assertEquals(CornerSize(24.dp), single.bottomEnd)
+
+        val first = groupedItemShape(index = 0, count = 3, outerRadius = 24.dp, innerRadius = 6.dp)
+        assertEquals(CornerSize(24.dp), first.topStart)
+        assertEquals(CornerSize(24.dp), first.topEnd)
+        assertEquals(CornerSize(6.dp), first.bottomStart)
+        assertEquals(CornerSize(6.dp), first.bottomEnd)
+
+        val middle = groupedItemShape(index = 1, count = 3, outerRadius = 24.dp, innerRadius = 6.dp)
+        assertEquals(CornerSize(6.dp), middle.topStart)
+        assertEquals(CornerSize(6.dp), middle.bottomEnd)
+
+        val last = groupedItemShape(index = 2, count = 3, outerRadius = 24.dp, innerRadius = 6.dp)
+        assertEquals(CornerSize(6.dp), last.topStart)
+        assertEquals(CornerSize(6.dp), last.topEnd)
+        assertEquals(CornerSize(24.dp), last.bottomStart)
+        assertEquals(CornerSize(24.dp), last.bottomEnd)
+    }
+
+    @Test
+    fun `Obsidian default and legacy presets persist cleanly via ThemePreferences`() {
         val agDark = AppTheme.ANTIGRAVITY_DARK.colors()
         assertFalse(agDark.isLight)
         assertEquals(Color(0xFF131314), agDark.chassisVoid)
@@ -110,13 +192,15 @@ class ThemeTokensTest {
         assertEquals(Color(0xFF1F1F1F), agLight.inkPrimary)
         assertEquals(AntigravityLightPalette.ChassisVoid, AppTheme.ANTIGRAVITY_LIGHT.materialColorScheme().background)
 
-        assertEquals(AppTheme.GRAVITY_WELL, AppTheme.fromStorageValue(null))
-        assertEquals(AppTheme.GRAVITY_WELL, AppTheme.fromStorageValue("unknown"))
+        assertEquals(AppTheme.OBSIDIAN, AppTheme.fromStorageValue(null))
+        assertEquals(AppTheme.OBSIDIAN, AppTheme.fromStorageValue("unknown"))
+        assertEquals(AppTheme.OBSIDIAN, AppTheme.fromStorageValue("obsidian"))
+        assertEquals(AppTheme.GRAVITY_WELL, AppTheme.fromStorageValue("gravity-well"))
         assertEquals(AppTheme.ANTIGRAVITY_DARK, AppTheme.fromStorageValue("antigravity-dark"))
         assertEquals(AppTheme.ANTIGRAVITY_LIGHT, AppTheme.fromStorageValue("ANTIGRAVITY-LIGHT"))
 
-        val prefs = ThemePreferences.inMemory(AppTheme.GRAVITY_WELL)
-        assertEquals(AppTheme.GRAVITY_WELL, prefs.currentTheme)
+        val prefs = ThemePreferences.inMemory()
+        assertEquals(AppTheme.OBSIDIAN, prefs.currentTheme)
         prefs.setTheme(AppTheme.ANTIGRAVITY_LIGHT)
         assertEquals(AppTheme.ANTIGRAVITY_LIGHT, prefs.appTheme.value)
 

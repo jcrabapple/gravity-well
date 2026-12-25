@@ -4,8 +4,8 @@
   "description": "Self-hosted web console for Google Antigravity (agy)",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0E1117",
-  "theme_color": "#0E1117",
+  "background_color": "#050608",
+  "theme_color": "#050608",
   "icons": [
     {
       "src": "/icon.svg",

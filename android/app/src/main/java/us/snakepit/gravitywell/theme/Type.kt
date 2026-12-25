@@ -10,6 +10,20 @@ import androidx.compose.ui.unit.sp
 
 @Immutable
 data class GravityWellTypography(
+    val displayGreeting: TextStyle = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.6).sp,
+    ),
+    val headlineScreen: TextStyle = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.4).sp,
+    ),
     val displayMetric: TextStyle = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontSize = 24.sp,
@@ -91,7 +105,9 @@ val DefaultGravityWellTypography = GravityWellTypography()
 val LocalGravityWellTypography = staticCompositionLocalOf { DefaultGravityWellTypography }
 
 val GravityWellMaterialTypography = Typography(
+    displayMedium = DefaultGravityWellTypography.displayGreeting,
     displaySmall = DefaultGravityWellTypography.displayMetric,
+    headlineMedium = DefaultGravityWellTypography.headlineScreen,
     headlineSmall = DefaultGravityWellTypography.headlineSection,
     titleMedium = DefaultGravityWellTypography.titleBar,
     bodyLarge = DefaultGravityWellTypography.bodyProse,

@@ -215,9 +215,8 @@ fun PromptSuggestionChipsBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.stratumBase),
+            .background(colors.chassisVoid),
     ) {
-        HorizontalDivider(color = colors.hairline, thickness = spacing.hairlineWidth)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -228,7 +227,7 @@ fun PromptSuggestionChipsBar(
             Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = null,
-                tint = colors.signalCyan,
+                tint = colors.inkMuted,
                 modifier = Modifier.size(15.dp),
             )
             Row(
@@ -241,10 +240,9 @@ fun PromptSuggestionChipsBar(
                 suggestions.forEach { item ->
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 32.dp)
+                            .defaultMinSize(minHeight = 34.dp)
                             .clip(shapes.pill)
-                            .background(colors.stratumRaised)
-                            .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
+                            .background(colors.stratumBase)
                             .combinedClickable(
                                 onClick = { onFillDraft(item.prompt) },
                                 onLongClick = {

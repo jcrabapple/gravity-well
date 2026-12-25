@@ -1,6 +1,7 @@
 package us.snakepit.gravitywell.ui.console
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -43,8 +44,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachFile
@@ -52,6 +56,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Code
@@ -88,6 +93,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -95,6 +101,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -140,17 +147,13 @@ import us.snakepit.gravitywell.net.PendingQuestionDto
 import us.snakepit.gravitywell.net.QueueItemDto
 import us.snakepit.gravitywell.net.UsageDto
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
+import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.sessions.GitChangesResponseDto
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
 import us.snakepit.gravitywell.ui.sessions.compactTimestamp
-
-private data class HeaderModeTone(
-    val label: String,
-    val color: Color,
-    val background: Color,
-    val border: Color,
-    val dot: Color,
-)
 
 @Composable
 fun ConsoleTopBar(
@@ -181,6 +184,8 @@ fun ConsoleTopBar(
     onOpenWorkspaceRules: () -> Unit,
     onExportMarkdown: () -> Unit = {},
     onCloseSession: () -> Unit,
+    workspaceName: String? = null,
+    hostLabel: String = "",
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -188,7 +193,6 @@ fun ConsoleTopBar(
     val spacing = GravityWellTheme.spacing
 
     var menuExpanded by remember { mutableStateOf(false) }
-    var modeMenuExpanded by remember { mutableStateOf(false) }
 
     val contextFraction = if (usage.size > 0L) {
         (usage.used.toFloat() / usage.size.toFloat()).coerceIn(0f, 1f)
@@ -202,36 +206,21 @@ fun ConsoleTopBar(
         else -> colors.signalCyan
     }
 
-    val thoughtLabel = formatThoughtLevelLabel(thoughtLevel)
-    val modeTone = when (modeId) {
-        "auto" -> HeaderModeTone(
-            label = formatModeLabel("auto"),
-            color = colors.signalAmber,
-            background = colors.signalAmberDim,
-            border = colors.signalAmber.copy(alpha = 0.45f),
-            dot = colors.signalAmber,
-        )
-        "plan" -> HeaderModeTone(
-            label = formatModeLabel("plan"),
-            color = colors.signalViolet,
-            background = colors.signalVioletDim,
-            border = colors.signalViolet.copy(alpha = 0.45f),
-            dot = colors.signalViolet,
-        )
-        "accept-edits" -> HeaderModeTone(
-            label = formatModeLabel("accept-edits"),
-            color = colors.signalCyan,
-            background = colors.signalCyanDim,
-            border = colors.signalCyan.copy(alpha = 0.45f),
-            dot = colors.signalCyan,
-        )
-        else -> HeaderModeTone(
-            label = formatModeLabel("default"),
-            color = colors.inkSecondary,
-            background = colors.stratumRaised,
-            border = colors.hairline,
-            dot = colors.inkMuted,
-        )
+    val subtitleParts = buildList {
+        workspaceName?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+        hostLabel.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+    }
+    val subtitleText = if (subtitleParts.isNotEmpty()) {
+        subtitleParts.joinToString(" · ")
+    } else {
+        "${formatModelDisplayName(modelId)} · ${formatThoughtLevelLabel(thoughtLevel)}"
+    }
+
+    val modeTag: Pair<String, Color>? = when (modeId) {
+        "auto" -> "Auto" to colors.signalAmber
+        "plan" -> "Plan" to colors.signalViolet
+        "accept-edits" -> "Accept edits" to colors.signalCyan
+        else -> null
     }
 
     Column(
@@ -243,32 +232,28 @@ fun ConsoleTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 60.dp)
-                .padding(horizontal = spacing.xs, vertical = 2.dp),
+                .padding(horizontal = spacing.sm, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             if (showBackButton) {
-                IconButton(
+                ExpressiveCircleIconButton(
+                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = "Back to Chats",
                     onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to Chats",
-                        tint = colors.inkPrimary,
-                    )
-                }
+                )
             } else {
-                Spacer(modifier = Modifier.width(spacing.md))
+                Spacer(modifier = Modifier.width(spacing.sm))
             }
 
-            // Title + model/effort/context readout taps cleanly to open Chat settings (rename lives in overflow)
+            // Title + project · host subtitle taps cleanly into Chat Settings
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = spacing.touchFloor)
-                    .clip(shapes.sm)
+                    .clip(shapes.compactRow)
                     .clickable(onClick = onOpenConfigSheet)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = spacing.xs, vertical = 4.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
@@ -283,18 +268,18 @@ fun ConsoleTopBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        text = "${formatModelDisplayName(modelId)} · $thoughtLabel",
+                        text = subtitleText,
                         style = type.labelSmallUi,
-                        color = colors.inkSecondary,
+                        color = colors.inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (usage.size > 0L) {
+                    if (modeTag != null) {
                         Text(
-                            text = "${formatCompactTokenCount(usage.used)}/${formatCompactTokenCount(usage.size)}",
-                            style = type.monoMicro,
-                            color = if (contextPct >= 75) contextBarColor else colors.inkMuted,
+                            text = "· ${modeTag.first}",
+                            style = type.labelSmallUi,
+                            color = modeTag.second,
                             maxLines = 1,
                         )
                     }
@@ -315,131 +300,6 @@ fun ConsoleTopBar(
                             Text(label, style = type.labelSmallUi, color = tint, maxLines = 1)
                         }
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = "Change model or chat settings",
-                        tint = colors.inkMuted,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-
-            // Mode quick-switcher pill inside a full 48dp touch target
-            Box {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                        .clip(shapes.pill)
-                        .clickable(
-                            role = Role.DropdownList,
-                            onClickLabel = "Change approval mode",
-                        ) { modeMenuExpanded = true }
-                        .semantics { contentDescription = "Approval mode: ${modeTone.label}" }
-                        .padding(horizontal = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(shapes.pill)
-                            .background(modeTone.background)
-                            .border(spacing.hairlineWidth, modeTone.border, shapes.pill)
-                            .padding(start = 10.dp, end = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(modeTone.dot),
-                        )
-                        Text(
-                            text = modeTone.label,
-                            style = type.labelUi,
-                            color = modeTone.color,
-                            maxLines = 1,
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = modeTone.color.copy(alpha = 0.85f),
-                            modifier = Modifier
-                                .size(15.dp)
-                                .rotate(if (modeMenuExpanded) 180f else 0f),
-                        )
-                    }
-                }
-                DropdownMenu(
-                    expanded = modeMenuExpanded,
-                    onDismissRequest = { modeMenuExpanded = false },
-                    containerColor = colors.stratumRaised,
-                    tonalElevation = spacing.elevationZero,
-                    shadowElevation = spacing.elevationZero,
-                    shape = shapes.md,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairline),
-                ) {
-                    Text(
-                        text = "APPROVAL MODE",
-                        style = type.monoMicro,
-                        color = colors.inkMuted,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
-                    listOf(
-                        Triple("default", formatModeLabel("default"), "Ask before mutating tools"),
-                        Triple("accept-edits", formatModeLabel("accept-edits"), "Auto-accept workspace edits"),
-                        Triple("auto", formatModeLabel("auto"), "Auto-approve all tool calls"),
-                        Triple("plan", formatModeLabel("plan"), "Read-only planning mode"),
-                    ).forEach { (key, label, subtitle) ->
-                        val isSelected = key == modeId || (key == "default" && modeId.isBlank())
-                        val itemDot = when (key) {
-                            "auto" -> colors.signalAmber
-                            "plan" -> colors.signalViolet
-                            "accept-edits" -> colors.signalCyan
-                            else -> colors.inkMuted
-                        }
-                        DropdownMenuItem(
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(itemDot),
-                                )
-                            },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        text = label,
-                                        style = type.bodyCompact,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) colors.signalCyan else colors.inkPrimary,
-                                    )
-                                    Text(
-                                        text = subtitle,
-                                        style = type.labelSmallUi,
-                                        color = colors.inkMuted,
-                                    )
-                                }
-                            },
-                            trailingIcon = if (isSelected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = colors.signalCyan,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                modeMenuExpanded = false
-                                onQuickSwitchMode(key)
-                            },
-                        )
-                    }
                 }
             }
 
@@ -448,25 +308,17 @@ fun ConsoleTopBar(
                     modifier = Modifier
                         .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                         .clip(shapes.pill)
-                        .clickable(
-                            role = Role.Button,
-                            onClick = onCancelTurn,
-                        )
+                        .clickable(role = Role.Button, onClick = onCancelTurn)
                         .semantics { contentDescription = "Stop response" }
                         .padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(
                         modifier = Modifier
-                            .height(34.dp)
+                            .height(36.dp)
                             .clip(shapes.pill)
                             .background(colors.signalCrimsonDim)
-                            .border(
-                                spacing.hairlineWidth,
-                                colors.signalCrimson.copy(alpha = 0.55f),
-                                shapes.pill,
-                            )
-                            .padding(horizontal = 11.dp),
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
@@ -484,72 +336,118 @@ fun ConsoleTopBar(
                         )
                     }
                 }
-            } else {
-                IconButton(
-                    onClick = onToggleVoiceMode,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (isVoiceModeActive) colors.signalCyanDim else colors.stratumBase)
-                            .border(
-                                spacing.hairlineWidth,
-                                if (isVoiceModeActive) colors.signalCyan else colors.hairline,
-                                CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = if (isVoiceModeActive) "End voice call" else "Start voice call",
-                            tint = if (isVoiceModeActive) colors.signalCyan else colors.inkSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
             }
 
             Box {
-                IconButton(
+                ExpressiveCircleIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = "Chat options",
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Chat options",
-                        tint = colors.inkSecondary,
-                    )
-                }
+                )
                 val overflowTextStyle = type.bodyCompact.copy(fontSize = 15.sp, lineHeight = 20.sp)
                 val overflowPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                DropdownMenu(
+                ExpressiveDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    modifier = Modifier.widthIn(min = 252.dp),
-                    containerColor = colors.stratumRaised,
-                    tonalElevation = spacing.elevationZero,
-                    shadowElevation = spacing.elevationZero,
-                    shape = shapes.md,
-                    border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                    modifier = Modifier.widthIn(min = 248.dp),
                 ) {
-                    Text(
-                        text = "CHAT",
-                        style = type.monoMicro,
-                        color = colors.inkMuted,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    // Group 1: Workspace
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Code,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Review Changes", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
+                        onClick = {
+                            menuExpanded = false
+                            onOpenChanges()
+                        },
                     )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Artifacts", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
+                        onClick = {
+                            menuExpanded = false
+                            onOpenArtifacts()
+                        },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Subagents & Swarm", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
+                        onClick = {
+                            menuExpanded = false
+                            onOpenSwarmBoard()
+                        },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Code Search", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
+                        onClick = {
+                            menuExpanded = false
+                            onOpenCodeSearch()
+                        },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Project Rules", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
+                        onClick = {
+                            menuExpanded = false
+                            onOpenWorkspaceRules()
+                        },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        thickness = spacing.hairlineWidth,
+                        color = colors.hairline,
+                    )
+                    // Group 2: Chat
                     DropdownMenuItem(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = null,
-                                tint = colors.signalCyan,
+                                tint = colors.inkPrimary,
                                 modifier = Modifier.size(19.dp),
                             )
                         },
-                        text = { Text("Chat settings", style = overflowTextStyle, color = colors.inkPrimary) },
+                        text = { Text("Chat Settings", style = overflowTextStyle, color = colors.inkPrimary) },
                         contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
@@ -559,31 +457,15 @@ fun ConsoleTopBar(
                     DropdownMenuItem(
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = null,
-                                tint = colors.signalCyan,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        },
-                        text = { Text("Rename chat", style = overflowTextStyle, color = colors.inkPrimary) },
-                        contentPadding = overflowPadding,
-                        onClick = {
-                            menuExpanded = false
-                            onRenameTitle()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
                                 imageVector = Icons.Rounded.GraphicEq,
                                 contentDescription = null,
-                                tint = if (isVoiceModeActive) colors.signalEmerald else colors.signalCyan,
+                                tint = if (isVoiceModeActive) colors.signalEmerald else colors.inkPrimary,
                                 modifier = Modifier.size(19.dp),
                             )
                         },
                         text = {
                             Text(
-                                text = if (isVoiceModeActive) "End voice call" else "Start voice call",
+                                text = if (isVoiceModeActive) "End Voice Call" else "Start Voice Call",
                                 style = overflowTextStyle,
                                 color = colors.inkPrimary,
                             )
@@ -597,15 +479,31 @@ fun ConsoleTopBar(
                     DropdownMenuItem(
                         leadingIcon = {
                             Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        },
+                        text = { Text("Rename", style = overflowTextStyle, color = colors.inkPrimary) },
+                        contentPadding = overflowPadding,
+                        onClick = {
+                            menuExpanded = false
+                            onRenameTitle()
+                        },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
                                 imageVector = Icons.Rounded.PushPin,
                                 contentDescription = null,
-                                tint = colors.signalAmber,
+                                tint = colors.inkPrimary,
                                 modifier = Modifier.size(19.dp),
                             )
                         },
                         text = {
                             Text(
-                                text = if (isPinned) "Unpin chat" else "Pin to top",
+                                text = if (isPinned) "Unpin" else "Pin",
                                 style = overflowTextStyle,
                                 color = colors.inkPrimary,
                             )
@@ -621,13 +519,13 @@ fun ConsoleTopBar(
                             Icon(
                                 imageVector = Icons.Rounded.Archive,
                                 contentDescription = null,
-                                tint = colors.inkSecondary,
+                                tint = colors.inkPrimary,
                                 modifier = Modifier.size(19.dp),
                             )
                         },
                         text = {
                             Text(
-                                text = if (isArchived) "Unarchive chat" else "Archive chat",
+                                text = if (isArchived) "Unarchive" else "Archive",
                                 style = overflowTextStyle,
                                 color = colors.inkPrimary,
                             )
@@ -638,103 +536,12 @@ fun ConsoleTopBar(
                             onToggleArchive()
                         },
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        thickness = spacing.hairlineWidth,
-                        color = colors.hairline,
-                    )
-                    Text(
-                        text = "WORKSPACE",
-                        style = type.monoMicro,
-                        color = colors.inkMuted,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Code,
-                                contentDescription = null,
-                                tint = colors.signalEmerald,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        },
-                        text = { Text("Changes & Git diff", style = overflowTextStyle, color = colors.inkPrimary) },
-                        contentPadding = overflowPadding,
-                        onClick = {
-                            menuExpanded = false
-                            onOpenChanges()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = colors.signalCyan,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        },
-                        text = { Text("Code search", style = overflowTextStyle, color = colors.inkPrimary) },
-                        contentPadding = overflowPadding,
-                        onClick = {
-                            menuExpanded = false
-                            onOpenCodeSearch()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = colors.signalViolet,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        },
-                        text = { Text("Swarm & subagents", style = overflowTextStyle, color = colors.inkPrimary) },
-                        contentPadding = overflowPadding,
-                        onClick = {
-                            menuExpanded = false
-                            onOpenSwarmBoard()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                tint = colors.signalAmber,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        },
-                        text = { Text("Artifacts", style = overflowTextStyle, color = colors.inkPrimary) },
-                        contentPadding = overflowPadding,
-                        onClick = {
-                            menuExpanded = false
-                            onOpenArtifacts()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = colors.signalViolet,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        },
-                        text = { Text("Project rules", style = overflowTextStyle, color = colors.inkPrimary) },
-                        contentPadding = overflowPadding,
-                        onClick = {
-                            menuExpanded = false
-                            onOpenWorkspaceRules()
-                        },
-                    )
                     DropdownMenuItem(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Description,
                                 contentDescription = null,
-                                tint = colors.inkSecondary,
+                                tint = colors.inkPrimary,
                                 modifier = Modifier.size(19.dp),
                             )
                         },
@@ -750,16 +557,17 @@ fun ConsoleTopBar(
                         thickness = spacing.hairlineWidth,
                         color = colors.hairline,
                     )
+                    // Group 3: Lifecycle
                     DropdownMenuItem(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = null,
-                                tint = colors.signalAmber,
+                                tint = colors.inkSecondary,
                                 modifier = Modifier.size(19.dp),
                             )
                         },
-                        text = { Text("Close session", style = overflowTextStyle, color = colors.signalAmber) },
+                        text = { Text("Close Session", style = overflowTextStyle, color = colors.inkSecondary) },
                         contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
@@ -775,7 +583,7 @@ fun ConsoleTopBar(
                                 modifier = Modifier.size(19.dp),
                             )
                         },
-                        text = { Text("Delete chat", style = overflowTextStyle, color = colors.signalCrimson) },
+                        text = { Text("Delete", style = overflowTextStyle, color = colors.signalCrimson) },
                         contentPadding = overflowPadding,
                         onClick = {
                             menuExpanded = false
@@ -786,13 +594,13 @@ fun ConsoleTopBar(
             }
         }
 
-        // Persistent 2.dp hairline context window meter
+        // Ultra-subtle 1.5.dp hairline context window meter
         if (usage.size > 0L) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(colors.stratumRaised),
+                    .height(1.5.dp)
+                    .background(colors.stratumBase),
             ) {
                 Box(
                     modifier = Modifier
@@ -847,8 +655,7 @@ fun SwarmProgressStrip(
                 modifier = Modifier
                     .clip(shapes.pill)
                     .background(colors.signalCyanDim)
-                    .border(spacing.hairlineWidth, colors.signalCyan, shapes.pill)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
                     text = "${workers.size} $noun · Board",
@@ -880,7 +687,6 @@ fun SwarmProgressStrip(
                             .defaultMinSize(minHeight = 36.dp)
                             .clip(shapes.pill)
                             .background(colors.stratumRaised)
-                            .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -927,8 +733,7 @@ fun UserTurnStratum(
                     .widthIn(max = 520.dp)
                     .clip(shapes.userBubble)
                     .background(colors.stratumUser)
-                    .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.userBubble)
-                    .padding(horizontal = 15.dp, vertical = 11.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 SelectionContainer {
@@ -947,8 +752,7 @@ fun UserTurnStratum(
                             Row(
                                 modifier = Modifier
                                     .clip(shapes.pill)
-                                    .background(colors.stratumBase)
-                                    .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
+                                    .background(colors.stratumRaised)
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -956,7 +760,7 @@ fun UserTurnStratum(
                                 Icon(
                                     imageVector = Icons.Rounded.AttachFile,
                                     contentDescription = null,
-                                    tint = colors.signalCyan,
+                                    tint = colors.inkSecondary,
                                     modifier = Modifier.size(13.dp),
                                 )
                                 Text(
@@ -1034,24 +838,14 @@ fun AgentProseStratum(
         MarkdownStratumContent(markdown = item.text)
 
         if (item.isStreaming) {
-            val transition = rememberInfiniteTransition(label = "stream_pulse")
-            val dotAlpha by transition.animateFloat(
-                initialValue = 1f,
-                targetValue = 0.25f,
-                animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-                label = "stream_dot_alpha",
-            )
             Row(
                 modifier = Modifier.padding(horizontal = spacing.proseHorizontalMargin),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .alpha(dotAlpha)
-                        .clip(CircleShape)
-                        .background(colors.signalCyan),
+                ExpressiveLoadingSpinner(
+                    color = colors.signalCyan,
+                    size = 14.dp,
                 )
                 Text(
                     text = "Responding...",
@@ -1112,8 +906,128 @@ fun AgentProseStratum(
                         color = colors.inkMuted,
                     )
                 }
+                if (item.ts.isNotBlank()) {
+                    Text(
+                        text = compactTimestamp(item.ts),
+                        style = type.monoMicro,
+                        color = colors.inkMuted,
+                    )
+                }
             }
         }
+    }
+}
+
+@Immutable
+data class TurnDiffSummary(
+    val fileCount: Int,
+    val additions: Int,
+    val deletions: Int,
+)
+
+/**
+ * Prefers live Git changes when available; otherwise aggregates deduplicated parsed diffs
+ * from tool calls emitted after the latest user prompt.
+ */
+fun computeTurnDiffSummary(
+    ledger: List<LedgerItem>,
+    gitChanges: GitChangesResponseDto?,
+): TurnDiffSummary? {
+    if (gitChanges?.isGitRepo == true && gitChanges.files.isNotEmpty()) {
+        return TurnDiffSummary(
+            fileCount = gitChanges.files.size,
+            additions = gitChanges.files.sumOf { it.additions },
+            deletions = gitChanges.files.sumOf { it.deletions },
+        )
+    }
+
+    val startIdx = (ledger.indexOfLast { it is LedgerItem.UserTurn } + 1).coerceAtLeast(0)
+    val byFile = LinkedHashMap<String, Pair<Int, Int>>()
+    for (i in startIdx until ledger.size) {
+        val block = ledger[i] as? LedgerItem.ToolCallBlock ?: continue
+        val diff = block.parsedDiff ?: continue
+        val key = diff.filePath?.takeIf { it.isNotBlank() } ?: block.title
+        val prev = byFile[key]
+        if (prev == null) {
+            byFile[key] = diff.addedCount to diff.removedCount
+        } else {
+            byFile[key] = (prev.first + diff.addedCount) to (prev.second + diff.removedCount)
+        }
+    }
+    if (byFile.isEmpty()) return null
+    return TurnDiffSummary(
+        fileCount = byFile.size,
+        additions = byFile.values.sumOf { it.first },
+        deletions = byFile.values.sumOf { it.second },
+    )
+}
+
+@Composable
+fun TurnFilesChangedCard(
+    summary: TurnDiffSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+    val noun = if (summary.fileCount == 1) "file" else "files"
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.proseHorizontalMargin)
+            .clip(shapes.cardExpressive)
+            .background(colors.stratumBase)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.cardExpressive)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = spacing.lg, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(shapes.iconBox)
+                .background(colors.stratumRaised),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Code,
+                contentDescription = null,
+                tint = colors.inkPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "${summary.fileCount} $noun changed",
+                style = type.titleBar,
+                color = colors.inkPrimary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = "+${summary.additions}",
+                    style = type.monoMicro,
+                    color = colors.diffAddInk,
+                )
+                Text(
+                    text = "-${summary.deletions}",
+                    style = type.monoMicro,
+                    color = colors.diffDelInk,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = "Review changed files",
+            tint = colors.inkMuted,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -1133,9 +1047,9 @@ fun ThoughtStratum(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.proseHorizontalMargin)
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md),
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
         Row(
             modifier = Modifier
@@ -1151,12 +1065,19 @@ fun ThoughtStratum(
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = colors.signalViolet,
-                    modifier = Modifier.size(16.dp),
-                )
+                if (item.isStreaming) {
+                    ExpressiveLoadingSpinner(
+                        color = colors.signalViolet,
+                        size = 14.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Text(
                     text = if (item.isStreaming) {
                         if (elapsedSec > 0L) "Thinking... ${formatElapsedShort(elapsedSec)}" else "Thinking..."
@@ -1164,7 +1085,7 @@ fun ThoughtStratum(
                         "Thought process · ${item.lineCount} lines"
                     },
                     style = type.labelUi,
-                    color = colors.signalViolet,
+                    color = colors.inkSecondary,
                 )
             }
             Icon(
@@ -1223,9 +1144,9 @@ fun ToolGutterStratum(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.proseHorizontalMargin)
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md),
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
     ) {
         Row(
             modifier = Modifier
@@ -1238,16 +1159,16 @@ fun ToolGutterStratum(
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
+                    .size(32.dp)
+                    .clip(shapes.iconBox)
                     .background(colors.stratumRaised),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = kindIcon,
                     contentDescription = kindLabel,
-                    tint = colors.signalCyan,
-                    modifier = Modifier.size(15.dp),
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(16.dp),
                 )
             }
 
@@ -1310,10 +1231,9 @@ fun ToolGutterStratum(
             }
 
             when {
-                isRunning -> CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
+                isRunning -> ExpressiveLoadingSpinner(
                     color = colors.signalCyan,
+                    size = 16.dp,
                 )
                 isError -> Icon(
                     imageVector = Icons.Rounded.ErrorOutline,
@@ -1410,8 +1330,7 @@ fun DiffPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shapes.sm)
-            .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.sm)
+            .clip(shapes.compactRow)
             .background(colors.stratumWell),
     ) {
         Row(
@@ -1639,10 +1558,10 @@ fun DockedPermissionGateBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .clip(shapes.md)
-            .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.signalAmber, shapes.md)
-            .padding(spacing.md),
+            .clip(shapes.cardExpressive)
+            .background(colors.stratumRaised)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.cardExpressive)
+            .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         Row(
@@ -1655,7 +1574,7 @@ fun DockedPermissionGateBar(
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.WarningAmber,
+                    imageVector = Icons.Rounded.Shield,
                     contentDescription = null,
                     tint = colors.signalAmber,
                     modifier = Modifier.size(18.dp),
@@ -1682,7 +1601,6 @@ fun DockedPermissionGateBar(
                         modifier = Modifier
                             .clip(shapes.pill)
                             .background(colors.signalAmberDim)
-                            .border(spacing.hairlineWidth, colors.signalAmber.copy(alpha = 0.5f), shapes.pill)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -1719,9 +1637,8 @@ fun DockedPermissionGateBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = if (expandedPreview) 180.dp else 104.dp)
-                .clip(shapes.sm)
+                .clip(shapes.compactRow)
                 .background(colors.stratumWell)
-                .border(spacing.hairlineWidth, colors.hairline, shapes.sm)
                 .verticalScroll(rememberScrollState())
                 .padding(spacing.md),
         ) {
@@ -1736,11 +1653,11 @@ fun DockedPermissionGateBar(
 
         Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             if (allowAlwaysOpt != null || permission.options.isEmpty()) {
-                OutlinedButton(
+                Button(
                     onClick = { onResolve("allow_rule", allowAlwaysOpt?.optionId) },
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCyan),
-                    colors = ButtonDefaults.outlinedButtonColors(
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(
                         containerColor = colors.signalCyanDim,
                         contentColor = colors.signalCyan,
                     ),
@@ -1767,11 +1684,11 @@ fun DockedPermissionGateBar(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = { onResolve("deny", rejectOpt?.optionId) },
                     shape = shapes.pill,
-                    border = BorderStroke(spacing.hairlineWidth, colors.signalCrimson),
-                    colors = ButtonDefaults.outlinedButtonColors(
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(
                         containerColor = colors.signalCrimsonDim,
                         contentColor = colors.signalCrimson,
                     ),
@@ -1826,11 +1743,11 @@ fun DockedQuestionBrokerBar(
             .fillMaxWidth()
             .padding(horizontal = spacing.md, vertical = spacing.xs)
             .heightIn(max = 300.dp)
-            .clip(shapes.md)
-            .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.signalCyan, shapes.md)
+            .clip(shapes.cardExpressive)
+            .background(colors.stratumRaised)
+            .border(spacing.hairlineWidth, colors.hairline, shapes.cardExpressive)
             .verticalScroll(rememberScrollState())
-            .padding(spacing.md),
+            .padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
         Row(
@@ -1873,13 +1790,8 @@ fun DockedQuestionBrokerBar(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = spacing.touchFloor)
-                                    .clip(shapes.sm)
-                                    .background(if (active) colors.signalCyanDim else colors.stratumRaised)
-                                    .border(
-                                        spacing.hairlineWidth,
-                                        if (active) colors.signalCyan else colors.hairline,
-                                        shapes.sm,
-                                    )
+                                    .clip(shapes.compactRow)
+                                    .background(if (active) colors.signalCyanDim else colors.stratumBase)
                                     .clickable { onUpdateAnswer(field.key, rawVal) }
                                     .padding(horizontal = spacing.md),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1958,13 +1870,17 @@ fun DockedQuestionBrokerBar(
                 Text("Submit", style = type.labelUi)
             }
 
-            OutlinedButton(
+            Button(
                 onClick = { onResolve("decline") },
                 shape = shapes.pill,
-                border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.stratumBase,
+                    contentColor = colors.inkSecondary,
+                ),
                 modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
             ) {
-                Text("Decline", style = type.labelUi, color = colors.inkSecondary)
+                Text("Decline", style = type.labelUi)
             }
 
             TextButton(
@@ -2164,7 +2080,7 @@ fun QueuedFollowupTray(
     }
 }
 
-// ── Modern Rounded Chat Composer Dock ──────────────────────────────────────
+// ── Unified Expressive Bottom Dock (Steps + Queue + Composer) ──────────────
 
 @Composable
 fun ThumbZoneComposerDock(
@@ -2190,6 +2106,21 @@ fun ThumbZoneComposerDock(
     onToggleVoiceMode: () -> Unit = {},
     onOpenFullscreenComposer: (() -> Unit)? = null,
     onSubmit: () -> Unit,
+    planSteps: List<PlanStepItem> = emptyList(),
+    stepsExpanded: Boolean = false,
+    onToggleStepsExpanded: () -> Unit = {},
+    queuedFollowups: List<QueueItemDto> = emptyList(),
+    queuePaused: Boolean = false,
+    editingQueueItemId: String? = null,
+    editingQueueText: String = "",
+    onResumeQueue: () -> Unit = {},
+    onStartEditQueueItem: (QueueItemDto) -> Unit = {},
+    onUpdateEditQueueText: (String) -> Unit = {},
+    onSaveEditQueueItem: () -> Unit = {},
+    onCancelEditQueueItem: () -> Unit = {},
+    onDeleteQueueItem: (String) -> Unit = {},
+    onSendQueueItemNow: (String) -> Unit = {},
+    onOpenCodeSearch: () -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -2204,6 +2135,7 @@ fun ThumbZoneComposerDock(
             ),
         )
     }
+    var plusMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(draftText, draftCursorIndex) {
         if (fieldValue.text != draftText) {
@@ -2241,9 +2173,9 @@ fun ThumbZoneComposerDock(
                     .fillMaxWidth()
                     .padding(horizontal = spacing.md, vertical = spacing.xs)
                     .heightIn(max = 190.dp)
-                    .clip(shapes.md)
+                    .clip(shapes.cardRow)
                     .background(colors.stratumRaised)
-                    .border(spacing.hairlineWidth, colors.signalCyan, shapes.md),
+                    .border(spacing.hairlineWidth, colors.hairline, shapes.cardRow),
             ) {
                 items(mergedMentions, key = { "${it.kind}:${it.insertValue}:${it.subtitle}" }) { cand ->
                     val (badgeText, badgeColor, badgeBg) = when (cand.kind) {
@@ -2304,9 +2236,9 @@ fun ThumbZoneComposerDock(
                     .fillMaxWidth()
                     .padding(horizontal = spacing.md, vertical = spacing.xs)
                     .heightIn(max = 220.dp)
-                    .clip(shapes.md)
+                    .clip(shapes.cardRow)
                     .background(colors.stratumRaised)
-                    .border(spacing.hairlineWidth, colors.signalCyan, shapes.md),
+                    .border(spacing.hairlineWidth, colors.hairline, shapes.cardRow),
             ) {
                 items(slashCommands, key = { it.name }) { cmd ->
                     Column(
@@ -2356,109 +2288,534 @@ fun ThumbZoneComposerDock(
             }
         }
 
-        // 4. Unified Two-Tier Rounded Chat Input Box (full-width text input + uniform compact action bar)
+        // 4. Unified 28.dp Expressive Capsule (Steps Drawer + Queue Drawer + Composer Row)
         val hasReadyContent = draftText.isNotBlank() ||
             attachments.any { it.state == AttachmentUploadState.READY }
         val anyUploading = attachments.any { it.state == AttachmentUploadState.UPLOADING }
         val canSend = hasReadyContent && !anyUploading && !isSubmitting
+        val showSendButton = hasReadyContent || isSubmitting
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = spacing.md, vertical = spacing.sm)
-                .clip(shapes.lg)
+                .clip(shapes.dock)
                 .background(colors.stratumBase)
                 .border(
                     width = spacing.hairlineWidth,
-                    color = if (isDictating) colors.signalCrimson else colors.hairlineStrong,
-                    shape = shapes.lg,
+                    color = if (isDictating) colors.signalCrimson else colors.hairline,
+                    shape = shapes.dock,
                 )
-                .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
         ) {
-            // Tier 1: Full-width multi-line text field with generous typing room
-            BasicTextField(
-                value = fieldValue,
-                onValueChange = { next ->
-                    fieldValue = next
-                    onDraftChange(next.text, next.selection.end)
-                },
-                textStyle = type.bodyProse.copy(color = colors.inkPrimary),
-                cursorBrush = SolidColor(colors.signalCyan),
-                maxLines = 6,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 26.dp),
-                decorationBox = { innerTextField ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterStart,
+            // 4a. Integrated Steps Drawer (stays visible when steps exist, e.g. "5/5 steps")
+            if (planSteps.isNotEmpty()) {
+                val doneCount = planSteps.count { it.status == "done" }
+                val failedCount = planSteps.count { it.status == "failed" }
+                val hasInProgress = planSteps.any { it.status == "in_progress" }
+                val activeStep = planSteps.firstOrNull { it.status == "in_progress" }
+                    ?: planSteps.firstOrNull { it.status == "pending" }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = spacing.touchFloor)
+                        .clickable(role = Role.Button, onClick = onToggleStepsExpanded)
+                        .padding(start = spacing.lg, end = spacing.md, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        modifier = Modifier.weight(1f),
                     ) {
-                        if (fieldValue.text.isEmpty()) {
-                            Text(
-                                text = when {
-                                    isDictating -> "Listening... speak your prompt"
-                                    isTurnActive -> "Queue a follow-up..."
-                                    else -> "Message Antigravity..."
-                                },
-                                style = type.bodyProse,
-                                color = if (isDictating) colors.signalCrimson else colors.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        when {
+                            hasInProgress -> ExpressiveLoadingSpinner(
+                                color = colors.signalCyan,
+                                size = 14.dp,
+                            )
+                            failedCount > 0 -> Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = "Step failed",
+                                tint = colors.signalCrimson,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
-                        innerTextField()
+                        Text(
+                            text = activeStep?.title ?: "$doneCount/${planSteps.size} steps",
+                            style = type.labelUi,
+                            color = colors.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                },
-            )
-
-            // Tier 2: Compact, uniformly sized (36dp visual circles inside 48dp touch targets) action row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    ComposerActionCircle(
-                        icon = Icons.Rounded.AttachFile,
-                        contentDescription = "Attach file",
-                        tint = colors.inkSecondary,
-                        containerColor = colors.stratumRaised,
-                        onClick = onPickAttachment,
-                    )
-                    ComposerActionCircle(
-                        icon = Icons.Rounded.Code,
-                        contentDescription = "Slash commands",
-                        tint = if (slashCommands.isNotEmpty()) colors.inkInverse else colors.signalCyan,
-                        containerColor = if (slashCommands.isNotEmpty()) colors.signalCyan else colors.stratumRaised,
-                        onClick = onToggleSlashBar,
-                    )
-                    if (onOpenFullscreenComposer != null) {
-                        ComposerActionCircle(
-                            icon = Icons.Rounded.OpenInFull,
-                            contentDescription = "Expand fullscreen composer",
-                            tint = colors.inkSecondary,
-                            containerColor = colors.stratumRaised,
-                            onClick = onOpenFullscreenComposer,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "$doneCount/${planSteps.size}",
+                            style = type.monoMicro,
+                            color = colors.inkMuted,
+                        )
+                        Icon(
+                            imageVector = if (stepsExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                            contentDescription = if (stepsExpanded) "Collapse step checklist" else "Expand step checklist",
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    ComposerActionCircle(
-                        icon = Icons.Rounded.Mic,
-                        contentDescription = if (isDictating) "Stop dictation" else "Dictate message",
-                        tint = if (isDictating) colors.inkInverse else colors.inkSecondary,
-                        containerColor = if (isDictating) colors.signalCrimson else colors.stratumRaised,
-                        onClick = onToggleDictation,
-                    )
+                if (stepsExpanded) {
+                    HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+                    val maxVisible = 7
+                    val activeIdx = planSteps.indexOfFirst { it.status == "in_progress" }.takeIf { it >= 0 }
+                        ?: planSteps.indexOfFirst { it.status == "pending" }.takeIf { it >= 0 }
+                        ?: (planSteps.size - 1)
+                    val windowStart = if (planSteps.size <= maxVisible) {
+                        0
+                    } else {
+                        (activeIdx - 2).coerceIn(0, planSteps.size - maxVisible)
+                    }
+                    val windowEnd = (windowStart + maxVisible).coerceAtMost(planSteps.size)
 
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.lg, vertical = spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (windowStart > 0) {
+                            Text(
+                                text = "⋮ $windowStart earlier",
+                                style = type.labelSmallUi,
+                                color = colors.inkMuted,
+                            )
+                        }
+                        for (idx in windowStart until windowEnd) {
+                            val step = planSteps[idx]
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                when (step.status) {
+                                    "done" -> Icon(
+                                        imageVector = Icons.Rounded.CheckCircleOutline,
+                                        contentDescription = "Done",
+                                        tint = colors.inkSecondary,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    "in_progress" -> ExpressiveLoadingSpinner(
+                                        color = colors.signalCyan,
+                                        size = 14.dp,
+                                    )
+                                    "failed" -> Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = "Failed",
+                                        tint = colors.signalCrimson,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    "skipped" -> Icon(
+                                        imageVector = Icons.Rounded.RemoveCircleOutline,
+                                        contentDescription = "Skipped",
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    else -> Icon(
+                                        imageVector = Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = "Pending",
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                Text(
+                                    text = step.title,
+                                    style = type.bodyCompact,
+                                    color = when (step.status) {
+                                        "in_progress" -> colors.inkPrimary
+                                        "failed" -> colors.signalCrimson
+                                        "done", "skipped" -> colors.inkMuted
+                                        else -> colors.inkSecondary
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        val laterCount = planSteps.size - windowEnd
+                        if (laterCount > 0) {
+                            Text(
+                                text = "⋮ $laterCount more",
+                                style = type.labelSmallUi,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+            }
+
+            // 4b. Integrated Queue Drawer (Send now preserves composer draft!)
+            if (queuedFollowups.isNotEmpty() || queuePaused) {
+                if (queuePaused) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.signalAmberDim)
+                            .padding(horizontal = spacing.lg, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Queue paused after stop or error",
+                            style = type.labelSmallUi,
+                            color = colors.signalAmber,
+                        )
+                        if (queuedFollowups.isNotEmpty()) {
+                            TextButton(
+                                onClick = onResumeQueue,
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = spacing.touchFloor,
+                                    minHeight = spacing.touchFloor,
+                                ),
+                            ) {
+                                Text("Resume", style = type.labelUi, color = colors.signalAmber)
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Up next · ${queuedFollowups.size} queued",
+                        style = type.labelSmallUi,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(start = spacing.lg, top = spacing.sm, bottom = 2.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    queuedFollowups.sortedBy { it.position }.forEachIndexed { idx, qItem ->
+                        if (editingQueueItemId == qItem.itemId) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            ) {
+                                OutlinedTextField(
+                                    value = editingQueueText,
+                                    onValueChange = onUpdateEditQueueText,
+                                    singleLine = true,
+                                    textStyle = type.bodyCompact,
+                                    shape = shapes.compactRow,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = onSaveEditQueueItem,
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = spacing.touchFloor,
+                                        minHeight = spacing.touchFloor,
+                                    ),
+                                ) {
+                                    Text("Save", style = type.labelUi, color = colors.signalCyan)
+                                }
+                                TextButton(
+                                    onClick = onCancelEditQueueItem,
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = spacing.touchFloor,
+                                        minHeight = spacing.touchFloor,
+                                    ),
+                                ) {
+                                    Text("Cancel", style = type.labelUi, color = colors.inkMuted)
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = spacing.touchFloor)
+                                    .padding(start = spacing.lg, end = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${qItem.position + 1}.",
+                                    style = type.monoMicro,
+                                    color = colors.inkMuted,
+                                )
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = qItem.text,
+                                        style = type.bodyCompact,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (qItem.attachmentIds.isNotEmpty()) {
+                                        Text(
+                                            text = "${qItem.attachmentIds.size} attachment(s)",
+                                            style = type.labelSmallUi,
+                                            color = colors.inkMuted,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onStartEditQueueItem(qItem) },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = spacing.touchFloor,
+                                        minHeight = spacing.touchFloor,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit queued prompt ${qItem.position + 1}",
+                                        tint = colors.inkSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteQueueItem(qItem.itemId) },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = spacing.touchFloor,
+                                        minHeight = spacing.touchFloor,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete queued prompt ${qItem.position + 1}",
+                                        tint = colors.signalCrimson,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { onSendQueueItemNow(qItem.itemId) },
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = spacing.touchFloor,
+                                        minHeight = spacing.touchFloor,
+                                    ),
+                                ) {
+                                    Text("Send now", style = type.labelUi, color = colors.signalCyan)
+                                }
+                            }
+                        }
+                        if (idx < queuedFollowups.lastIndex) {
+                            HorizontalDivider(
+                                thickness = spacing.hairlineWidth,
+                                color = colors.hairline.copy(alpha = 0.6f),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
+            }
+
+            // 4c. Minimalist Composer Row: [+] [Steer or ask...] [Mic] [↑ Send/Queue]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Box {
+                    IconButton(
+                        onClick = { plusMenuExpanded = true },
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = spacing.touchFloor,
+                            minHeight = spacing.touchFloor,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add attachments or tools",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    val menuTextStyle = type.bodyCompact.copy(fontSize = 15.sp, lineHeight = 20.sp)
+                    val menuPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                    ExpressiveDropdownMenu(
+                        expanded = plusMenuExpanded,
+                        onDismissRequest = { plusMenuExpanded = false },
+                        modifier = Modifier.widthIn(min = 216.dp),
+                    ) {
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AttachFile,
+                                    contentDescription = null,
+                                    tint = colors.inkPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            },
+                            text = { Text("Attach file", style = menuTextStyle, color = colors.inkPrimary) },
+                            contentPadding = menuPadding,
+                            onClick = {
+                                plusMenuExpanded = false
+                                onPickAttachment()
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Terminal,
+                                    contentDescription = null,
+                                    tint = colors.inkPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            },
+                            text = { Text("Slash commands", style = menuTextStyle, color = colors.inkPrimary) },
+                            contentPadding = menuPadding,
+                            onClick = {
+                                plusMenuExpanded = false
+                                onToggleSlashBar()
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AlternateEmail,
+                                    contentDescription = null,
+                                    tint = colors.inkPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            },
+                            text = { Text("Mention (@)", style = menuTextStyle, color = colors.inkPrimary) },
+                            contentPadding = menuPadding,
+                            onClick = {
+                                plusMenuExpanded = false
+                                val cursor = fieldValue.selection.end.coerceIn(0, draftText.length)
+                                val inserted = draftText.substring(0, cursor) + "@" + draftText.substring(cursor)
+                                val nextCursor = cursor + 1
+                                fieldValue = TextFieldValue(
+                                    text = inserted,
+                                    selection = TextRange(nextCursor),
+                                )
+                                onDraftChange(inserted, nextCursor)
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = colors.inkPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            },
+                            text = { Text("Code search", style = menuTextStyle, color = colors.inkPrimary) },
+                            contentPadding = menuPadding,
+                            onClick = {
+                                plusMenuExpanded = false
+                                onOpenCodeSearch()
+                            },
+                        )
+                        if (onOpenFullscreenComposer != null) {
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInFull,
+                                        contentDescription = null,
+                                        tint = colors.inkPrimary,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                },
+                                text = { Text("Fullscreen editor", style = menuTextStyle, color = colors.inkPrimary) },
+                                contentPadding = menuPadding,
+                                onClick = {
+                                    plusMenuExpanded = false
+                                    onOpenFullscreenComposer()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = if (isVoiceModeActive) colors.signalEmerald else colors.inkPrimary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = if (isVoiceModeActive) "End voice call" else "Voice call",
+                                    style = menuTextStyle,
+                                    color = if (isVoiceModeActive) colors.signalEmerald else colors.inkPrimary,
+                                )
+                            },
+                            contentPadding = menuPadding,
+                            onClick = {
+                                plusMenuExpanded = false
+                                onToggleVoiceMode()
+                            },
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = spacing.touchFloor)
+                        .padding(horizontal = 4.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicTextField(
+                        value = fieldValue,
+                        onValueChange = { next ->
+                            fieldValue = next
+                            onDraftChange(next.text, next.selection.end)
+                        },
+                        textStyle = type.bodyProse.copy(color = colors.inkPrimary),
+                        cursorBrush = SolidColor(colors.signalCyan),
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (fieldValue.text.isEmpty()) {
+                                    Text(
+                                        text = when {
+                                            isDictating -> "Listening..."
+                                            isTurnActive -> "Queue a follow-up..."
+                                            else -> "Steer or ask"
+                                        },
+                                        style = type.bodyProse,
+                                        color = if (isDictating) colors.signalCrimson else colors.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
+                }
+
+                ComposerActionCircle(
+                    icon = Icons.Rounded.Mic,
+                    contentDescription = if (isDictating) "Stop dictation" else "Dictate message",
+                    tint = if (isDictating) colors.inkInverse else colors.inkSecondary,
+                    containerColor = if (isDictating) colors.signalCrimson else colors.stratumBase,
+                    onClick = onToggleDictation,
+                )
+
+                if (showSendButton) {
                     val buttonBg = when {
                         !canSend -> colors.stratumRaised
                         isTurnActive -> colors.signalAmber
@@ -2481,10 +2838,9 @@ fun ThumbZoneComposerDock(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (isSubmitting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
+                                ExpressiveLoadingSpinner(
                                     color = colors.inkInverse,
+                                    size = 18.dp,
                                 )
                             } else {
                                 Icon(
@@ -2872,9 +3228,8 @@ fun TurnStalledBanner(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(colors.signalAmberDim)
-            .border(spacing.hairlineWidth, colors.signalAmber, shapes.md)
             .padding(start = spacing.md, end = spacing.xs, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
@@ -2938,9 +3293,8 @@ fun ContextRescueCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .clip(shapes.md)
+            .clip(shapes.cardRow)
             .background(bg)
-            .border(spacing.hairlineWidth, accent, shapes.md)
             .padding(start = spacing.md, end = spacing.xs, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
@@ -3017,13 +3371,13 @@ fun PromptJumpStepperPill(
         modifier = modifier
             .clip(shapes.pill)
             .background(colors.stratumRaised.copy(alpha = 0.94f))
-            .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.pill)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .border(spacing.hairlineWidth, colors.hairline, shapes.pill)
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                 .clip(CircleShape)
                 .clickable(enabled = canJumpPrev, onClick = onJumpPrev),
             contentAlignment = Alignment.Center,
@@ -3037,9 +3391,10 @@ fun PromptJumpStepperPill(
         }
         Box(
             modifier = Modifier
+                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                 .clip(shapes.pill)
                 .clickable(onClick = onOpenOutline)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -3050,7 +3405,7 @@ fun PromptJumpStepperPill(
         }
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                 .clip(CircleShape)
                 .clickable(enabled = canJumpNext, onClick = onJumpNext),
             contentAlignment = Alignment.Center,

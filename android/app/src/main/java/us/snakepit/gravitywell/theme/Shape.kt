@@ -11,19 +11,25 @@ import androidx.compose.ui.unit.dp
 data class GravityWellShapes(
     val none: RoundedCornerShape = RoundedCornerShape(0.dp),
     val xs: RoundedCornerShape = RoundedCornerShape(4.dp),
+    val inlineCode: RoundedCornerShape = RoundedCornerShape(6.dp),
     val sm: RoundedCornerShape = RoundedCornerShape(10.dp),
+    val iconBox: RoundedCornerShape = RoundedCornerShape(12.dp),
+    val compactRow: RoundedCornerShape = RoundedCornerShape(14.dp),
     val md: RoundedCornerShape = RoundedCornerShape(16.dp),
+    val cardRow: RoundedCornerShape = RoundedCornerShape(20.dp),
     val lg: RoundedCornerShape = RoundedCornerShape(20.dp),
+    val cardExpressive: RoundedCornerShape = RoundedCornerShape(24.dp),
+    val dock: RoundedCornerShape = RoundedCornerShape(28.dp),
     val pill: RoundedCornerShape = RoundedCornerShape(999.dp),
     val userBubble: RoundedCornerShape = RoundedCornerShape(
-        topStart = 20.dp,
-        topEnd = 20.dp,
-        bottomStart = 20.dp,
-        bottomEnd = 6.dp,
-    ),
-    val sheetTop: RoundedCornerShape = RoundedCornerShape(
         topStart = 24.dp,
         topEnd = 24.dp,
+        bottomStart = 24.dp,
+        bottomEnd = 8.dp,
+    ),
+    val sheetTop: RoundedCornerShape = RoundedCornerShape(
+        topStart = 28.dp,
+        topEnd = 28.dp,
         bottomStart = 0.dp,
         bottomEnd = 0.dp,
     ),
@@ -43,6 +49,7 @@ data class GravityWellSpacingTokens(
     val hairlineWidth: Dp = 1.dp,
     val statusRailWidth: Dp = 3.dp,
     val elevationZero: Dp = 0.dp,
+    val floatingNavBottomClearance: Dp = 112.dp,
 )
 
 val DefaultGravityWellShapes = GravityWellShapes()
@@ -55,8 +62,11 @@ val LocalGravityWellSpacing = staticCompositionLocalOf { DefaultGravityWellSpaci
 
 val GravityWellMaterialShapes = Shapes(
     extraSmall = DefaultGravityWellShapes.xs,
-    small = DefaultGravityWellShapes.sm,
-    medium = DefaultGravityWellShapes.md,
-    large = DefaultGravityWellShapes.lg,
-    extraLarge = DefaultGravityWellShapes.sheetTop,
+    small = DefaultGravityWellShapes.iconBox,
+    medium = DefaultGravityWellShapes.cardRow,
+    large = DefaultGravityWellShapes.cardExpressive,
+    extraLarge = DefaultGravityWellShapes.dock,
+    largeIncreased = DefaultGravityWellShapes.cardRow,
+    extraLargeIncreased = DefaultGravityWellShapes.dock,
+    extraExtraLarge = DefaultGravityWellShapes.dock,
 )

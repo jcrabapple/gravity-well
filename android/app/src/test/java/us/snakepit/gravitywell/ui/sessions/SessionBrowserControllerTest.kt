@@ -687,6 +687,16 @@ class SessionBrowserControllerTest {
         assertEquals(0, cacheStore.listSessions(host.hostId, isLiveFilter = true).size)
     }
 
+    @Test
+    fun `computeTimeOfDayGreeting maps morning afternoon evening and night hours`() {
+        assertEquals("Good morning", computeTimeOfDayGreeting(6))
+        assertEquals("Good morning", computeTimeOfDayGreeting(11))
+        assertEquals("Good afternoon", computeTimeOfDayGreeting(12))
+        assertEquals("Good afternoon", computeTimeOfDayGreeting(16))
+        assertEquals("Good evening", computeTimeOfDayGreeting(20))
+        assertEquals("Good evening", computeTimeOfDayGreeting(2))
+    }
+
     private fun assertNullOrCleared(v: String?) {
         assertEquals(null, v)
     }

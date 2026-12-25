@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,11 +163,6 @@ fun HostFolderPickerSheet(
                                     .defaultMinSize(minHeight = 36.dp)
                                     .clip(shapes.pill)
                                     .background(if (active) colors.signalCyanDim else colors.stratumRaised)
-                                    .border(
-                                        spacing.hairlineWidth,
-                                        if (active) colors.signalCyan else colors.hairline,
-                                        shapes.pill,
-                                    )
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -242,9 +237,8 @@ fun HostFolderPickerSheet(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .heightIn(min = 160.dp, max = 340.dp)
-                    .clip(shapes.md)
-                    .background(colors.stratumWell)
-                    .border(spacing.hairlineWidth, colors.hairline, shapes.md),
+                    .clip(shapes.cardRow)
+                    .background(colors.stratumWell),
             ) {
                 when {
                     state.isLoading -> {
@@ -254,7 +248,7 @@ fun HostFolderPickerSheet(
                                 .padding(spacing.xl),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(color = colors.signalCyan, modifier = Modifier.size(24.dp))
+                            ExpressiveLoadingSpinner(color = colors.signalCyan, size = 24.dp)
                         }
                     }
                     filteredItems.isEmpty() -> {
@@ -324,7 +318,6 @@ fun HostFolderPickerSheet(
                                                 .defaultMinSize(minWidth = 44.dp, minHeight = 32.dp)
                                                 .clip(shapes.pill)
                                                 .background(colors.stratumRaised)
-                                                .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.pill)
                                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {

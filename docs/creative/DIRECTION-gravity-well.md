@@ -5,6 +5,8 @@
 -->
 # Gravity Well - Creative Direction & Compose Design Spec
 
+> **Current Canonical Spec:** The active **Material 3 Expressive (`Obsidian`)** design system is documented in [`DESIGN.md`](../../DESIGN.md). This document is preserved as the reference for the retained **Classic Slate** (`AppTheme.GRAVITY_WELL`) palette and original architectural contracts.
+
 ## 1. Creative Brief & Canonical Direction
 
 **Canonical aesthetic — Chat-First Dark Instrument:** Pair the precision and safety of a self-hosted Antigravity (`agy`) gateway with a calm, legible, modern dark chat interface on Android. All four primary tabs (`Chats`, `Actions`, `Status`, `Settings`) share a single unified component language:

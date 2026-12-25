@@ -1,4 +1,4 @@
-export type AppThemeId = 'gravity-well' | 'antigravity-dark' | 'antigravity-light';
+export type AppThemeId = 'obsidian' | 'gravity-well' | 'antigravity-dark' | 'antigravity-light';
 
 export interface AppThemeOption {
   id: AppThemeId;
@@ -24,8 +24,27 @@ export const THEME_STORAGE_KEY = 'gw_theme_v1';
 
 export const APP_THEMES: readonly AppThemeOption[] = [
   {
+    id: 'obsidian',
+    label: 'Obsidian',
+    description: 'True OLED obsidian canvas with tonal surfaces and calm sky-blue accents',
+    isLight: false,
+    themeColor: '#050608',
+    swatches: ['#050608', '#111217', '#8AB4F8'],
+    mermaid: {
+      theme: 'dark',
+      darkMode: true,
+      background: '#0B0D12',
+      primaryColor: '#1C1E26',
+      primaryBorderColor: '#8AB4F8',
+      primaryTextColor: '#F3F4F8',
+      lineColor: '#A6ADBE',
+      secondaryColor: '#111217',
+      tertiaryColor: '#050608',
+    },
+  },
+  {
     id: 'gravity-well',
-    label: 'Gravity Well',
+    label: 'Classic Slate',
     description: 'Deep blue-slate dark canvas with electric cyan accents',
     isLight: false,
     themeColor: '#0E1117',
@@ -87,10 +106,15 @@ const listeners = new Set<ThemeListener>();
 
 export function parseAppThemeId(raw: string | null | undefined): AppThemeId {
   const cleaned = (raw ?? '').trim().toLowerCase();
-  if (cleaned === 'antigravity-dark' || cleaned === 'antigravity-light') {
+  if (
+    cleaned === 'obsidian' ||
+    cleaned === 'gravity-well' ||
+    cleaned === 'antigravity-dark' ||
+    cleaned === 'antigravity-light'
+  ) {
     return cleaned;
   }
-  return 'gravity-well';
+  return 'obsidian';
 }
 
 export function getAppThemeOption(id: AppThemeId): AppThemeOption {
@@ -106,7 +130,7 @@ export function loadStoredTheme(): AppThemeId {
   try {
     return parseAppThemeId(localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
-    return 'gravity-well';
+    return 'obsidian';
   }
 }
 
@@ -132,7 +156,7 @@ export function applyTheme(theme: AppThemeId, persist = true): AppThemeId {
 
   if (typeof document !== 'undefined') {
     const root = document.documentElement;
-    if (normalized === 'gravity-well') {
+    if (normalized === 'obsidian') {
       delete root.dataset.theme;
     } else {
       root.dataset.theme = normalized;
@@ -158,4 +182,12 @@ export function subscribeThemeChange(listener: ThemeListener): () => void {
   return () => {
     listeners.delete(listener);
   };
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === THEME_STORAGE_KEY) {
+      applyTheme(parseAppThemeId(event.newValue), false);
+    }
+  });
 }
