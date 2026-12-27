@@ -1742,7 +1742,7 @@ fun DockedQuestionBrokerBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .heightIn(max = 300.dp)
+            .heightIn(max = 360.dp)
             .clip(shapes.cardExpressive)
             .background(colors.stratumRaised)
             .border(spacing.hairlineWidth, colors.hairline, shapes.cardExpressive)
@@ -1792,10 +1792,57 @@ fun DockedQuestionBrokerBar(
                                     .defaultMinSize(minHeight = spacing.touchFloor)
                                     .clip(shapes.compactRow)
                                     .background(if (active) colors.signalCyanDim else colors.stratumBase)
-                                    .clickable { onUpdateAnswer(field.key, rawVal) }
-                                    .padding(horizontal = spacing.md),
+                                    .clickable {
+                                        val nextVal = if (active && !field.required) "" else rawVal
+                                        onUpdateAnswer(field.key, nextVal)
+                                    }
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                             ) {
+                                Icon(
+                                    imageVector = if (active) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (active) colors.signalCyan else colors.inkMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = displayLabel,
+                                    style = type.bodyCompact,
+                                    color = if (active) colors.signalCyan else colors.inkPrimary,
+                                )
+                            }
+                        }
+                    }
+
+                    is QuestionFieldSpec.MultiEnumSelect -> {
+                        val selectedSet = QuestionSchemaParser.decodeMultiSelectDraft(draftAnswers[field.key]).toSet()
+                        field.options.forEach { (rawVal, displayLabel) ->
+                            val active = rawVal in selectedSet
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = spacing.touchFloor)
+                                    .clip(shapes.compactRow)
+                                    .background(if (active) colors.signalCyanDim else colors.stratumBase)
+                                    .clickable {
+                                        val nextEncoded = QuestionSchemaParser.toggleMultiSelectOption(
+                                            raw = draftAnswers[field.key],
+                                            optionValue = rawVal,
+                                            orderedOptions = field.options,
+                                        )
+                                        onUpdateAnswer(field.key, nextEncoded)
+                                    }
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                Icon(
+                                    imageVector = if (active) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (active) colors.signalCyan else colors.inkMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
                                 Text(
                                     text = displayLabel,
                                     style = type.bodyCompact,

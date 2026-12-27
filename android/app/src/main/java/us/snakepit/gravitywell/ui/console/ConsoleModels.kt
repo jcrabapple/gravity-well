@@ -2,11 +2,14 @@ package us.snakepit.gravitywell.ui.console
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import us.snakepit.gravitywell.net.AvailableCommandDto
@@ -224,7 +227,17 @@ sealed interface QuestionFieldSpec {
         override val title: String,
         override val description: String?,
         override val required: Boolean,
-        val options: List<Pair<String, String>>, // (rawEnumValue, displayLabel)
+        val options: List<Pair<String, String>>, // (rawConstOrEnumValue, displayLabel)
+    ) : QuestionFieldSpec
+
+    data class MultiEnumSelect(
+        override val key: String,
+        override val title: String,
+        override val description: String?,
+        override val required: Boolean,
+        val options: List<Pair<String, String>>, // (rawConstOrEnumValue, displayLabel)
+        val minItems: Int? = null,
+        val maxItems: Int? = null,
     ) : QuestionFieldSpec
 
     data class TextField(
@@ -246,9 +259,75 @@ sealed interface QuestionFieldSpec {
 }
 
 object QuestionSchemaParser {
+    private fun parseTitledOptions(entries: JsonArray?): List<Pair<String, String>> {
+        if (entries == null || entries.isEmpty()) return emptyList()
+        return entries.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val rawVal = (obj["const"] as? JsonPrimitive)?.contentOrNull
+                ?: ((obj["enum"] as? JsonArray)?.singleOrNull() as? JsonPrimitive)?.contentOrNull
+                ?: return@mapNotNull null
+            val label = (obj["title"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                ?: (obj["description"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                ?: rawVal
+            rawVal to label
+        }
+    }
+
+    private fun parseEnumOptions(
+        enumArr: JsonArray?,
+        enumNamesArr: JsonArray?,
+    ): List<Pair<String, String>> {
+        if (enumArr == null || enumArr.isEmpty()) return emptyList()
+        return enumArr.mapIndexedNotNull { idx, elem ->
+            val rawVal = (elem as? JsonPrimitive)?.contentOrNull ?: return@mapIndexedNotNull null
+            val label = (enumNamesArr?.getOrNull(idx) as? JsonPrimitive)?.contentOrNull
+                ?.ifBlank { rawVal }
+                ?: rawVal
+            rawVal to label
+        }
+    }
+
+    fun decodeMultiSelectDraft(raw: String?): List<String> {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.startsWith("[")) {
+            val parsed = runCatching { Json.parseToJsonElement(trimmed) as? JsonArray }.getOrNull()
+            if (parsed != null) {
+                return parsed.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.distinct()
+            }
+        }
+        return listOf(trimmed)
+    }
+
+    fun encodeMultiSelectDraft(selected: List<String>): String {
+        val unique = selected.distinct()
+        if (unique.isEmpty()) return ""
+        return JsonArray(unique.map { JsonPrimitive(it) }).toString()
+    }
+
+    fun toggleMultiSelectOption(
+        raw: String?,
+        optionValue: String,
+        orderedOptions: List<Pair<String, String>>,
+    ): String {
+        val current = decodeMultiSelectDraft(raw).toMutableSet()
+        if (optionValue in current) {
+            current -= optionValue
+        } else {
+            current += optionValue
+        }
+        if (current.isEmpty()) return ""
+        val ordered = orderedOptions.map { it.first }.filter { it in current }
+        val extras = current.filterNot { it in ordered }
+        return encodeMultiSelectDraft(ordered + extras)
+    }
+
     /**
      * Parses ACP elicitation/create requestedSchema.properties while preserving exact
      * schema property keys (e.g. q_0, q_1) per SPEC D7 & R6.
+     * Supports MCP/ACP titled single-select (`oneOf`), multi-select (`type: "array"` +
+     * `items.anyOf` / `items.oneOf` / `items.enum`), legacy `enum`/`enumNames`, booleans,
+     * numbers, and free-text fields.
      */
     fun parseFields(schema: JsonObject): List<QuestionFieldSpec> {
         val props = schema["properties"] as? JsonObject ?: return emptyList()
@@ -257,8 +336,8 @@ object QuestionSchemaParser {
             ?.toSet()
             ?: emptySet()
 
-        return props.entries.map { (propKey, rawSpec) ->
-            val specObj = rawSpec.jsonObject
+        return props.entries.mapNotNull { (propKey, rawSpec) ->
+            val specObj = rawSpec as? JsonObject ?: return@mapNotNull null
             val typeStr = specObj["type"]?.jsonPrimitive?.contentOrNull ?: "string"
             val title = specObj["title"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
                 ?: specObj["description"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
@@ -267,22 +346,44 @@ object QuestionSchemaParser {
                 ?.takeIf { it != title && it.isNotBlank() }
             val isReq = propKey in requiredSet
 
-            val enumArr = specObj["enum"] as? JsonArray
-            val enumNamesArr = specObj["enumNames"] as? JsonArray
-            if (enumArr != null && enumArr.isNotEmpty()) {
-                val pairs = enumArr.mapIndexedNotNull { idx, elem ->
-                    val rawVal = (elem as? JsonPrimitive)?.contentOrNull ?: return@mapIndexedNotNull null
-                    val label = (enumNamesArr?.getOrNull(idx) as? JsonPrimitive)?.contentOrNull
-                        ?.ifBlank { rawVal }
-                        ?: rawVal
-                    rawVal to label
+            val itemsObj = specObj["items"] as? JsonObject
+            if (typeStr == "array" || itemsObj != null) {
+                val multiOptions = parseTitledOptions(itemsObj?.get("anyOf") as? JsonArray)
+                    .ifEmpty { parseTitledOptions(itemsObj?.get("oneOf") as? JsonArray) }
+                    .ifEmpty {
+                        parseEnumOptions(
+                            itemsObj?.get("enum") as? JsonArray,
+                            itemsObj?.get("enumNames") as? JsonArray,
+                        )
+                    }
+                if (multiOptions.isNotEmpty()) {
+                    return@mapNotNull QuestionFieldSpec.MultiEnumSelect(
+                        key = propKey,
+                        title = title,
+                        description = desc,
+                        required = isReq,
+                        options = multiOptions,
+                        minItems = (specObj["minItems"] as? JsonPrimitive)?.intOrNull,
+                        maxItems = (specObj["maxItems"] as? JsonPrimitive)?.intOrNull,
+                    )
                 }
+            }
+
+            val singleOptions = parseTitledOptions(specObj["oneOf"] as? JsonArray)
+                .ifEmpty { parseTitledOptions(specObj["anyOf"] as? JsonArray) }
+                .ifEmpty {
+                    parseEnumOptions(
+                        specObj["enum"] as? JsonArray,
+                        specObj["enumNames"] as? JsonArray,
+                    )
+                }
+            if (singleOptions.isNotEmpty()) {
                 QuestionFieldSpec.EnumSelect(
                     key = propKey,
                     title = title,
                     description = desc,
                     required = isReq,
-                    options = pairs,
+                    options = singleOptions,
                 )
             } else {
                 when (typeStr) {
@@ -325,7 +426,25 @@ object QuestionSchemaParser {
         draftAnswers: Map<String, String>,
     ): Boolean {
         for (field in fields) {
-            if (!field.required) continue
+            if (field is QuestionFieldSpec.MultiEnumSelect) {
+                val selected = decodeMultiSelectDraft(draftAnswers[field.key])
+                if (field.required && selected.isEmpty()) return false
+                if (field.minItems != null && (field.required || selected.isNotEmpty()) && selected.size < field.minItems) {
+                    return false
+                }
+                if (field.maxItems != null && selected.size > field.maxItems) {
+                    return false
+                }
+                continue
+            }
+            if (!field.required) {
+                val optRaw = draftAnswers[field.key]?.trim().orEmpty()
+                if (optRaw.isNotEmpty() && field is QuestionFieldSpec.TextField) {
+                    if (field.integerOnly && optRaw.toLongOrNull() == null) return false
+                    if (field.numericOnly && !field.integerOnly && optRaw.toDoubleOrNull() == null) return false
+                }
+                continue
+            }
             val raw = draftAnswers[field.key]?.trim()?.ifEmpty { null }
                 ?: if (field is QuestionFieldSpec.BooleanField) field.defaultValue.toString() else ""
             if (raw.isEmpty()) return false
@@ -346,7 +465,7 @@ object QuestionSchemaParser {
         fields: List<QuestionFieldSpec>,
         draftAnswers: Map<String, String>,
     ): JsonObject {
-        val out = LinkedHashMap<String, JsonPrimitive>()
+        val out = LinkedHashMap<String, JsonElement>()
         for (field in fields) {
             val raw = draftAnswers[field.key]
             when (field) {
@@ -366,6 +485,12 @@ object QuestionSchemaParser {
                 is QuestionFieldSpec.EnumSelect -> {
                     if (!raw.isNullOrEmpty()) {
                         out[field.key] = JsonPrimitive(raw)
+                    }
+                }
+                is QuestionFieldSpec.MultiEnumSelect -> {
+                    val selected = decodeMultiSelectDraft(raw)
+                    if (selected.isNotEmpty()) {
+                        out[field.key] = JsonArray(selected.map { JsonPrimitive(it) })
                     }
                 }
             }

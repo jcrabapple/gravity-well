@@ -786,4 +786,62 @@ describe('GatewayClient', () => {
     cancelSpy.mockRestore();
     configSpy.mockRestore();
   });
+
+  it('parses and submits oneOf single-select and items.anyOf multi-select ask_question forms', async () => {
+    const onResolveQuestion = vi.fn().mockResolvedValue(undefined);
+    render(
+      <DockedApprovals
+        permissions={[]}
+        questions={[
+          {
+            request_id: 'qst_v2',
+            mode: 'form',
+            message: 'Configure deployment',
+            requested_schema: {
+              type: 'object',
+              properties: {
+                q_0: {
+                  type: 'string',
+                  title: 'Primary database',
+                  oneOf: [
+                    { const: 'opt_pg', title: '(Recommended) PostgreSQL' },
+                    { const: 'opt_sqlite', title: 'SQLite' },
+                  ],
+                },
+                q_0_other: {
+                  type: 'string',
+                  title: 'Other (write-in)',
+                },
+                q_1: {
+                  type: 'array',
+                  title: 'Features to enable',
+                  items: {
+                    anyOf: [
+                      { const: 'feat_cache', title: 'Redis Cache' },
+                      { const: 'feat_metrics', title: 'Prometheus Metrics' },
+                      { const: 'feat_audit', title: 'Audit Logs' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        ]}
+        onResolvePermission={vi.fn()}
+        onResolveQuestion={onResolveQuestion}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '(Recommended) PostgreSQL' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redis Cache' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Audit Logs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }));
+
+    await waitFor(() => {
+      expect(onResolveQuestion).toHaveBeenCalledWith('qst_v2', 'accept', {
+        q_0: 'opt_pg',
+        q_1: ['feat_cache', 'feat_audit'],
+      });
+    });
+  });
 });

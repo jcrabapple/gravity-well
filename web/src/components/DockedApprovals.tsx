@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
-import type { AutoReviewMetadata, PendingPermission, PendingQuestion } from '../api/types';
+import type {
+  AutoReviewMetadata,
+  PendingPermission,
+  PendingQuestion,
+  QuestionPropertySchema,
+} from '../api/types';
 import { pathBasename } from '../utils/format';
 
 export interface AutoReviewDisplay {
@@ -73,6 +78,69 @@ interface DockedApprovalsProps {
   ) => Promise<void>;
 }
 
+interface ParsedChoiceOption {
+  value: string;
+  label: string;
+}
+
+function parseTitledChoices(
+  entries?: Array<{ const?: string; enum?: string[]; title?: string; description?: string }>
+): ParsedChoiceOption[] {
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+  const out: ParsedChoiceOption[] = [];
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rawVal =
+      typeof entry.const === 'string'
+        ? entry.const
+        : Array.isArray(entry.enum) && entry.enum.length === 1 && typeof entry.enum[0] === 'string'
+          ? entry.enum[0]
+          : null;
+    if (rawVal === null) continue;
+    const label =
+      (typeof entry.title === 'string' && entry.title.trim()) ||
+      (typeof entry.description === 'string' && entry.description.trim()) ||
+      rawVal;
+    out.push({ value: rawVal, label });
+  }
+  return out;
+}
+
+function parseEnumChoices(values?: string[], names?: string[]): ParsedChoiceOption[] {
+  if (!Array.isArray(values) || values.length === 0) return [];
+  return values.map((val, idx) => ({
+    value: val,
+    label: (names?.[idx] && names[idx].trim()) || val,
+  }));
+}
+
+function resolveQuestionChoices(schema?: QuestionPropertySchema): {
+  isMulti: boolean;
+  options: ParsedChoiceOption[];
+} {
+  if (!schema) return { isMulti: false, options: [] };
+  const isArray = schema.type === 'array' || Boolean(schema.items);
+  if (isArray && schema.items) {
+    const titled =
+      parseTitledChoices(schema.items.anyOf) ||
+      [];
+    const options =
+      titled.length > 0
+        ? titled
+        : parseTitledChoices(schema.items.oneOf).length > 0
+          ? parseTitledChoices(schema.items.oneOf)
+          : parseEnumChoices(schema.items.enum, schema.items.enumNames);
+    if (options.length > 0) {
+      return { isMulti: true, options };
+    }
+  }
+  const singleTitled = parseTitledChoices(schema.oneOf);
+  const singleAny = singleTitled.length > 0 ? singleTitled : parseTitledChoices(schema.anyOf);
+  const options =
+    singleAny.length > 0 ? singleAny : parseEnumChoices(schema.enum, schema.enumNames);
+  return { isMulti: false, options };
+}
+
 function QuestionCard({
   question,
   onResolve,
@@ -88,10 +156,13 @@ function QuestionCard({
     const init: Record<string, unknown> = {};
     for (const k of keys) {
       const schema = props[k];
+      const { isMulti } = resolveQuestionChoices(schema);
       if (schema?.default !== undefined) {
         init[k] = schema.default;
       } else if (schema?.type === 'boolean') {
         init[k] = false;
+      } else if (isMulti || schema?.type === 'array') {
+        init[k] = [];
       } else {
         init[k] = '';
       }
@@ -103,7 +174,19 @@ function QuestionCard({
   const isFieldValid = (k: string): boolean => {
     const schema = props[k];
     const val = answers[k];
+    const { isMulti } = resolveQuestionChoices(schema);
     if (schema?.type === 'boolean') return true;
+    if (isMulti || schema?.type === 'array') {
+      const arr = Array.isArray(val) ? val : [];
+      if (required.has(k) && arr.length === 0) return false;
+      if (typeof schema?.minItems === 'number' && (required.has(k) || arr.length > 0) && arr.length < schema.minItems) {
+        return false;
+      }
+      if (typeof schema?.maxItems === 'number' && arr.length > schema.maxItems) {
+        return false;
+      }
+      return true;
+    }
     const str = val == null ? '' : String(val).trim();
     if (required.has(k) && !str) return false;
     if (str && (schema?.type === 'integer' || schema?.type === 'number')) {
@@ -121,13 +204,25 @@ function QuestionCard({
     for (const k of keys) {
       const schema = props[k];
       const val = answers[k];
+      const { isMulti, options } = resolveQuestionChoices(schema);
       if (schema?.type === 'boolean') {
         out[k] = Boolean(val);
+      } else if (isMulti || schema?.type === 'array') {
+        const arr = Array.isArray(val) ? val.map((item) => String(item)) : [];
+        if (arr.length > 0) {
+          out[k] = arr;
+        }
       } else if (schema?.type === 'integer' || schema?.type === 'number') {
         const s = String(val ?? '').trim();
         if (s !== '') out[k] = Number(s);
+      } else if (options.length > 0) {
+        const s = val == null ? '' : String(val);
+        if (s !== '') out[k] = s;
       } else {
-        out[k] = String(val ?? '');
+        const s = val == null ? '' : String(val);
+        if (s.trim() !== '' || required.has(k)) {
+          out[k] = s;
+        }
       }
     }
     return out;
@@ -158,8 +253,7 @@ function QuestionCard({
         <div className="space-y-2.5">
           {keys.map((key) => {
             const schema = props[key];
-            const choices = schema.enum || schema.items?.enum;
-            const enumNames = schema.enumNames;
+            const { isMulti, options } = resolveQuestionChoices(schema);
             const isBool = schema.type === 'boolean';
             const isNumeric = schema.type === 'integer' || schema.type === 'number';
             const invalid = !isFieldValid(key);
@@ -186,22 +280,69 @@ function QuestionCard({
                     />
                     {Boolean(answers[key]) ? 'Enabled (true)' : 'Disabled (false)'}
                   </label>
-                ) : choices && choices.length > 0 ? (
+                ) : options.length > 0 && isMulti ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {choices.map((opt, idx) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => setAnswers((prev) => ({ ...prev, [key]: opt }))}
-                        className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
-                          String(answers[key]) === opt
-                            ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
-                            : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-                        }`}
-                      >
-                        {enumNames?.[idx] || opt}
-                      </button>
-                    ))}
+                    {options.map((opt) => {
+                      const currentArr = Array.isArray(answers[key])
+                        ? (answers[key] as string[])
+                        : [];
+                      const active = currentArr.includes(opt.value);
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            setAnswers((prev) => {
+                              const existing = Array.isArray(prev[key])
+                                ? (prev[key] as string[])
+                                : [];
+                              const nextSet = new Set(existing);
+                              if (nextSet.has(opt.value)) {
+                                nextSet.delete(opt.value);
+                              } else {
+                                nextSet.add(opt.value);
+                              }
+                              const ordered = options
+                                .map((o) => o.value)
+                                .filter((v) => nextSet.has(v));
+                              return { ...prev, [key]: ordered };
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+                            active
+                              ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
+                              : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : options.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {options.map((opt) => {
+                      const active = String(answers[key] ?? '') === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            setAnswers((prev) => ({
+                              ...prev,
+                              [key]: active && !required.has(key) ? '' : opt.value,
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+                            active
+                              ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
+                              : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : (
                   <input

@@ -327,11 +327,16 @@ class SessionConsoleController(
                 val modelVal = nextSession.configOptions.firstOrNull { it.id == "model" }?.currentValue ?: existing?.modelId
                 val thoughtVal = nextSession.configOptions.firstOrNull { it.id == "thought_level" }?.currentValue ?: existing?.thoughtLevel
                 val modeVal = nextSession.configOptions.firstOrNull { it.id == "mode" }?.currentValue ?: existing?.modeId
+                val resolvedTitle = nextSession.title
+                    .trim()
+                    .takeIf { it.isNotEmpty() && !it.equals("Session", ignoreCase = true) && !it.equals("Live Session", ignoreCase = true) }
+                    ?: existing?.title?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: nextSession.title.ifBlank { "Live Session" }
                 cacheStore.upsertSession(
                     us.snakepit.gravitywell.cache.CachedSession(
                         hostId = host.hostId,
                         sessionId = sessionId,
-                        title = nextSession.title.ifBlank { existing?.title ?: "Live Session" },
+                        title = resolvedTitle,
                         titleSource = nextSession.titleSource,
                         preview = existing?.preview.orEmpty(),
                         cwd = nextSession.cwd.ifBlank { existing?.cwd ?: host.defaultCwd.orEmpty() },

@@ -590,7 +590,7 @@ class SessionBrowserControllerTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/v1/sessions" -> {
+                    "/api/sessions" -> {
                         val status = request.url.queryParameter("status") ?: "all"
                         if (status == "live") {
                             MockResponse.Builder().code(200).body(
@@ -685,6 +685,29 @@ class SessionBrowserControllerTest {
         ctrl.setScope(SessionScopeFilter.LIVE)
         awaitCondition { !ctrl.state.value.isLoading && reconciledCallbacks == 2 }
         assertEquals(0, cacheStore.listSessions(host.hostId, isLiveFilter = true).size)
+
+        // Complete unfiltered ALL refresh (items.size >= total) prunes stale ghost rows from cache
+        // and hydrateFromCache never resurrects non-live "Live Session" placeholders.
+        totalOverride = 1
+        ctrl.setScope(SessionScopeFilter.ALL)
+        awaitCondition { !ctrl.state.value.isLoading && reconciledCallbacks == 3 }
+        assertEquals(null, cacheStore.getSession(host.hostId, "s_ghost_action"))
+
+        // Even if a stale non-live "Live Session" placeholder exists in SQLite (e.g. partial page),
+        // hydrateFromCache hides it so backing out of a session doesn't display placeholder rows.
+        cacheStore.upsertSession(
+            CachedSession(
+                hostId = host.hostId,
+                sessionId = "s_stale_placeholder",
+                title = "Live Session",
+                cwd = "/home/jason/projects/gravity-well",
+                status = "closed",
+                isLive = false,
+                updatedAt = "2026-12-01T13:00:00Z",
+            ),
+        )
+        ctrl.hydrateFromCache()
+        assertTrue(ctrl.state.value.sessions.none { it.sessionId == "s_stale_placeholder" })
     }
 
     @Test

@@ -561,7 +561,12 @@ class SessionSupervisor:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         session.updated_at = utc_now_iso()
-        return self._replay.emit(session.session_id, event_type, payload)
+        return self._replay.emit(
+            session.session_id,
+            event_type,
+            payload,
+            include_global=not session.hidden_from_chats,
+        )
 
     def _load_permission_rules(self) -> list[dict[str, Any]]:
         raw = read_json_file(self.permission_rules_path, [])
@@ -1254,6 +1259,11 @@ class SessionSupervisor:
         sandbox: bool = False,
         create_worktree: bool = False,
         worktree_branch: str | None = None,
+        *,
+        origin: str = "chat",
+        hidden_from_chats: bool = False,
+        action_job_id: str | None = None,
+        action_run_id: str | None = None,
     ) -> dict[str, Any]:
         """Spawn `agy acp --stdio`, run `initialize` + `session/new`, and apply initial config."""
         real_cwd = validate_workspace_dir(cwd or str(self._config.default_cwd), self._config)
@@ -1299,6 +1309,10 @@ class SessionSupervisor:
             acp=acp,
             agent=safe_agent,
             sandbox=sandbox,
+            origin=origin,
+            hidden_from_chats=hidden_from_chats,
+            action_job_id=action_job_id,
+            action_run_id=action_run_id,
         )
         holder["session"] = live
 
@@ -1370,6 +1384,11 @@ class SessionSupervisor:
         load_history: bool = False,
         add_dirs: Sequence[str] = (),
         sandbox: bool = False,
+        *,
+        origin: str | None = None,
+        hidden_from_chats: bool | None = None,
+        action_job_id: str | None = None,
+        action_run_id: str | None = None,
     ) -> dict[str, Any]:
         """Attach a live `agy acp --stdio` supervisor via `session/resume` or `session/load`."""
         validate_session_id(session_id)
@@ -1441,6 +1460,14 @@ class SessionSupervisor:
             pinned=initial_pinned,
             pinned_at=initial_pinned_at,
             archived=False,
+            origin=origin if origin is not None else str((meta or {}).get("origin") or "chat"),
+            hidden_from_chats=(
+                hidden_from_chats
+                if hidden_from_chats is not None
+                else bool((meta or {}).get("hidden_from_chats", False))
+            ),
+            action_job_id=action_job_id if action_job_id is not None else (meta or {}).get("action_job_id"),
+            action_run_id=action_run_id if action_run_id is not None else (meta or {}).get("action_run_id"),
         )
         holder["session"] = live
 
@@ -2668,6 +2695,42 @@ class SessionSupervisor:
             "rule_id": rule_id,
         }
 
+    @staticmethod
+    def _extract_choice_consts(entries: Any) -> list[Any]:
+        out: list[Any] = []
+        if not isinstance(entries, list):
+            return out
+        for item in entries:
+            if isinstance(item, dict):
+                if "const" in item:
+                    out.append(item["const"])
+                elif isinstance(item.get("enum"), list) and len(item["enum"]) == 1:
+                    out.append(item["enum"][0])
+        return out
+
+    @classmethod
+    def _allowed_single_choice_values(cls, prop_spec: dict[str, Any]) -> list[Any] | None:
+        if isinstance(prop_spec.get("enum"), list):
+            return list(prop_spec["enum"])
+        for key in ("oneOf", "anyOf"):
+            vals = cls._extract_choice_consts(prop_spec.get(key))
+            if vals:
+                return vals
+        return None
+
+    @classmethod
+    def _allowed_array_item_values(cls, prop_spec: dict[str, Any]) -> list[Any] | None:
+        items = prop_spec.get("items")
+        if not isinstance(items, dict):
+            return None
+        if isinstance(items.get("enum"), list):
+            return list(items["enum"])
+        for key in ("anyOf", "oneOf"):
+            vals = cls._extract_choice_consts(items.get(key))
+            if vals:
+                return vals
+        return None
+
     def resolve_question(
         self,
         session_id: str,
@@ -2693,7 +2756,8 @@ class SessionSupervisor:
             raw_props = schema.get("properties")
             props: dict[str, Any] = raw_props if isinstance(raw_props, dict) else {}
             raw_req = schema.get("required")
-            required: list[Any] = raw_req if isinstance(raw_req, list) else []
+            required: list[str] = [str(rk) for rk in raw_req] if isinstance(raw_req, list) else []
+            required_set = set(required)
 
             if props:
                 unknown_keys = [k for k in clean_answers if k not in props]
@@ -2704,10 +2768,22 @@ class SessionSupervisor:
                         f"Unknown answer keys: {unknown_keys}",
                         details={"allowed_keys": list(props.keys())},
                     )
+                # Omit empty optional fields so untouched select/write-in keys don't violate
+                # oneOf/enum/array constraints in ACP elicitation responses.
+                for k in list(clean_answers.keys()):
+                    if k in required_set:
+                        continue
+                    v = clean_answers[k]
+                    if v is None or v == "" or (isinstance(v, list) and len(v) == 0):
+                        clean_answers.pop(k, None)
+
             missing_req = [
-                str(rk)
+                rk
                 for rk in required
-                if str(rk) not in clean_answers or clean_answers[str(rk)] in (None, "")
+                if rk not in clean_answers
+                or clean_answers[rk] is None
+                or clean_answers[rk] == ""
+                or (isinstance(clean_answers[rk], list) and len(clean_answers[rk]) == 0)
             ]
             if missing_req:
                 raise GatewayError(
@@ -2718,13 +2794,34 @@ class SessionSupervisor:
                 )
             for k, val in clean_answers.items():
                 prop_spec = props.get(k)
-                if isinstance(prop_spec, dict) and isinstance(prop_spec.get("enum"), list):
-                    if val not in prop_spec["enum"]:
+                if not isinstance(prop_spec, dict):
+                    continue
+                is_array = prop_spec.get("type") == "array" or isinstance(prop_spec.get("items"), dict)
+                if is_array:
+                    if not isinstance(val, list):
+                        raise GatewayError(
+                            422,
+                            "validation_error",
+                            f"Expected array value for {k!r}.",
+                        )
+                    allowed_items = self._allowed_array_item_values(prop_spec)
+                    if allowed_items is not None:
+                        invalid_items = [item for item in val if item not in allowed_items]
+                        if invalid_items:
+                            raise GatewayError(
+                                422,
+                                "validation_error",
+                                f"Invalid array option value(s) for {k!r}: {invalid_items}.",
+                                details={"allowed": allowed_items},
+                            )
+                else:
+                    allowed = self._allowed_single_choice_values(prop_spec)
+                    if allowed is not None and val not in allowed:
                         raise GatewayError(
                             422,
                             "validation_error",
                             f"Invalid enum value for {k!r}.",
-                            details={"allowed": prop_spec["enum"]},
+                            details={"allowed": allowed},
                         )
             acp_reply: dict[str, Any] = {"action": "accept", "content": clean_answers}
         else:
@@ -2809,6 +2906,10 @@ class SessionSupervisor:
                     load_history=False,
                     add_dirs=add_dirs,
                     sandbox=sandbox,
+                    origin="action",
+                    hidden_from_chats=True,
+                    action_job_id=job_id,
+                    action_run_id=run_id,
                 )
                 session_id = str(snap["session_id"])
                 used_resumed = True
@@ -2825,6 +2926,10 @@ class SessionSupervisor:
                 mode="default",
                 agent=agent,
                 sandbox=sandbox,
+                origin="action",
+                hidden_from_chats=True,
+                action_job_id=job_id,
+                action_run_id=run_id,
             )
             session_id = str(snap["session_id"])
         else:

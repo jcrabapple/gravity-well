@@ -336,32 +336,19 @@ class GravityWellKeepaliveService : Service() {
             return
         }
         val existing = runtime.cacheStore.getSession(host.hostId, sid)
-        val transition = KeepaliveCoordinator.resolveBackgroundEventSessionState(existing, frame)
-        val updatedTitle = if (frame.type == "session_info_update") {
-            frame.payload["title"]?.jsonPrimitive?.contentOrNull ?: existing?.title ?: "Live Session"
-        } else {
-            existing?.title ?: "Live Session"
-        }
-        runtime.cacheStore.upsertSession(
-            (existing ?: CachedSession(
-                hostId = host.hostId,
-                sessionId = sid,
-                title = updatedTitle,
-                cwd = host.defaultCwd.orEmpty(),
-                status = transition.status,
-                isLive = transition.isLive,
-                isArchived = transition.isArchived,
-                updatedAt = frame.ts.ifBlank { Instant.now().toString() },
-            )).copy(
-                title = updatedTitle,
-                status = transition.status,
-                isLive = transition.isLive,
-                isArchived = transition.isArchived,
-                lastCursor = maxOf(existing?.lastCursor ?: 0L, frame.cursor),
-                lastSeq = maxOf(existing?.lastSeq ?: 0L, frame.seq),
-                updatedAt = frame.ts.ifBlank { existing?.updatedAt ?: Instant.now().toString() },
-            ),
+        val epochReset = frame.type == "session_started" &&
+            existing != null &&
+            ((frame.seq > 0L && frame.seq < existing.lastSeq) || (frame.cursor > 0L && frame.cursor < existing.lastCursor))
+        val updated = KeepaliveCoordinator.buildUpdatedBackgroundSession(
+            host = host,
+            existing = existing,
+            frame = frame,
+            json = NetworkModule.defaultJson,
+            epochReset = epochReset,
         )
+        if (updated != null) {
+            runtime.cacheStore.upsertSession(updated)
+        }
     }
 
     private fun teardownFallbackWs() {

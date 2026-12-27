@@ -237,6 +237,38 @@ class OfflineCacheStore(
         return updated
     }
 
+    /**
+     * Deletes locally cached non-archived sessions on [hostId] that are absent from an
+     * authoritative, complete `GET /api/sessions?status=all` response (e.g., deleted chats or
+     * hidden action-run placeholders).
+     */
+    fun pruneStaleNonArchivedSessions(hostId: String, validSessionIds: Set<String>): Int {
+        val db = dbHelper.writableDatabase
+        var removed = 0
+        inTransaction(db) {
+            val staleIds = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT session_id FROM sessions WHERE host_id = ? AND is_archived = 0",
+                arrayOf(hostId),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val sid = c.getString(0)
+                    if (sid !in validSessionIds) {
+                        staleIds += sid
+                    }
+                }
+            }
+            for (sid in staleIds) {
+                removed += db.delete(
+                    "sessions",
+                    "host_id = ? AND session_id = ?",
+                    arrayOf(hostId, sid),
+                )
+            }
+        }
+        return removed
+    }
+
     // ── Session Events (bounded to maxEventsPerSession = 1000) ──────────────
 
     fun insertSessionEvent(event: CachedSessionEvent) {

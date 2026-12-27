@@ -2,16 +2,22 @@ package us.snakepit.gravitywell.service
 
 import android.content.Context
 import java.time.Instant
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.cache.CachedPendingApproval
+import us.snakepit.gravitywell.cache.CachedSession
 import us.snakepit.gravitywell.cache.OfflineCacheStore
+import us.snakepit.gravitywell.net.NetworkModule
+import us.snakepit.gravitywell.net.SessionSnapshotDto
 import us.snakepit.gravitywell.net.WsServerFrame
 import us.snakepit.gravitywell.ui.console.parseAutoReview
+import us.snakepit.gravitywell.ui.sessions.toCachedSession
 
 enum class LiveTurnPhase {
     IDLE,
@@ -695,6 +701,105 @@ class KeepaliveCoordinator(
                 }
             }
         }
+        internal fun isPlaceholderSessionTitle(title: String?): Boolean {
+            val trimmed = title?.trim().orEmpty()
+            return trimmed.isEmpty() ||
+                trimmed.equals("Live Session", ignoreCase = true) ||
+                trimmed.equals("Session", ignoreCase = true)
+        }
+
+        internal fun buildUpdatedBackgroundSession(
+            host: CachedHost,
+            existing: CachedSession?,
+            frame: WsServerFrame.Event,
+            json: Json = NetworkModule.defaultJson,
+            epochReset: Boolean = false,
+        ): CachedSession? {
+            val sid = frame.sessionId ?: return null
+            val nextCursor = if (epochReset) frame.cursor else maxOf(existing?.lastCursor ?: 0L, frame.cursor)
+            val nextSeq = if (epochReset) frame.seq else maxOf(existing?.lastSeq ?: 0L, frame.seq)
+            val nextUpdatedAt = frame.ts.ifBlank { existing?.updatedAt ?: Instant.now().toString() }
+
+            if (frame.type == "session_started") {
+                val snapEl = frame.payload["snapshot"]
+                if (snapEl != null) {
+                    val snap = runCatching { json.decodeFromJsonElement<SessionSnapshotDto>(snapEl) }.getOrNull()
+                    if (snap != null) {
+                        val base = snap.toCachedSession(host.hostId, json, existing)
+                        val resolvedTitle = snap.title.trim().takeUnless { isPlaceholderSessionTitle(it) }
+                            ?: existing?.title?.trim()?.takeUnless { isPlaceholderSessionTitle(it) }
+                            ?: base.title
+                        return base.copy(
+                            title = resolvedTitle,
+                            lastCursor = maxOf(base.lastCursor, nextCursor),
+                            lastSeq = maxOf(base.lastSeq, nextSeq),
+                            updatedAt = snap.updatedAt.ifBlank { nextUpdatedAt },
+                        )
+                    }
+                }
+            }
+
+            if (existing == null && frame.type == "session_closed") {
+                return null
+            }
+
+            val transition = resolveBackgroundEventSessionState(existing, frame)
+            val infoTitle = if (frame.type == "session_info_update") {
+                frame.payload["title"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+            } else {
+                null
+            }
+            if (existing == null && frame.type == "session_info_update" && infoTitle == null) {
+                return null
+            }
+            val existingRealTitle = existing?.title?.trim()?.takeUnless { isPlaceholderSessionTitle(it) }
+            val updatedTitle = infoTitle ?: existingRealTitle ?: existing?.title?.ifBlank { null } ?: "Live Session"
+            val updatedSource = if (frame.type == "session_info_update") {
+                frame.payload["title_source"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                    ?: existing?.titleSource
+                    ?: "acp"
+            } else {
+                existing?.titleSource ?: "acp"
+            }
+            val updatedPinned = if (frame.type == "session_info_update") {
+                frame.payload["pinned"]?.jsonPrimitive?.booleanOrNull ?: existing?.isPinned ?: false
+            } else {
+                existing?.isPinned ?: false
+            }
+            val updatedPinnedAt = if (frame.type == "session_info_update") {
+                frame.payload["pinned_at"]?.jsonPrimitive?.contentOrNull
+                    ?: if (updatedPinned) existing?.pinnedAt else null
+            } else {
+                existing?.pinnedAt
+            }
+            val updatedArchived = transition.isArchived
+
+            return (existing ?: CachedSession(
+                hostId = host.hostId,
+                sessionId = sid,
+                title = updatedTitle,
+                titleSource = updatedSource,
+                cwd = host.defaultCwd.orEmpty(),
+                status = transition.status,
+                isLive = transition.isLive,
+                isPinned = updatedPinned,
+                pinnedAt = updatedPinnedAt,
+                isArchived = updatedArchived,
+                updatedAt = nextUpdatedAt,
+            )).copy(
+                title = updatedTitle,
+                titleSource = updatedSource,
+                status = transition.status,
+                isLive = transition.isLive,
+                isPinned = updatedPinned,
+                pinnedAt = updatedPinnedAt,
+                isArchived = updatedArchived,
+                lastCursor = nextCursor,
+                lastSeq = nextSeq,
+                updatedAt = nextUpdatedAt,
+            )
+        }
+
         fun extractPermissionSummary(payload: JsonObject): String {
             val toolObj = runCatching { payload["tool_call"]?.jsonObject }.getOrNull()
             val title = toolObj?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()

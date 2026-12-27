@@ -268,6 +268,44 @@ class FakeAcpServer:
                     )
                     return
                 reply_text = f"QUESTION_OUTCOME:{json.dumps(q_res, sort_keys=True)}"
+            elif "[ASK_QUESTION_V2]" in full_text:
+                q_res = await self.request_client(
+                    "elicitation/create",
+                    {
+                        "sessionId": sid,
+                        "mode": "form",
+                        "message": "Configure deployment",
+                        "requestedSchema": {
+                            "type": "object",
+                            "properties": {
+                                "q_0": {
+                                    "type": "string",
+                                    "title": "Primary database",
+                                    "oneOf": [
+                                        {"const": "opt_pg", "title": "(Recommended) PostgreSQL"},
+                                        {"const": "opt_sqlite", "title": "SQLite"},
+                                    ],
+                                },
+                                "q_0_other": {
+                                    "type": "string",
+                                    "title": "Other (write-in)",
+                                },
+                                "q_1": {
+                                    "type": "array",
+                                    "title": "Features to enable",
+                                    "items": {
+                                        "anyOf": [
+                                            {"const": "feat_cache", "title": "Redis Cache"},
+                                            {"const": "feat_metrics", "title": "Prometheus Metrics"},
+                                            {"const": "feat_audit", "title": "Audit Logs"},
+                                        ]
+                                    },
+                                },
+                            },
+                        },
+                    },
+                )
+                reply_text = f"QUESTION_V2_OUTCOME:{json.dumps(q_res, sort_keys=True)}"
             elif "[LARGE_FRAME]" in full_text:
                 big_diff = "+" + ("x" * (140 * 1024))
                 await self.send_update(

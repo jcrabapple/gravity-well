@@ -200,6 +200,8 @@ class ReplayHub:
         session_id: str | None,
         event_type: str,
         payload: dict[str, Any],
+        *,
+        include_global: bool = True,
     ) -> dict[str, Any]:
         """Assign monotonic cursor + per-session seq, store in ring buffers, and broadcast."""
         self._cursor += 1
@@ -224,9 +226,10 @@ class ReplayHub:
             "payload": payload,
         }
 
-        if len(self._global_buf) == self._global_maxlen:
-            self._global_last_evicted_cursor = self._global_buf[0]["cursor"]
-        self._global_buf.append(event)
+        if include_global:
+            if len(self._global_buf) == self._global_maxlen:
+                self._global_last_evicted_cursor = self._global_buf[0]["cursor"]
+            self._global_buf.append(event)
 
         if session_id is not None:
             sbuf = self._session_bufs.get(session_id)
@@ -238,7 +241,14 @@ class ReplayHub:
             sbuf.append(event)
 
         for sub in list(self._subscribers):
-            if sub.matches(event):
+            if not include_global:
+                if sub.single_session_id == session_id or (
+                    sub.session_filter is not None
+                    and session_id is not None
+                    and session_id in sub.session_filter
+                ):
+                    sub.queue.put_nowait(event)
+            elif sub.matches(event):
                 sub.queue.put_nowait(event)
 
         return event

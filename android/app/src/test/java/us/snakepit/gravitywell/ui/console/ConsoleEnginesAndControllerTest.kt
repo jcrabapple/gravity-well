@@ -553,6 +553,54 @@ class ConsoleEnginesAndControllerTest {
         val builtPayload = QuestionSchemaParser.buildAnswersPayload(parsedFields, emptyMap())
         assertEquals("false", builtPayload["q_confirm"]!!.jsonPrimitive.content)
 
+        // ACP/MCP titled single-select (oneOf) + multi-select (type=array, items.anyOf) + optional write-in
+        val v2Schema = Json.parseToJsonElement(
+            """{
+              "type":"object",
+              "properties":{
+                "q_0":{
+                  "type":"string",
+                  "title":"Primary database",
+                  "oneOf":[
+                    {"const":"opt_pg","title":"(Recommended) PostgreSQL"},
+                    {"const":"opt_sqlite","title":"SQLite"}
+                  ]
+                },
+                "q_0_other":{
+                  "type":"string",
+                  "title":"Other (write-in)"
+                },
+                "q_1":{
+                  "type":"array",
+                  "title":"Features",
+                  "items":{
+                    "anyOf":[
+                      {"const":"feat_cache","title":"Redis Cache"},
+                      {"const":"feat_audit","title":"Audit Logs"}
+                    ]
+                  }
+                }
+              }
+            }""",
+        ).jsonObject
+        val v2Fields = QuestionSchemaParser.parseFields(v2Schema)
+        assertEquals(3, v2Fields.size)
+        val q0Field = v2Fields[0] as QuestionFieldSpec.EnumSelect
+        assertEquals(listOf("opt_pg" to "(Recommended) PostgreSQL", "opt_sqlite" to "SQLite"), q0Field.options)
+        val q1Field = v2Fields[2] as QuestionFieldSpec.MultiEnumSelect
+        assertEquals(listOf("feat_cache" to "Redis Cache", "feat_audit" to "Audit Logs"), q1Field.options)
+
+        val multi1 = QuestionSchemaParser.toggleMultiSelectOption(null, "feat_audit", q1Field.options)
+        val multi2 = QuestionSchemaParser.toggleMultiSelectOption(multi1, "feat_cache", q1Field.options)
+        val v2Payload = QuestionSchemaParser.buildAnswersPayload(
+            v2Fields,
+            mapOf("q_0" to "opt_pg", "q_0_other" to "", "q_1" to multi2),
+        )
+        assertEquals("opt_pg", v2Payload["q_0"]!!.jsonPrimitive.content)
+        assertFalse("Untouched optional write-in must be omitted", v2Payload.containsKey("q_0_other"))
+        val q1Arr = v2Payload["q_1"] as kotlinx.serialization.json.JsonArray
+        assertEquals(listOf("feat_cache", "feat_audit"), q1Arr.map { it.jsonPrimitive.content })
+
         val observedEventsQueries = CopyOnWriteArrayList<String>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {

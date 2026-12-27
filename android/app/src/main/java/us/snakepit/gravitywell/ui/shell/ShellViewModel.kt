@@ -608,56 +608,20 @@ class ShellController(
         if (epochReset) {
             cacheStore.clearSessionEvents(host.hostId, sid)
         }
-        val transition = KeepaliveCoordinator.resolveBackgroundEventSessionState(existing, frame)
-        val updatedStatus = transition.status
-        val updatedTitle = if (frame.type == "session_info_update") {
-            frame.payload["title"]?.jsonPrimitive?.contentOrNull ?: existing?.title ?: "Live Session"
-        } else {
-            existing?.title ?: "Live Session"
-        }
-        val updatedSource = if (frame.type == "session_info_update") {
-            frame.payload["title_source"]?.jsonPrimitive?.contentOrNull ?: existing?.titleSource ?: "acp"
-        } else {
-            existing?.titleSource ?: "acp"
-        }
-        val updatedPinned = if (frame.type == "session_info_update") {
-            frame.payload["pinned"]?.jsonPrimitive?.booleanOrNull ?: existing?.isPinned ?: false
-        } else {
-            existing?.isPinned ?: false
-        }
-        val updatedPinnedAt = if (frame.type == "session_info_update") {
-            frame.payload["pinned_at"]?.jsonPrimitive?.contentOrNull ?: if (updatedPinned) existing?.pinnedAt else null
-        } else {
-            existing?.pinnedAt
-        }
-        val updatedArchived = transition.isArchived
-        cacheStore.upsertSession(
-            (existing ?: CachedSession(
-                hostId = host.hostId,
-                sessionId = sid,
-                title = updatedTitle,
-                titleSource = updatedSource,
-                cwd = host.defaultCwd.orEmpty(),
-                status = updatedStatus,
-                isLive = transition.isLive,
-                isPinned = updatedPinned,
-                pinnedAt = updatedPinnedAt,
-                isArchived = updatedArchived,
-                updatedAt = frame.ts.ifBlank { Instant.now().toString() },
-            )).copy(
-                title = updatedTitle,
-                titleSource = updatedSource,
-                status = updatedStatus,
-                isLive = transition.isLive,
-                isPinned = updatedPinned,
-                pinnedAt = updatedPinnedAt,
-                isArchived = updatedArchived,
-                lastCursor = if (epochReset) frame.cursor else maxOf(existing?.lastCursor ?: 0L, frame.cursor),
-                lastSeq = if (epochReset) frame.seq else maxOf(existing?.lastSeq ?: 0L, frame.seq),
-                updatedAt = frame.ts.ifBlank { existing?.updatedAt ?: Instant.now().toString() },
-            ),
+        val updatedSession = KeepaliveCoordinator.buildUpdatedBackgroundSession(
+            host = host,
+            existing = existing,
+            frame = frame,
+            json = json,
+            epochReset = epochReset,
         )
-        if (frame.seq > 0L) {
+        if (updatedSession != null) {
+            cacheStore.upsertSession(updatedSession)
+            if (KeepaliveCoordinator.isPlaceholderSessionTitle(updatedSession.title)) {
+                _sessionBrowserController.value?.scheduleSilentRefresh()
+            }
+        }
+        if (frame.seq > 0L && (updatedSession != null || existing != null)) {
             cacheStore.insertSessionEvent(
                 CachedSessionEvent(
                     hostId = host.hostId,
@@ -713,6 +677,9 @@ class ShellController(
     fun selectDestination(destination: TopLevelDestination) {
         _state.update { it.copy(destination = destination) }
         when (destination) {
+            TopLevelDestination.SESSIONS -> {
+                _sessionBrowserController.value?.refresh(silent = true)
+            }
             TopLevelDestination.ACTIONS -> {
                 _actionsController.value?.refreshAll()
             }
@@ -855,6 +822,7 @@ class ShellController(
         _state.update {
             it.copy(destination = TopLevelDestination.SESSIONS)
         }
+        _sessionBrowserController.value?.refresh(silent = true)
     }
 
     fun detachActiveConsoleSession() {

@@ -1349,6 +1349,51 @@ class KeepaliveAndNotificationTest {
             assertEquals(2, cacheStore.reconcileLiveSessions("h1", emptySet()))
             coordinator.syncServiceState(context, host)
             assertFalse("Keepalive must stop once stale live sessions are reconciled", serviceRunning)
+
+            // 6. buildUpdatedBackgroundSession extracts real title/cwd from session_started snapshot
+            // and never fabricates a dead "Live Session" row on uncached session_closed.
+            val startedSession = KeepaliveCoordinator.buildUpdatedBackgroundSession(
+                host = host,
+                existing = null,
+                frame = WsServerFrame.Event(
+                    cursor = 10L,
+                    seq = 1L,
+                    sessionId = "s_real_started",
+                    type = "session_started",
+                    ts = "2026-12-12T10:10:00Z",
+                    payload = buildJsonObject {
+                        put(
+                            "snapshot",
+                            buildJsonObject {
+                                put("session_id", "s_real_started")
+                                put("title", "Fix ask_question schema")
+                                put("title_source", "acp")
+                                put("cwd", "/home/jason/projects/gravity-well")
+                                put("status", "idle")
+                                put("is_live", true)
+                            },
+                        )
+                    },
+                ),
+            )
+            assertNotNull(startedSession)
+            assertEquals("Fix ask_question schema", startedSession!!.title)
+            assertEquals("/home/jason/projects/gravity-well", startedSession.cwd)
+            assertTrue(startedSession.isLive)
+
+            val closedUnknown = KeepaliveCoordinator.buildUpdatedBackgroundSession(
+                host = host,
+                existing = null,
+                frame = WsServerFrame.Event(
+                    cursor = 11L,
+                    seq = 5L,
+                    sessionId = "s_unknown_closed",
+                    type = "session_closed",
+                    ts = "2026-12-12T10:10:05Z",
+                    payload = buildJsonObject {},
+                ),
+            )
+            assertEquals(null, closedUnknown)
         } finally {
             dbHelper.close()
         }

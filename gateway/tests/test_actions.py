@@ -240,9 +240,14 @@ def test_action_run_auto_sandbox_chat_isolation_and_continue(
         ]
         assert any("--sandbox" in s["argv"] for s in spawns)
 
-        # Action session must be hidden from Chats by default
+        # Action session must be hidden from Chats by default AND not leak session_* events to global WS
         sess_list = tc.get("/api/sessions", headers=auth_headers).json()
         assert all(item["session_id"] != done["session_id"] for item in sess_list["items"])
+        global_events = list(tc.app.state.replay._global_buf)  # noqa: SLF001
+        assert all(ev.get("session_id") != done["session_id"] for ev in global_events)
+        # Per-session replay buffer STILL captures the hidden action session's events
+        action_evs = tc.get(f"/api/sessions/{done['session_id']}/events?after=0", headers=auth_headers).json()
+        assert len(action_evs["events"]) > 0
 
         # Continue in Chat promotes and resumes the exact session
         cont = tc.post(f"/api/actions/runs/{run_id}/continue-in-chat", headers=auth_headers)

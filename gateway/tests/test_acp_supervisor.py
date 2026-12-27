@@ -362,6 +362,71 @@ def test_elicitation_question_broker_preserves_schema_keys_and_validates(
     assert any('"q_0": "Blue"' in t for t in msg_texts)
 
 
+def test_elicitation_titled_oneof_and_multiselect_anyof_validation(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    sandbox: SandboxEnv,
+) -> None:
+    sid = client.post(
+        "/api/sessions",
+        headers=auth_headers,
+        json={"cwd": str(sandbox.workspace)},
+    ).json()["session_id"]
+
+    client.post(
+        f"/api/sessions/{sid}/prompt",
+        headers=auth_headers,
+        json={"text": "[ASK_QUESTION_V2]"},
+    )
+    snap = _wait_for_session_status(client, auth_headers, sid, {"awaiting_question"})
+    q_id = snap["pending_questions"][0]["request_id"]  # type: ignore[index]
+
+    # Invalid oneOf const (e.g. label instead of const id) MUST return 422
+    bad_oneof = client.post(
+        f"/api/sessions/{sid}/questions/{q_id}",
+        headers=auth_headers,
+        json={"action": "accept", "answers": {"q_0": "PostgreSQL"}},
+    )
+    assert bad_oneof.status_code == 422
+
+    # Non-array value for multi-select MUST return 422
+    bad_array_type = client.post(
+        f"/api/sessions/{sid}/questions/{q_id}",
+        headers=auth_headers,
+        json={"action": "accept", "answers": {"q_1": "feat_cache"}},
+    )
+    assert bad_array_type.status_code == 422
+
+    # Invalid array option MUST return 422
+    bad_array_item = client.post(
+        f"/api/sessions/{sid}/questions/{q_id}",
+        headers=auth_headers,
+        json={"action": "accept", "answers": {"q_1": ["feat_unknown"]}},
+    )
+    assert bad_array_item.status_code == 422
+
+    # Valid oneOf const + array of anyOf consts + empty optional write-in stripped cleanly
+    good = client.post(
+        f"/api/sessions/{sid}/questions/{q_id}",
+        headers=auth_headers,
+        json={
+            "action": "accept",
+            "answers": {
+                "q_0": "opt_pg",
+                "q_0_other": "",
+                "q_1": ["feat_cache", "feat_audit"],
+            },
+        },
+    )
+    assert good.status_code == 200
+    _wait_for_session_status(client, auth_headers, sid, {"idle"})
+    evs = client.get(f"/api/sessions/{sid}/events?after=0", headers=auth_headers).json()["events"]
+    msg_texts = "".join(e["payload"]["text"] for e in evs if e["type"] == "agent_message_chunk")
+    assert '"q_0": "opt_pg"' in msg_texts
+    assert '"q_1": ["feat_cache", "feat_audit"]' in msg_texts
+    assert '"q_0_other"' not in msg_texts
+
+
 def test_large_frame_and_sessions_merge_with_archived(
     client: TestClient,
     auth_headers: dict[str, str],

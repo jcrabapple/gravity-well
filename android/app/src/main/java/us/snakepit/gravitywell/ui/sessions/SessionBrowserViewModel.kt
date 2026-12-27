@@ -174,6 +174,7 @@ class SessionBrowserController(
 
     private var searchJob: Job? = null
     private var refreshJob: Job? = null
+    private var silentRefreshJob: Job? = null
 
     init {
         hydrateFromCache()
@@ -188,6 +189,10 @@ class SessionBrowserController(
         }
         val cached = cacheStore.listSessions(host.hostId, isLiveFilter = isLiveFilter)
         val filtered = cached.filter { row ->
+            val isStalePlaceholder = !row.isLive &&
+                row.title.equals("Live Session", ignoreCase = true) &&
+                row.preview.isBlank()
+            if (isStalePlaceholder) return@filter false
             val matchesCwd = snap.selectedWorkspaceCwd == null || row.cwd == snap.selectedWorkspaceCwd
             val q = snap.searchQuery.trim().lowercase()
             val matchesQ = q.isEmpty() ||
@@ -208,10 +213,22 @@ class SessionBrowserController(
         }
     }
 
-    fun refresh() {
+    fun scheduleSilentRefresh(delayMs: Long = 350L) {
+        silentRefreshJob?.cancel()
+        silentRefreshJob = scope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            refresh(silent = true)
+        }
+    }
+
+    fun refresh() = refresh(silent = false)
+
+    fun refresh(silent: Boolean) {
         val snap = _state.value
         refreshJob?.cancel()
-        _state.update { it.copy(isLoading = true, errorBanner = null) }
+        if (!silent || snap.sessions.isEmpty()) {
+            _state.update { it.copy(isLoading = true, errorBanner = null) }
+        }
         refreshJob = scope.launch {
             try {
                 val res = gatewayApi.listSessions(
@@ -237,6 +254,7 @@ class SessionBrowserController(
                             res.items.lastOrNull()?.let { !it.pinned && !it.isLive } == true
                     SessionScopeFilter.ARCHIVED -> false
                 }
+                var cacheMutated = false
                 if (coversAllLiveSessions) {
                     val serverLiveIds = res.items.asSequence()
                         .filter { it.isLive }
@@ -244,8 +262,18 @@ class SessionBrowserController(
                         .toSet()
                     val reconciled = cacheStore.reconcileLiveSessions(host.hostId, serverLiveIds)
                     if (reconciled > 0) {
-                        onSessionsReconciled()
+                        cacheMutated = true
                     }
+                }
+                if (hasUnfilteredHostScope && snap.scope == SessionScopeFilter.ALL && res.items.size >= res.total) {
+                    val serverIds = res.items.asSequence().map { it.sessionId }.toSet()
+                    val pruned = cacheStore.pruneStaleNonArchivedSessions(host.hostId, serverIds)
+                    if (pruned > 0) {
+                        cacheMutated = true
+                    }
+                }
+                if (cacheMutated) {
+                    onSessionsReconciled()
                 }
                 val allKnownCwds = (cacheStore.listSessions(host.hostId).map { it.cwd } + mapped.map { it.cwd })
                 val workspaces = collectWorkspaces(allKnownCwds, host.defaultCwd)
@@ -270,7 +298,11 @@ class SessionBrowserController(
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        errorBanner = t.message ?: "Unable to refresh sessions (showing offline cache)",
+                        errorBanner = if (silent && it.sessions.isNotEmpty()) {
+                            it.errorBanner
+                        } else {
+                            t.message ?: "Unable to refresh sessions (showing offline cache)"
+                        },
                     )
                 }
             }
@@ -1209,7 +1241,16 @@ class SessionBrowserController(
                     "question_requested",
                     "question_resolved",
                     "turn_completed",
-                    -> hydrateFromCache()
+                    -> {
+                        hydrateFromCache()
+                        val sid = frame.sessionId
+                        if (sid != null) {
+                            val cached = cacheStore.getSession(host.hostId, sid)
+                            if (cached != null && cached.title.equals("Live Session", ignoreCase = true)) {
+                                scheduleSilentRefresh()
+                            }
+                        }
+                    }
                 }
             }
             else -> Unit
@@ -1269,7 +1310,10 @@ internal fun SessionListItemDto.toCachedSession(
 ): CachedSession = CachedSession(
     hostId = hostId,
     sessionId = sessionId,
-    title = title.ifBlank { existing?.title ?: "Untitled Session" },
+    title = title.ifBlank {
+        existing?.title?.takeIf { it.isNotBlank() && !it.equals("Live Session", ignoreCase = true) }
+            ?: "Untitled Session"
+    },
     titleSource = existing?.titleSource ?: "acp",
     preview = preview.ifBlank { existing?.preview.orEmpty() },
     cwd = cwd.ifBlank { existing?.cwd.orEmpty() },
@@ -1302,7 +1346,10 @@ internal fun SessionSnapshotDto.toCachedSession(
     return CachedSession(
         hostId = hostId,
         sessionId = sessionId,
-        title = title.ifBlank { existing?.title ?: "Untitled Session" },
+        title = title.ifBlank {
+        existing?.title?.takeIf { it.isNotBlank() && !it.equals("Live Session", ignoreCase = true) }
+            ?: "Untitled Session"
+    },
         titleSource = titleSource,
         preview = existing?.preview.orEmpty(),
         cwd = cwd.ifBlank { existing?.cwd.orEmpty() },

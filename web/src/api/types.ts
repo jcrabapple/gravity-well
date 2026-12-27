@@ -145,14 +145,31 @@ export interface PendingPermission {
   created_at?: string;
 }
 
+export interface QuestionChoiceOptionSchema {
+  const?: string;
+  enum?: string[];
+  title?: string;
+  description?: string;
+}
+
 export interface QuestionPropertySchema {
   type?: string;
   title?: string;
   description?: string;
   enum?: string[];
   enumNames?: string[];
+  oneOf?: QuestionChoiceOptionSchema[];
+  anyOf?: QuestionChoiceOptionSchema[];
   default?: unknown;
-  items?: { enum?: string[]; type?: string };
+  minItems?: number;
+  maxItems?: number;
+  items?: {
+    type?: string;
+    enum?: string[];
+    enumNames?: string[];
+    anyOf?: QuestionChoiceOptionSchema[];
+    oneOf?: QuestionChoiceOptionSchema[];
+  };
 }
 
 export interface PendingQuestion {
