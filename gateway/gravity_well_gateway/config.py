@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -10,7 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-from typing import Any, Mapping
+from typing import Any
 
 GATEWAY_VERSION = "4.0.2"
 SERVICE_NAME = "gravity-well-gateway"

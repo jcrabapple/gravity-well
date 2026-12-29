@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Sequence
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,7 +13,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sqlite3
-from typing import Any, Sequence
+from typing import Any
 from urllib.parse import quote, unquote, urlparse
 import secrets
 

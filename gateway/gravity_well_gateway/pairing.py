@@ -10,7 +10,7 @@ import shutil
 import socket
 import subprocess
 import sys
-from typing import Sequence
+from collections.abc import Sequence
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import secrets
 import shlex
 import subprocess
 import time
-from typing import Any, Awaitable, Callable, Sequence
+from typing import Any
 
 from .acp_client import AcpClient, AcpRpcError, AcpUpstreamError
 from .cli_runner import run_scrubbed_subprocess
@@ -986,7 +987,7 @@ class SessionSupervisor:
                     return await asyncio.wait_for(
                         fut, timeout=float(session.approval_timeout_seconds)
                     )
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     session.action_stop_override = "approval_timed_out"
                     self._emit_session_event(
                         session,
@@ -2966,12 +2967,12 @@ class SessionSupervisor:
             assert live.turn_task is not None
             try:
                 await asyncio.wait_for(live.turn_task, timeout=float(max_duration_seconds))
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 live.action_stop_override = "timed_out"
                 await self._safe_cancel_for_policy(live)
                 try:
                     await asyncio.wait_for(live.turn_task, timeout=3.0)
-                except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                except (TimeoutError, asyncio.CancelledError, Exception):
                     live.turn_task.cancel()
                 stop_reason = "timed_out"
                 error_code = "timed_out"

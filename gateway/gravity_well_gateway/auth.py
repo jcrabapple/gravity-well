@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hmac
@@ -10,7 +11,7 @@ import os
 from pathlib import Path
 import secrets
 import time
-from typing import Any, Iterable, Mapping, MutableMapping
+from typing import Any
 from urllib.parse import parse_qsl
 
 from fastapi import Request
