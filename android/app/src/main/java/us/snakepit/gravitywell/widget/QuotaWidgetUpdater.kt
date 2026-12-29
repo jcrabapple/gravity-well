@@ -11,13 +11,7 @@ import android.widget.RemoteViews
 import androidx.annotation.ColorRes
 import androidx.core.content.ContextCompat
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.MainActivity
 import us.snakepit.gravitywell.R
@@ -95,47 +89,35 @@ object QuotaWidgetUpdater {
         forceRefresh: Boolean,
     ) {
         val appCtx = context.applicationContext
-        val runtime = runCatching { GravityWellRuntime.get(appCtx) }.getOrNull() ?: return
-        val activeHost = runCatching { runtime.cacheStore.getActiveHost() }.getOrNull()
-        if (activeHost == null) {
-            renderAllWidgetsFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-            return
-        }
-
-        val parsedBaseUrl = activeHost.baseUrl.toHttpUrlOrNull()
-        val token = runCatching { runtime.tokenVault.getToken(activeHost.hostId) }.getOrNull()
-        if (parsedBaseUrl == null || token.isNullOrBlank()) {
-            renderAllWidgetsFromCache(appCtx, isRefreshing = false, offlineNotice = true)
-            return
-        }
-
-        val json = NetworkModule.defaultJson
-        val freshUsage = withTimeoutOrNull(NETWORK_TIMEOUT_MS) {
-            runCatching {
-                val okHttp = NetworkModule.createOkHttpClient(
-                    tokenProvider = { token },
-                    json = json,
-                )
-                val api = ObservatoryApi.create(parsedBaseUrl, okHttp, json)
-                api.getUsage(refresh = forceRefresh)
-            }.getOrNull()
-        }
-
-        if (freshUsage != null) {
-            runCatching {
-                val existing = runtime.cacheStore.getObservatorySnapshot(activeHost.hostId)
-                runtime.cacheStore.saveObservatorySnapshot(
-                    CachedObservatorySnapshot(
-                        hostId = activeHost.hostId,
-                        usageJson = json.encodeToString(freshUsage),
-                        statusJson = existing?.statusJson ?: "{}",
-                        fetchedAt = Instant.now().toString(),
-                    ),
-                )
+        when (
+            val result = WidgetRefreshSupport.fetchWithActiveHost(
+                context = appCtx,
+                timeoutMs = NETWORK_TIMEOUT_MS,
+            ) { baseUrl, okHttp, json ->
+                ObservatoryApi.create(baseUrl, okHttp, json).getUsage(refresh = forceRefresh)
             }
-            renderAllWidgetsFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-        } else {
-            renderAllWidgetsFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+        ) {
+            WidgetNetworkRefreshResult.RuntimeUnavailable -> return
+            WidgetNetworkRefreshResult.NoActiveHost -> {
+                renderAllWidgetsFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+            }
+            WidgetNetworkRefreshResult.OfflineOrUnauthenticated -> {
+                renderAllWidgetsFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+            }
+            is WidgetNetworkRefreshResult.Success -> {
+                runCatching {
+                    val existing = result.runtime.cacheStore.getObservatorySnapshot(result.host.hostId)
+                    result.runtime.cacheStore.saveObservatorySnapshot(
+                        CachedObservatorySnapshot(
+                            hostId = result.host.hostId,
+                            usageJson = result.json.encodeToString(result.data),
+                            statusJson = existing?.statusJson ?: "{}",
+                            fetchedAt = Instant.now().toString(),
+                        ),
+                    )
+                }
+                renderAllWidgetsFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+            }
         }
     }
 
@@ -304,13 +286,8 @@ abstract class BaseQuotaWidgetProvider : AppWidgetProvider() {
         QuotaWidgetUpdater.renderAllWidgetsFromCache(appCtx)
 
         if (!QuotaWidgetUpdater.isCachedUsageFresh(appCtx)) {
-            val pendingResult = goAsync()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try {
-                    QuotaWidgetUpdater.refreshFromNetworkAndRender(appCtx, forceRefresh = false)
-                } finally {
-                    pendingResult.finish()
-                }
+            launchWidgetRefresh {
+                QuotaWidgetUpdater.refreshFromNetworkAndRender(appCtx, forceRefresh = false)
             }
         }
     }
@@ -320,13 +297,8 @@ abstract class BaseQuotaWidgetProvider : AppWidgetProvider() {
             val appCtx = context.applicationContext
             val forceRefresh = intent.getBooleanExtra(QuotaWidgetUpdater.EXTRA_FORCE_REFRESH, true)
             QuotaWidgetUpdater.renderAllWidgetsFromCache(appCtx, isRefreshing = true)
-            val pendingResult = goAsync()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try {
-                    QuotaWidgetUpdater.refreshFromNetworkAndRender(appCtx, forceRefresh = forceRefresh)
-                } finally {
-                    pendingResult.finish()
-                }
+            launchWidgetRefresh {
+                QuotaWidgetUpdater.refreshFromNetworkAndRender(appCtx, forceRefresh = forceRefresh)
             }
             return
         }
