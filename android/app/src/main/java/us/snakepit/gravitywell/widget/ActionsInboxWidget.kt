@@ -9,13 +9,7 @@ import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.MainActivity
 import us.snakepit.gravitywell.R
@@ -298,28 +292,12 @@ object ActionsInboxWidgetUpdater {
 
     suspend fun refreshFromNetworkAndRender(context: Context) {
         val appCtx = context.applicationContext
-        val runtime = runCatching { GravityWellRuntime.get(appCtx) }.getOrNull() ?: return
-        val activeHost = runCatching { runtime.cacheStore.getActiveHost() }.getOrNull()
-        if (activeHost == null) {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-            return
-        }
-
-        val parsedBaseUrl = activeHost.baseUrl.toHttpUrlOrNull()
-        val token = runCatching { runtime.tokenVault.getToken(activeHost.hostId) }.getOrNull()
-        if (parsedBaseUrl == null || token.isNullOrBlank()) {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
-            return
-        }
-
-        val json = NetworkModule.defaultJson
-        val fetched = withTimeoutOrNull(NETWORK_TIMEOUT_MS) {
-            runCatching {
-                val okHttp = NetworkModule.createOkHttpClient(
-                    tokenProvider = { token },
-                    json = json,
-                )
-                val api = ActionsApi.create(parsedBaseUrl, okHttp, json)
+        when (
+            val result = WidgetRefreshSupport.fetchWithActiveHost(
+                context = appCtx,
+                timeoutMs = NETWORK_TIMEOUT_MS,
+            ) { baseUrl, okHttp, json ->
+                val api = ActionsApi.create(baseUrl, okHttp, json)
                 val summaryResp = api.getSummary()
                 val jobsResp = api.listJobs()
                 val runsResp = if (jobsResp.actionsEnabled) {
@@ -328,68 +306,76 @@ object ActionsInboxWidgetUpdater {
                     null
                 }
                 Triple(summaryResp, jobsResp, runsResp)
-            }.getOrNull()
-        }
-
-        if (fetched != null) {
-            val (summaryResp, jobsResp, runsResp) = fetched
-            runCatching {
-                runtime.cacheStore.saveActionSummary(
-                    CachedActionSummary(
-                        hostId = activeHost.hostId,
-                        payloadJson = json.encodeToString(summaryResp),
-                        fetchedAt = Instant.now().toString(),
-                    ),
-                )
-                runtime.cacheStore.replaceActionJobs(
-                    activeHost.hostId,
-                    jobsResp.items.map { job ->
-                        CachedActionJob(
-                            hostId = activeHost.hostId,
-                            jobId = job.jobId,
-                            name = job.name,
-                            enabled = job.enabled,
-                            triggerType = job.triggerType,
-                            payloadJson = json.encodeToString(job),
-                            updatedAt = job.updatedAt,
-                        )
-                    },
-                )
-                if (runsResp != null) {
-                    val cachedRuns = runsResp.items.map { run ->
-                        val existing = runtime.cacheStore.getActionRun(activeHost.hostId, run.runId)
-                        val existingDto = existing?.let {
-                            runCatching { json.decodeFromString<ActionRunDto>(it.payloadJson) }.getOrNull()
-                        }
-                        val merged = if (run.reportMarkdown.isBlank() && existingDto != null && existingDto.reportMarkdown.isNotBlank()) {
-                            run.copy(
-                                reportMarkdown = existingDto.reportMarkdown,
-                                diffVsPrevious = run.diffVsPrevious ?: existingDto.diffVsPrevious,
-                            )
-                        } else {
-                            run
-                        }
-                        CachedActionRun(
-                            hostId = activeHost.hostId,
-                            runId = merged.runId,
-                            jobId = merged.jobId,
-                            jobName = merged.jobName,
-                            status = merged.status,
-                            attentionLevel = merged.attentionLevel,
-                            isRead = merged.isRead,
-                            isStarred = merged.isStarred,
-                            isArchived = merged.isArchived,
-                            payloadJson = json.encodeToString(merged),
-                            startedAt = merged.startedAt,
-                        )
-                    }
-                    runtime.cacheStore.replaceActionRuns(activeHost.hostId, cachedRuns)
-                }
             }
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-            QuickLaunchWidgetUpdater.renderFromCache(appCtx)
-        } else {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+        ) {
+            WidgetNetworkRefreshResult.RuntimeUnavailable -> return
+            WidgetNetworkRefreshResult.NoActiveHost -> {
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+            }
+            WidgetNetworkRefreshResult.OfflineOrUnauthenticated -> {
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+            }
+            is WidgetNetworkRefreshResult.Success -> {
+                val (summaryResp, jobsResp, runsResp) = result.data
+                val runtime = result.runtime
+                val activeHost = result.host
+                val json = result.json
+                runCatching {
+                    runtime.cacheStore.saveActionSummary(
+                        CachedActionSummary(
+                            hostId = activeHost.hostId,
+                            payloadJson = json.encodeToString(summaryResp),
+                            fetchedAt = Instant.now().toString(),
+                        ),
+                    )
+                    runtime.cacheStore.replaceActionJobs(
+                        activeHost.hostId,
+                        jobsResp.items.map { job ->
+                            CachedActionJob(
+                                hostId = activeHost.hostId,
+                                jobId = job.jobId,
+                                name = job.name,
+                                enabled = job.enabled,
+                                triggerType = job.triggerType,
+                                payloadJson = json.encodeToString(job),
+                                updatedAt = job.updatedAt,
+                            )
+                        },
+                    )
+                    if (runsResp != null) {
+                        val cachedRuns = runsResp.items.map { run ->
+                            val existing = runtime.cacheStore.getActionRun(activeHost.hostId, run.runId)
+                            val existingDto = existing?.let {
+                                runCatching { json.decodeFromString<ActionRunDto>(it.payloadJson) }.getOrNull()
+                            }
+                            val merged = if (run.reportMarkdown.isBlank() && existingDto != null && existingDto.reportMarkdown.isNotBlank()) {
+                                run.copy(
+                                    reportMarkdown = existingDto.reportMarkdown,
+                                    diffVsPrevious = run.diffVsPrevious ?: existingDto.diffVsPrevious,
+                                )
+                            } else {
+                                run
+                            }
+                            CachedActionRun(
+                                hostId = activeHost.hostId,
+                                runId = merged.runId,
+                                jobId = merged.jobId,
+                                jobName = merged.jobName,
+                                status = merged.status,
+                                attentionLevel = merged.attentionLevel,
+                                isRead = merged.isRead,
+                                isStarred = merged.isStarred,
+                                isArchived = merged.isArchived,
+                                payloadJson = json.encodeToString(merged),
+                                startedAt = merged.startedAt,
+                            )
+                        }
+                        runtime.cacheStore.replaceActionRuns(activeHost.hostId, cachedRuns)
+                    }
+                }
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+                QuickLaunchWidgetUpdater.renderFromCache(appCtx)
+            }
         }
     }
 
@@ -510,13 +496,8 @@ class ActionsInboxWidgetProvider : AppWidgetProvider() {
     ) {
         val appCtx = context.applicationContext
         ActionsInboxWidgetUpdater.renderFromCache(appCtx)
-        val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                ActionsInboxWidgetUpdater.refreshFromNetworkAndRender(appCtx)
-            } finally {
-                pendingResult.finish()
-            }
+        launchWidgetRefresh {
+            ActionsInboxWidgetUpdater.refreshFromNetworkAndRender(appCtx)
         }
     }
 
@@ -524,13 +505,8 @@ class ActionsInboxWidgetProvider : AppWidgetProvider() {
         if (intent.action == ActionsInboxWidgetUpdater.ACTION_REFRESH_ACTIONS) {
             val appCtx = context.applicationContext
             ActionsInboxWidgetUpdater.renderFromCache(appCtx, isRefreshing = true)
-            val pendingResult = goAsync()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try {
-                    ActionsInboxWidgetUpdater.refreshFromNetworkAndRender(appCtx)
-                } finally {
-                    pendingResult.finish()
-                }
+            launchWidgetRefresh {
+                ActionsInboxWidgetUpdater.refreshFromNetworkAndRender(appCtx)
             }
             return
         }

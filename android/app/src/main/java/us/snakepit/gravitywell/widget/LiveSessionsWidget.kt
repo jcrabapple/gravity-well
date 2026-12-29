@@ -9,12 +9,6 @@ import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.MainActivity
 import us.snakepit.gravitywell.R
@@ -198,70 +192,62 @@ object LiveSessionsWidgetUpdater {
 
     suspend fun refreshFromNetworkAndRender(context: Context) {
         val appCtx = context.applicationContext
-        val runtime = runCatching { GravityWellRuntime.get(appCtx) }.getOrNull() ?: return
-        val activeHost = runCatching { runtime.cacheStore.getActiveHost() }.getOrNull()
-        if (activeHost == null) {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-            return
-        }
-
-        val parsedBaseUrl = activeHost.baseUrl.toHttpUrlOrNull()
-        val token = runCatching { runtime.tokenVault.getToken(activeHost.hostId) }.getOrNull()
-        if (parsedBaseUrl == null || token.isNullOrBlank()) {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
-            return
-        }
-
-        val json = NetworkModule.defaultJson
-        val response = withTimeoutOrNull(NETWORK_TIMEOUT_MS) {
-            runCatching {
-                val okHttp = NetworkModule.createOkHttpClient(
-                    tokenProvider = { token },
-                    json = json,
-                )
-                val api = NetworkModule.createGatewayApi(parsedBaseUrl, okHttp, json)
-                api.listSessions(status = "all", limit = 20)
-            }.getOrNull()
-        }
-
-        if (response != null) {
-            runCatching {
-                val liveIds = response.items.filter { it.isLive }.map { it.sessionId }.toSet()
-                runtime.cacheStore.reconcileLiveSessions(activeHost.hostId, liveIds)
-                for (item in response.items) {
-                    val existing = runtime.cacheStore.getSession(activeHost.hostId, item.sessionId)
-                    runtime.cacheStore.upsertSession(
-                        CachedSession(
-                            hostId = activeHost.hostId,
-                            sessionId = item.sessionId,
-                            title = item.title,
-                            titleSource = existing?.titleSource ?: "acp",
-                            preview = item.preview.ifBlank { existing?.preview.orEmpty() },
-                            cwd = item.cwd,
-                            addDirsJson = existing?.addDirsJson ?: "[]",
-                            status = item.status,
-                            isLive = item.isLive,
-                            isPinned = item.pinned,
-                            pinnedAt = item.pinnedAt,
-                            isArchived = item.archived,
-                            modelId = item.modelId ?: existing?.modelId,
-                            thoughtLevel = item.thoughtLevel ?: existing?.thoughtLevel,
-                            modeId = item.modeId ?: existing?.modeId,
-                            configJson = existing?.configJson ?: "[]",
-                            commandsJson = existing?.commandsJson ?: "[]",
-                            usedTokens = existing?.usedTokens ?: 0L,
-                            contextSize = existing?.contextSize ?: 0L,
-                            lastCursor = existing?.lastCursor ?: 0L,
-                            lastSeq = existing?.lastSeq ?: 0L,
-                            updatedAt = item.updatedAt.ifBlank { Instant.now().toString() },
-                        ),
-                    )
-                }
+        when (
+            val result = WidgetRefreshSupport.fetchWithActiveHost(
+                context = appCtx,
+                timeoutMs = NETWORK_TIMEOUT_MS,
+            ) { baseUrl, okHttp, json ->
+                NetworkModule.createGatewayApi(baseUrl, okHttp, json)
+                    .listSessions(status = "all", limit = 20)
             }
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-            QuickLaunchWidgetUpdater.renderFromCache(appCtx)
-        } else {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+        ) {
+            WidgetNetworkRefreshResult.RuntimeUnavailable -> return
+            WidgetNetworkRefreshResult.NoActiveHost -> {
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+            }
+            WidgetNetworkRefreshResult.OfflineOrUnauthenticated -> {
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+            }
+            is WidgetNetworkRefreshResult.Success -> {
+                val response = result.data
+                val runtime = result.runtime
+                val activeHost = result.host
+                runCatching {
+                    val liveIds = response.items.filter { it.isLive }.map { it.sessionId }.toSet()
+                    runtime.cacheStore.reconcileLiveSessions(activeHost.hostId, liveIds)
+                    for (item in response.items) {
+                        val existing = runtime.cacheStore.getSession(activeHost.hostId, item.sessionId)
+                        runtime.cacheStore.upsertSession(
+                            CachedSession(
+                                hostId = activeHost.hostId,
+                                sessionId = item.sessionId,
+                                title = item.title,
+                                titleSource = existing?.titleSource ?: "acp",
+                                preview = item.preview.ifBlank { existing?.preview.orEmpty() },
+                                cwd = item.cwd,
+                                addDirsJson = existing?.addDirsJson ?: "[]",
+                                status = item.status,
+                                isLive = item.isLive,
+                                isPinned = item.pinned,
+                                pinnedAt = item.pinnedAt,
+                                isArchived = item.archived,
+                                modelId = item.modelId ?: existing?.modelId,
+                                thoughtLevel = item.thoughtLevel ?: existing?.thoughtLevel,
+                                modeId = item.modeId ?: existing?.modeId,
+                                configJson = existing?.configJson ?: "[]",
+                                commandsJson = existing?.commandsJson ?: "[]",
+                                usedTokens = existing?.usedTokens ?: 0L,
+                                contextSize = existing?.contextSize ?: 0L,
+                                lastCursor = existing?.lastCursor ?: 0L,
+                                lastSeq = existing?.lastSeq ?: 0L,
+                                updatedAt = item.updatedAt.ifBlank { Instant.now().toString() },
+                            ),
+                        )
+                    }
+                }
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+                QuickLaunchWidgetUpdater.renderFromCache(appCtx)
+            }
         }
     }
 
@@ -384,13 +370,8 @@ class LiveSessionsWidgetProvider : AppWidgetProvider() {
     ) {
         val appCtx = context.applicationContext
         LiveSessionsWidgetUpdater.renderFromCache(appCtx)
-        val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                LiveSessionsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
-            } finally {
-                pendingResult.finish()
-            }
+        launchWidgetRefresh {
+            LiveSessionsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
         }
     }
 
@@ -398,13 +379,8 @@ class LiveSessionsWidgetProvider : AppWidgetProvider() {
         if (intent.action == LiveSessionsWidgetUpdater.ACTION_REFRESH_SESSIONS) {
             val appCtx = context.applicationContext
             LiveSessionsWidgetUpdater.renderFromCache(appCtx, isRefreshing = true)
-            val pendingResult = goAsync()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try {
-                    LiveSessionsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
-                } finally {
-                    pendingResult.finish()
-                }
+            launchWidgetRefresh {
+                LiveSessionsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
             }
             return
         }

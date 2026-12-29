@@ -9,13 +9,7 @@ import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.MainActivity
 import us.snakepit.gravitywell.R
@@ -183,25 +177,19 @@ object QuickLaunchWidgetUpdater {
 
     suspend fun refreshFromNetworkAndRender(context: Context) {
         val appCtx = context.applicationContext
-        val runtime = runCatching { GravityWellRuntime.get(appCtx) }.getOrNull() ?: return
-        val host = runCatching { runtime.cacheStore.getActiveHost() }.getOrNull() ?: return
-        val baseUrl = host.baseUrl.toHttpUrlOrNull() ?: return
-        val token = runCatching { runtime.tokenVault.getToken(host.hostId) }.getOrNull()
-        if (token.isNullOrBlank()) return
-
-        val json = NetworkModule.defaultJson
-        val summary = withTimeoutOrNull(NETWORK_TIMEOUT_MS) {
-            runCatching {
-                val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { token }, json = json)
-                ActionsApi.create(baseUrl, okHttp, json).getSummary()
-            }.getOrNull()
-        } ?: return
+        val result = WidgetRefreshSupport.fetchWithActiveHost(
+            context = appCtx,
+            timeoutMs = NETWORK_TIMEOUT_MS,
+        ) { baseUrl, okHttp, json ->
+            ActionsApi.create(baseUrl, okHttp, json).getSummary()
+        }
+        if (result !is WidgetNetworkRefreshResult.Success) return
 
         runCatching {
-            runtime.cacheStore.saveActionSummary(
+            result.runtime.cacheStore.saveActionSummary(
                 CachedActionSummary(
-                    hostId = host.hostId,
-                    payloadJson = json.encodeToString(summary),
+                    hostId = result.host.hostId,
+                    payloadJson = result.json.encodeToString(result.data),
                     fetchedAt = Instant.now().toString(),
                 ),
             )
@@ -311,13 +299,8 @@ class QuickLaunchWidgetProvider : AppWidgetProvider() {
     ) {
         val appCtx = context.applicationContext
         QuickLaunchWidgetUpdater.renderFromCache(appCtx)
-        val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                QuickLaunchWidgetUpdater.refreshFromNetworkAndRender(appCtx)
-            } finally {
-                pendingResult.finish()
-            }
+        launchWidgetRefresh {
+            QuickLaunchWidgetUpdater.refreshFromNetworkAndRender(appCtx)
         }
     }
 }
