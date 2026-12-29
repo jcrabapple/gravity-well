@@ -281,7 +281,11 @@ function QuestionCard({
                     {Boolean(answers[key]) ? 'Enabled (true)' : 'Disabled (false)'}
                   </label>
                 ) : options.length > 0 && isMulti ? (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div
+                    role="group"
+                    aria-label={schema.title || key}
+                    className="flex flex-wrap gap-1.5"
+                  >
                     {options.map((opt) => {
                       const currentArr = Array.isArray(answers[key])
                         ? (answers[key] as string[])
@@ -291,6 +295,7 @@ function QuestionCard({
                         <button
                           key={opt.value}
                           type="button"
+                          aria-pressed={active}
                           onClick={() =>
                             setAnswers((prev) => {
                               const existing = Array.isArray(prev[key])
@@ -320,13 +325,18 @@ function QuestionCard({
                     })}
                   </div>
                 ) : options.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div
+                    role="group"
+                    aria-label={schema.title || key}
+                    className="flex flex-wrap gap-1.5"
+                  >
                     {options.map((opt) => {
                       const active = String(answers[key] ?? '') === opt.value;
                       return (
                         <button
                           key={opt.value}
                           type="button"
+                          aria-pressed={active}
                           onClick={() =>
                             setAnswers((prev) => ({
                               ...prev,

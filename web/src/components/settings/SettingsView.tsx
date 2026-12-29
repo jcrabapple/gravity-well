@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
   Bell,
   BookOpen,
@@ -44,6 +44,7 @@ import type {
 } from '../../api/types';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { IconButton } from '../IconButton';
+import { getTabId, getTabPanelId, TabBar } from '../ui/TabBar';
 import { APP_THEMES, type AppThemeId } from '../../utils/theme';
 
 type DeckTab = 'general' | 'mcp' | 'plugins' | 'skills-rules' | 'hooks-projects' | 'permissions';
@@ -441,29 +442,26 @@ export function SettingsView({
   ];
 
   const effectiveDefaultModel = defaultModel || cliDefaultModelId;
+  const tabIdPrefix = useId();
+  const mcpFormId = useId();
 
   return (
     <div className="h-full flex flex-col bg-chassis-void overflow-hidden">
       {/* Header Sub-Tabs */}
       <div className="shrink-0 px-4 sm:px-6 py-3 bg-stratum-base border-b border-hairline flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto">
-          <div className="inline-flex rounded-[8px] bg-stratum-well border border-hairline p-0.5">
-            {tabs.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`px-2.5 py-1.5 rounded-[6px] text-xs font-mono inline-flex items-center gap-1.5 shrink-0 ${
-                  tab === id
-                    ? 'bg-signal-cyan-dim text-signal-cyan'
-                    : 'text-ink-muted hover:text-ink-primary'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
+          <TabBar
+            idPrefix={tabIdPrefix}
+            ariaLabel="Settings sections"
+            activeId={tab}
+            onChange={setTab}
+            tabClassName="px-2.5 py-1.5 rounded-[6px] text-xs font-mono inline-flex items-center gap-1.5 shrink-0"
+            items={tabs.map(({ id, label, icon: Icon }) => ({
+              id,
+              label,
+              icon: <Icon className="w-3.5 h-3.5" aria-hidden="true" />,
+            }))}
+          />
         </div>
         <IconButton
           size="sm"
@@ -495,7 +493,12 @@ export function SettingsView({
 
           {/* ── GENERAL & CLI SETTINGS ────────────────────────────────── */}
           {tab === 'general' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'general')}
+              aria-labelledby={getTabId(tabIdPrefix, 'general')}
+              className="grid grid-cols-1 md:grid-cols-2 gap-4"
+            >
               {/* Connected Host */}
               <div className="rounded-2xl bg-stratum-base border border-hairline p-4 space-y-3">
                 <div className="text-xs font-mono uppercase tracking-wider text-ink-secondary">
@@ -580,6 +583,7 @@ export function SettingsView({
                       <span className="text-ink-secondary">Chat List Density</span>
                       <button
                         type="button"
+                        aria-pressed={Boolean(compactDensity)}
                         onClick={onToggleCompactDensity}
                         className="px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-ink-primary"
                       >
@@ -650,13 +654,18 @@ export function SettingsView({
                 </div>
 
                 {uniqueModelFamilies.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Default model family"
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-1.5"
+                  >
                     {uniqueModelFamilies.map(([id, label]) => {
                       const active = effectiveDefaultModel === id;
                       return (
                         <button
                           key={id}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => {
                             setDefaultModel(id);
                             void runAction(
@@ -680,11 +689,16 @@ export function SettingsView({
 
                 <div className="space-y-1.5">
                   <div className="text-[10.5px] font-mono text-ink-muted">Thinking Effort</div>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Thinking effort"
+                    className="grid grid-cols-4 gap-1.5"
+                  >
                     {(['low', 'medium', 'high', 'xhigh'] as const).map((lvl) => (
                       <button
                         key={lvl}
                         type="button"
+                        aria-pressed={defaultThought === lvl}
                         onClick={() => {
                           setDefaultThought(lvl);
                           if (effectiveDefaultModel) {
@@ -887,13 +901,20 @@ export function SettingsView({
 
           {/* ── MCP SERVERS + OAUTH PKCE ──────────────────────────────── */}
           {tab === 'mcp' && (
-            <div className="space-y-4">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'mcp')}
+              aria-labelledby={getTabId(tabIdPrefix, 'mcp')}
+              className="space-y-4"
+            >
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-ink-primary">
                   MCP Servers ({mcpServers.length})
                 </h2>
                 <button
                   type="button"
+                  aria-expanded={mcpFormOpen}
+                  aria-controls={mcpFormId}
                   onClick={() => setMcpFormOpen((v) => !v)}
                   className="h-9 px-3.5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1"
                 >
@@ -903,6 +924,7 @@ export function SettingsView({
 
               {mcpFormOpen && (
                 <form
+                  id={mcpFormId}
                   onSubmit={(e) => {
                     e.preventDefault();
                     void submitMcpServer(false);
@@ -952,6 +974,7 @@ export function SettingsView({
                     </span>
                     <button
                       type="button"
+                      aria-pressed={showMcpSecrets}
                       onClick={() => setShowMcpSecrets((v) => !v)}
                       className="text-[11px] font-mono text-ink-secondary hover:text-ink-primary inline-flex items-center gap-1"
                     >
@@ -1309,7 +1332,12 @@ export function SettingsView({
 
           {/* ── PLUGINS ───────────────────────────────────────────────── */}
           {tab === 'plugins' && (
-            <div className="space-y-5">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'plugins')}
+              aria-labelledby={getTabId(tabIdPrefix, 'plugins')}
+              className="space-y-5"
+            >
               <div className="rounded-2xl bg-stratum-base border border-hairline p-4 space-y-3">
                 <form
                   onSubmit={(e) => {
@@ -1542,7 +1570,12 @@ export function SettingsView({
 
           {/* ── SKILLS & RULES ────────────────────────────────────────── */}
           {tab === 'skills-rules' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'skills-rules')}
+              aria-labelledby={getTabId(tabIdPrefix, 'skills-rules')}
+              className="grid grid-cols-1 lg:grid-cols-2 gap-5"
+            >
               {/* Skills */}
               <div className="space-y-3">
                 <h3 className="text-xs font-mono uppercase tracking-wider text-ink-secondary">
@@ -1840,7 +1873,12 @@ export function SettingsView({
 
           {/* ── HOOKS & PROJECTS ──────────────────────────────────────── */}
           {tab === 'hooks-projects' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'hooks-projects')}
+              aria-labelledby={getTabId(tabIdPrefix, 'hooks-projects')}
+              className="grid grid-cols-1 lg:grid-cols-2 gap-5"
+            >
               <div className="space-y-2.5">
                 <h3 className="text-xs font-mono uppercase tracking-wider text-ink-secondary">
                   Registered Hooks ({hooks.length})
@@ -1906,7 +1944,12 @@ export function SettingsView({
 
           {/* ── PERMISSION RULES ──────────────────────────────────────── */}
           {tab === 'permissions' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'permissions')}
+              aria-labelledby={getTabId(tabIdPrefix, 'permissions')}
+              className="space-y-3"
+            >
               <div>
                 <h3 className="text-sm font-semibold text-ink-primary">
                   Workspace Auto-Allow Permission Rules ({permRules.length})

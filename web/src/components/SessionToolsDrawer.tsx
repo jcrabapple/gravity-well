@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   AtSign,
   Bot,
@@ -33,6 +33,7 @@ import { formatBytes, formatRelativeTime } from '../utils/format';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
+import { getTabId, getTabPanelId, TabBar } from './ui/TabBar';
 import { MarkdownMessage } from './MarkdownMessage';
 
 export type ToolTab = 'git' | 'search' | 'btw' | 'subagents' | 'artifacts';
@@ -312,13 +313,21 @@ export function SessionToolsDrawer({
     return Array.from(groups.entries());
   }, [artifacts]);
 
+  const tabIdPrefix = useId();
+
   return (
     <div className="fixed inset-0 z-40 bg-black/60 flex justify-end">
       <div className="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-hairline">
-          <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 overflow-x-auto">
-            {(
+          <TabBar
+            idPrefix={tabIdPrefix}
+            ariaLabel="Session tools"
+            activeId={tab}
+            onChange={setTab}
+            className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 overflow-x-auto"
+            tabClassName="px-2 py-1.5 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 shrink-0"
+            items={(
               [
                 ['git', 'Git', GitBranch],
                 ['search', 'Search', Search],
@@ -326,22 +335,12 @@ export function SessionToolsDrawer({
                 ['subagents', 'Subagents', Bot],
                 ['artifacts', 'Artifacts', FileCode2],
               ] as const
-            ).map(([id, label, Icon]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`px-2 py-1.5 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 shrink-0 ${
-                  tab === id
-                    ? 'bg-signal-cyan-dim text-signal-cyan'
-                    : 'text-ink-muted hover:text-ink-primary'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
+            ).map(([id, label, Icon]) => ({
+              id,
+              label,
+              icon: <Icon className="w-3.5 h-3.5" aria-hidden="true" />,
+            }))}
+          />
 
           <IconButton
             size="md"
@@ -356,12 +355,22 @@ export function SessionToolsDrawer({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {tab === 'git' && (
-            <>
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'git')}
+              aria-labelledby={getTabId(tabIdPrefix, 'git')}
+              className="space-y-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 text-[10.5px] font-mono">
+                  <div
+                    role="group"
+                    aria-label="Git diff scope"
+                    className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 text-[10.5px] font-mono"
+                  >
                     <button
                       type="button"
+                      aria-pressed={gitScope === 'uncommitted'}
                       onClick={() => setGitScope('uncommitted')}
                       className={`px-2 py-1 rounded-[4px] ${
                         gitScope === 'uncommitted'
@@ -373,6 +382,7 @@ export function SessionToolsDrawer({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={gitScope === 'branch'}
                       onClick={() => setGitScope('branch')}
                       className={`px-2 py-1 rounded-[4px] ${
                         gitScope === 'branch'
@@ -640,11 +650,16 @@ export function SessionToolsDrawer({
                   </div>
                 </div>
               )}
-            </>
+            </div>
           )}
 
           {tab === 'search' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'search')}
+              aria-labelledby={getTabId(tabIdPrefix, 'search')}
+              className="space-y-3"
+            >
               <form onSubmit={handleSearch} className="flex gap-2">
                 <input
                   type="text"
@@ -694,7 +709,12 @@ export function SessionToolsDrawer({
           )}
 
           {tab === 'btw' && (
-            <div className="flex flex-col h-full space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'btw')}
+              aria-labelledby={getTabId(tabIdPrefix, 'btw')}
+              className="flex flex-col h-full space-y-3"
+            >
               <p className="text-xs text-ink-secondary">
                 Ask a non-blocking side question about this workspace without interrupting the main chat turn.
               </p>
@@ -761,7 +781,12 @@ export function SessionToolsDrawer({
           )}
 
           {tab === 'subagents' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'subagents')}
+              aria-labelledby={getTabId(tabIdPrefix, 'subagents')}
+              className="space-y-3"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
                   Swarm &amp; Subagents
@@ -930,7 +955,12 @@ export function SessionToolsDrawer({
           )}
 
           {tab === 'artifacts' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'artifacts')}
+              aria-labelledby={getTabId(tabIdPrefix, 'artifacts')}
+              className="space-y-3"
+            >
               {selectedArtifact ? (
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">

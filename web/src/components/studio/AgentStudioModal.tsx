@@ -410,11 +410,12 @@ export function AgentStudioModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-1.5">
+          <div role="group" aria-label="Agent studio steps" className="grid grid-cols-4 gap-1.5">
             {steps.map((s) => (
               <button
                 key={s.num}
                 type="button"
+                aria-current={step === s.num ? 'step' : undefined}
                 onClick={() => setStep(s.num)}
                 className={`py-1.5 px-2 rounded-[8px] text-[11px] font-mono border transition-colors ${
                   step === s.num
@@ -460,7 +461,7 @@ export function AgentStudioModal({
                   <div className="text-[11px] font-mono uppercase text-ink-secondary">
                     1-Tap Starter Templates
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div role="group" aria-label="Starter templates" className="flex flex-wrap gap-1.5">
                     {STARTER_TEMPLATES.map((tpl) => {
                       const Ic = getAgentIcon(tpl.icon);
                       const col = getAgentColor(tpl.color);
@@ -469,6 +470,7 @@ export function AgentStudioModal({
                         <button
                           key={tpl.slug}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => applyTemplate(tpl)}
                           className={`px-3 py-1.5 rounded-full border text-xs inline-flex items-center gap-1.5 ${
                             active
@@ -507,10 +509,11 @@ export function AgentStudioModal({
                     <HelpCircle className="w-3.5 h-3.5" />
                   </IconButton>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div role="group" aria-label="Agent scope" className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     disabled={isEditingExisting}
+                    aria-pressed={scope === 'personal'}
                     onClick={() => setScope('personal')}
                     className={`p-3 rounded-xl border text-left flex items-center gap-2.5 disabled:opacity-60 ${
                       scope === 'personal'
@@ -527,6 +530,7 @@ export function AgentStudioModal({
                   <button
                     type="button"
                     disabled={isEditingExisting}
+                    aria-pressed={scope === 'team'}
                     onClick={() => setScope('team')}
                     className={`p-3 rounded-xl border text-left flex items-center gap-2.5 disabled:opacity-60 ${
                       scope === 'team'
@@ -638,7 +642,7 @@ export function AgentStudioModal({
               {/* 12 Icons */}
               <div className="space-y-1.5">
                 <label className="text-[11px] font-mono uppercase text-ink-secondary">Icon (12)</label>
-                <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
+                <div role="group" aria-label="Agent icon" className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
                   {AGENT_ICON_LIST.map((item) => {
                     const Ic = item.icon;
                     const active = icon === item.id;
@@ -666,11 +670,12 @@ export function AgentStudioModal({
               {/* 5 Accent Colors */}
               <div className="space-y-1.5">
                 <label className="text-[11px] font-mono uppercase text-ink-secondary">Accent Color (5)</label>
-                <div className="flex flex-wrap gap-2">
+                <div role="group" aria-label="Accent color" className="flex flex-wrap gap-2">
                   {AGENT_COLOR_LIST.map((c) => (
                     <button
                       key={c.id}
                       type="button"
+                      aria-pressed={color === c.id}
                       onClick={() => setColor(c.id)}
                       className={`px-3 py-1.5 rounded-full border text-xs font-mono flex items-center gap-1.5 ${
                         color === c.id
@@ -885,13 +890,14 @@ export function AgentStudioModal({
                   {sec.items.length === 0 ? (
                     <div className="text-xs text-ink-muted">None configured on host.</div>
                   ) : (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div role="group" aria-label={sec.label} className="flex flex-wrap gap-1.5">
                       {sec.items.map((item) => {
                         const active = sec.selected.includes(item.key);
                         return (
                           <button
                             key={item.key}
                             type="button"
+                            aria-pressed={active}
                             onClick={() => toggleChip(sec.selected, sec.setter, item.key)}
                             className={`px-2.5 py-1 rounded-full text-xs font-mono border ${
                               active
@@ -929,9 +935,10 @@ export function AgentStudioModal({
                   Default Model (optional)
                 </label>
                 {uniqueModelFamilies.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div role="group" aria-label="Default model" className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
+                      aria-pressed={!defaultModel}
                       onClick={() => setDefaultModel('')}
                       className={`px-3 py-1.5 rounded-full text-xs font-mono border ${
                         !defaultModel
@@ -945,6 +952,7 @@ export function AgentStudioModal({
                       <button
                         key={id}
                         type="button"
+                        aria-pressed={defaultModel === id}
                         onClick={() => setDefaultModel(id)}
                         className={`px-3 py-1.5 rounded-full text-xs font-mono border ${
                           defaultModel === id
