@@ -30,7 +30,7 @@ import type {
   WorkspaceSearchHit,
 } from '../api/types';
 import { formatBytes, formatRelativeTime } from '../utils/format';
-import { ConfirmDialog } from './ConfirmDialog';
+import { useConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
 import { MarkdownMessage } from './MarkdownMessage';
@@ -91,13 +91,7 @@ export function SessionToolsDrawer({
   const [commitAmend, setCommitAmend] = useState(false);
   const [gitStatusMsg, setGitStatusMsg] = useState<string | null>(null);
   const [expandedGitFiles, setExpandedGitFiles] = useState<Record<string, boolean>>({});
-  const [gitConfirm, setGitConfirm] = useState<{
-    title: string;
-    message: string;
-    confirmLabel: string;
-    destructive?: boolean;
-    run: () => void;
-  } | null>(null);
+  const { confirm: confirmGit, dialog: gitConfirmDialog } = useConfirmDialog();
 
   // Search state
   const [searchQ, setSearchQ] = useState(initialSearchQuery);
@@ -554,13 +548,13 @@ export function SessionToolsDrawer({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setGitConfirm({
+                                    confirmGit({
                                       title: `Discard changes in ${f.path}?`,
                                       message:
                                         'This will permanently revert local modifications to this file.',
                                       confirmLabel: 'Discard',
                                       destructive: true,
-                                      run: () =>
+                                      onConfirm: () =>
                                         void handleGitAction(
                                           () => client.discardGitPath(sessionId, f.path),
                                           `Discarded ${f.path}`
@@ -612,11 +606,11 @@ export function SessionToolsDrawer({
                       <button
                         type="button"
                         onClick={() =>
-                          setGitConfirm({
+                          confirmGit({
                             title: 'Push commits to remote?',
                             message: `Push branch "${git?.branch || 'current'}" to its configured remote?`,
                             confirmLabel: 'Push',
-                            run: () =>
+                            onConfirm: () =>
                               void handleGitAction(
                                 () => client.pushGitChanges(sessionId),
                                 'Pushed to remote'
@@ -1086,20 +1080,7 @@ export function SessionToolsDrawer({
         </div>
       </div>
 
-      {gitConfirm && (
-        <ConfirmDialog
-          title={gitConfirm.title}
-          message={gitConfirm.message}
-          confirmLabel={gitConfirm.confirmLabel}
-          destructive={gitConfirm.destructive}
-          onConfirm={() => {
-            const run = gitConfirm.run;
-            setGitConfirm(null);
-            run();
-          }}
-          onCancel={() => setGitConfirm(null)}
-        />
-      )}
+      {gitConfirmDialog}
     </div>
   );
 }

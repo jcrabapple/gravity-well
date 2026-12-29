@@ -36,7 +36,7 @@ import {
   formatRelativeTime,
   pathBasename,
 } from '../../utils/format';
-import { ConfirmDialog } from '../ConfirmDialog';
+import { useConfirmDialog } from '../ConfirmDialog';
 import { IconButton } from '../IconButton';
 import { AgentStudioModal } from '../studio/AgentStudioModal';
 import { ActionJobEditorModal } from './ActionJobEditorModal';
@@ -110,11 +110,7 @@ export function ActionsView({
   const [retryingRunId, setRetryingRunId] = useState<string | null>(null);
 
   const [banner, setBanner] = useState<string | null>(null);
-  const [confirmState, setConfirmState] = useState<{
-    title: string;
-    message: string;
-    run: () => Promise<void>;
-  } | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const loadSummary = useCallback(async () => {
     try {
@@ -242,11 +238,12 @@ export function ActionsView({
   }
 
   function handleDeleteJob(job: ActionJob) {
-    setConfirmState({
+    confirm({
       title: 'Delete Action Job',
       message: `Delete job "${job.name}" and its run history?`,
-      run: async () => {
-        setConfirmState(null);
+      confirmLabel: 'Delete',
+      destructive: true,
+      onConfirm: async () => {
         try {
           await client.deleteActionJob(job.job_id);
           await Promise.all([loadJobs(), loadSummary()]);
@@ -258,11 +255,12 @@ export function ActionsView({
   }
 
   function handleDeleteAgent(agent: AgentSummary) {
-    setConfirmState({
+    confirm({
       title: 'Delete Custom Agent',
       message: `Delete custom agent "${agent.display_name || agent.name}"?`,
-      run: async () => {
-        setConfirmState(null);
+      confirmLabel: 'Delete',
+      destructive: true,
+      onConfirm: async () => {
         try {
           await client.deleteAgent(
             agent.slug || agent.name,
@@ -1027,16 +1025,7 @@ export function ActionsView({
         />
       )}
 
-      {confirmState && (
-        <ConfirmDialog
-          title={confirmState.title}
-          message={confirmState.message}
-          confirmLabel="Delete"
-          destructive
-          onConfirm={() => void confirmState.run()}
-          onCancel={() => setConfirmState(null)}
-        />
-      )}
+      {confirmDialog}
     </div>
   );
 }

@@ -42,7 +42,7 @@ import type {
   RuleItem,
   SkillItem,
 } from '../../api/types';
-import { ConfirmDialog } from '../ConfirmDialog';
+import { useConfirmDialog } from '../ConfirmDialog';
 import { IconButton } from '../IconButton';
 import { APP_THEMES, type AppThemeId } from '../../utils/theme';
 
@@ -117,13 +117,7 @@ export function SettingsView({
   const [notifPerm, setNotifPerm] = useState<string>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
-  const [confirmState, setConfirmState] = useState<{
-    title: string;
-    message: string;
-    confirmLabel: string;
-    destructive?: boolean;
-    run: () => void;
-  } | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   // General & CLI settings
   const [ecoSettings, setEcoSettings] = useState<EcosystemSettingsResponse | null>(null);
@@ -286,13 +280,12 @@ export function SettingsView({
       patch.agentMode === 'auto';
 
     if (isRisky) {
-      setConfirmState({
+      confirm({
         title: `Confirm Risky CLI Setting (${label})`,
         message: `Changing "${label}" reduces host safety guardrails or enables paid credits on "${info.hostname}". Continue?`,
         confirmLabel: 'Apply Setting',
         destructive: true,
-        run: () => {
-          setConfirmState(null);
+        onConfirm: () => {
           void runAction(() => client.patchCliSettings(patch), `Updated ${label}`);
         },
       });
@@ -1208,13 +1201,12 @@ export function SettingsView({
                             size="sm"
                             label={`Remove MCP server ${srv.name}`}
                             onClick={() =>
-                              setConfirmState({
+                              confirm({
                                 title: 'Remove MCP Server',
                                 message: `Remove MCP server "${srv.name}"?`,
                                 confirmLabel: 'Remove',
                                 destructive: true,
-                                run: () => {
-                                  setConfirmState(null);
+                                onConfirm: () => {
                                   void runAction(
                                     () => client.removeMcpServer(srv.name),
                                     `Removed ${srv.name}`
@@ -1445,13 +1437,12 @@ export function SettingsView({
                               size="sm"
                               label={`Uninstall plugin ${pl.name}`}
                               onClick={() =>
-                                setConfirmState({
+                                confirm({
                                   title: 'Uninstall Plugin',
                                   message: `Uninstall plugin "${pl.name}"?`,
                                   confirmLabel: 'Uninstall',
                                   destructive: true,
-                                  run: () => {
-                                    setConfirmState(null);
+                                  onConfirm: () => {
                                     void runAction(
                                       () => client.uninstallPlugin(pl.name),
                                       `Uninstalled ${pl.name}`
@@ -1668,13 +1659,12 @@ export function SettingsView({
                           <IconButton
                             size="compact"
                             onClick={() =>
-                              setConfirmState({
+                              confirm({
                                 title: 'Delete Skill',
                                 message: `Permanently delete skill "${s.slug}"?`,
                                 confirmLabel: 'Delete',
                                 destructive: true,
-                                run: () => {
-                                  setConfirmState(null);
+                                onConfirm: () => {
                                   void runAction(
                                     () => client.deleteSkill(s.slug),
                                     `Deleted skill ${s.slug}`
@@ -1807,13 +1797,12 @@ export function SettingsView({
                               <IconButton
                                 size="compact"
                                 onClick={() =>
-                                  setConfirmState({
+                                  confirm({
                                     title: 'Delete Rule',
                                     message: `Permanently delete rule "${r.filename || r.slug}"?`,
                                     confirmLabel: 'Delete',
                                     destructive: true,
-                                    run: () => {
-                                      setConfirmState(null);
+                                    onConfirm: () => {
                                       void runAction(
                                         () => client.deleteRule(r.slug),
                                         `Deleted rule ${r.slug}`
@@ -1962,16 +1951,7 @@ export function SettingsView({
         </div>
       </div>
 
-      {confirmState && (
-        <ConfirmDialog
-          title={confirmState.title}
-          message={confirmState.message}
-          confirmLabel={confirmState.confirmLabel}
-          destructive={confirmState.destructive ?? true}
-          onConfirm={confirmState.run}
-          onCancel={() => setConfirmState(null)}
-        />
-      )}
+      {confirmDialog}
     </div>
   );
 }

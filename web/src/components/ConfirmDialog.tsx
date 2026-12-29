@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { IconButton } from './IconButton';
 
@@ -92,4 +92,45 @@ export function ConfirmDialog({
       </form>
     </div>
   );
+}
+
+export interface ConfirmDialogOptions {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+  destructive?: boolean;
+  inputDefaultValue?: string;
+  inputPlaceholder?: string;
+  onConfirm: (inputValue?: string) => Promise<void> | void;
+}
+
+export function useConfirmDialog() {
+  const [options, setOptions] = useState<ConfirmDialogOptions | null>(null);
+
+  const confirm = useCallback((next: ConfirmDialogOptions) => {
+    setOptions(next);
+  }, []);
+
+  const handleCancel = useCallback(() => {
+    setOptions(null);
+  }, []);
+
+  const dialog = options ? (
+    <ConfirmDialog
+      title={options.title}
+      message={options.message}
+      confirmLabel={options.confirmLabel}
+      destructive={options.destructive}
+      inputDefaultValue={options.inputDefaultValue}
+      inputPlaceholder={options.inputPlaceholder}
+      onConfirm={(inputValue) => {
+        const onConfirm = options.onConfirm;
+        setOptions(null);
+        void onConfirm(inputValue);
+      }}
+      onCancel={handleCancel}
+    />
+  ) : null;
+
+  return { confirm, dialog };
 }
