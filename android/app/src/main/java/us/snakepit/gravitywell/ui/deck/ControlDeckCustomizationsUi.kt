@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -46,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.components.groupedItemShape
 
 @Composable
@@ -121,33 +120,6 @@ fun DiscoverPluginCard(
             ) {
                 Text("Install", style = type.labelSmallUi)
             }
-        }
-    }
-}
-
-@Composable
-fun DiscoverPluginsSection(
-    items: List<DiscoverPluginItemDto>,
-    isMutating: Boolean,
-    onInstallDiscovered: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (items.isEmpty()) return
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val spacing = GravityWellTheme.spacing
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.sm),
-    ) {
-        Text("Discover plugins", style = type.titleBar, color = colors.inkPrimary)
-        items.forEach { item ->
-            DiscoverPluginCard(
-                item = item,
-                isMutating = isMutating,
-                onInstallDiscovered = onInstallDiscovered,
-            )
         }
     }
 }
@@ -449,107 +421,6 @@ fun ProjectsSummaryCard(
     }
 }
 
-@Composable
-fun SkillsRulesHooksSection(
-    skills: List<SkillItemDto>,
-    rules: List<RuleItemDto>,
-    hooks: List<HookItemDto>,
-    projects: List<ProjectItemDto>,
-    isMutating: Boolean,
-    onNewSkill: () -> Unit,
-    onEditSkill: (SkillItemDto) -> Unit,
-    onDeleteSkill: (String) -> Unit,
-    onNewRule: () -> Unit,
-    onEditRule: (RuleItemDto) -> Unit,
-    onDeleteRule: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing.lg),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Skills (${skills.size})", style = type.titleBar, color = colors.inkPrimary)
-                Button(
-                    onClick = onNewSkill,
-                    shape = shapes.pill,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.signalCyanDim,
-                        contentColor = colors.signalCyan,
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("New skill", style = type.labelUi)
-                }
-            }
-            if (skills.isEmpty()) {
-                Text("No skills found in ~/.gemini/skills or ~/.agents/skills.", style = type.bodyCompact, color = colors.inkMuted)
-            } else {
-                skills.forEach { skill ->
-                    SkillItemCard(
-                        skill = skill,
-                        isMutating = isMutating,
-                        onEditSkill = onEditSkill,
-                        onDeleteSkill = onDeleteSkill,
-                    )
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Rules & GEMINI.md (${rules.size})", style = type.titleBar, color = colors.inkPrimary)
-                Button(
-                    onClick = onNewRule,
-                    shape = shapes.pill,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.signalCyanDim,
-                        contentColor = colors.signalCyan,
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("New rule", style = type.labelUi)
-                }
-            }
-            if (rules.isEmpty()) {
-                Text("No global rules configured in ~/.gemini/rules/ or GEMINI.md.", style = type.bodyCompact, color = colors.inkMuted)
-            } else {
-                rules.forEach { rule ->
-                    RuleItemCard(
-                        rule = rule,
-                        isMutating = isMutating,
-                        onEditRule = onEditRule,
-                        onDeleteRule = onDeleteRule,
-                    )
-                }
-            }
-        }
-
-        HooksSummaryCard(hooks = hooks)
-        ProjectsSummaryCard(projects = projects)
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AntigravityCliSettingsPanel(
@@ -768,14 +639,7 @@ fun SkillEditorSheet(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumWell,
-        unfocusedContainerColor = colors.stratumWell,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-    )
+    val fieldColors = gravityWellOutlinedTextFieldColors()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -858,14 +722,7 @@ fun RuleEditorSheet(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumWell,
-        unfocusedContainerColor = colors.stratumWell,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-    )
+    val fieldColors = gravityWellOutlinedTextFieldColors()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

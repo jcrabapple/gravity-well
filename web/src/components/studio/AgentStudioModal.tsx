@@ -33,6 +33,7 @@ import {
 } from '../../utils/agentVisuals';
 import { pathBasename } from '../../utils/format';
 import { FolderPickerModal } from '../FolderPickerModal';
+import { IconButton } from '../IconButton';
 
 interface AgentStudioModalProps {
   client: GatewayClient;
@@ -342,14 +343,14 @@ export function AgentStudioModal({
               Step {step} of 4 · Visual Custom Agent Builder
             </p>
           </div>
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={onClose}
-            aria-label="Close Agent Studio"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            label="Close Agent Studio"
+            className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Live Card Preview + Stepper */}
@@ -441,9 +442,14 @@ export function AgentStudioModal({
           {tipText && (
             <div className="rounded-[10px] bg-signal-cyan-dim/60 border border-signal-cyan/40 px-3 py-2 text-xs text-ink-primary flex items-start justify-between gap-2">
               <span>{tipText}</span>
-              <button type="button" onClick={() => setTipText(null)}>
+              <IconButton
+                size="compact"
+                onClick={() => setTipText(null)}
+                label="Dismiss tip"
+                className="-mr-1 -my-0.5 rounded-full hover:bg-signal-cyan/15"
+              >
                 <X className="w-3.5 h-3.5 text-signal-cyan" />
-              </button>
+              </IconButton>
             </div>
           )}
 
@@ -489,18 +495,18 @@ export function AgentStudioModal({
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
                   <label className="text-[11px] font-mono uppercase text-ink-secondary">Scope</label>
-                  <button
-                    type="button"
+                  <IconButton
+                    size="compact"
                     onClick={() =>
                       setTipText(
                         'For Me saves to ~/.gemini/antigravity-cli/agents/ (private). For My Team saves to <project>/.agents/agents/ so teammates can share it in Git.'
                       )
                     }
-                    className="text-ink-muted hover:text-signal-cyan"
-                    aria-label="Scope help"
+                    className="-my-1 rounded-full text-ink-muted hover:text-signal-cyan"
+                    label="Scope help"
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
-                  </button>
+                  </IconButton>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -657,19 +663,21 @@ export function AgentStudioModal({
                     const Ic = item.icon;
                     const active = icon === item.id;
                     return (
-                      <button
+                      <IconButton
                         key={item.id}
-                        type="button"
+                        size="md"
                         onClick={() => setIcon(item.id)}
-                        title={item.label}
-                        className={`h-9 rounded-[8px] border flex items-center justify-center ${
+                        label={`Choose ${item.label} icon`}
+                        tooltip={item.label}
+                        aria-pressed={active}
+                        className={`h-9 rounded-[8px] border ${
                           active
                             ? `${previewCol.bgDim} ${previewCol.border} ${previewCol.text}`
                             : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
                         }`}
                       >
                         <Ic className="w-4 h-4" />
-                      </button>
+                      </IconButton>
                     );
                   })}
                 </div>
@@ -846,8 +854,9 @@ export function AgentStudioModal({
                         placeholder="/path/to/reference-repo"
                         className="flex-1 h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
                       />
-                      <button
-                        type="button"
+                      <IconButton
+                        size="md"
+                        label="Add extra folder"
                         onClick={() => {
                           const v = extraDirInput.trim();
                           if (v && !extraDirs.includes(v)) {
@@ -855,11 +864,10 @@ export function AgentStudioModal({
                             setExtraDirInput('');
                           }
                         }}
-                        aria-label="Add extra folder"
                         className="h-9 px-3 rounded-[8px] bg-stratum-raised border border-hairline text-ink-primary"
                       >
                         <Plus className="w-4 h-4" />
-                      </button>
+                      </IconButton>
                     </div>
                     {extraDirs.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
@@ -869,13 +877,14 @@ export function AgentStudioModal({
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary"
                           >
                             {d}
-                            <button
-                              type="button"
+                            <IconButton
+                              size="compact"
                               onClick={() => setExtraDirs((p) => p.filter((x) => x !== d))}
-                              className="hover:text-signal-crimson"
+                              label={`Remove extra folder ${d}`}
+                              className="-mr-1.5 -my-1 rounded-full hover:text-signal-crimson"
                             >
                               <X className="w-3 h-3" />
-                            </button>
+                            </IconButton>
                           </span>
                         ))}
                       </div>

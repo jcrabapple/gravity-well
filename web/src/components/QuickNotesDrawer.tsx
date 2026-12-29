@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatRelativeTime, formatReminderTarget } from '../utils/format';
+import { IconButton } from './IconButton';
 
 export interface QuickNote {
   id: string;
@@ -85,7 +86,7 @@ export function QuickNotesDrawer({
     setNotifPerm(res);
   }
 
-  function handleAdd(e: React.FormEvent) {
+  function handleAdd(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     const cleaned = text.trim();
     if (!cleaned) return;
@@ -137,14 +138,14 @@ export function QuickNotesDrawer({
             <Zap className="w-4 h-4 text-signal-amber" />
             <h2 className="text-sm font-semibold text-ink-primary">Quick Notes &amp; Reminders</h2>
           </div>
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={onClose}
-            aria-label="Close Quick Notes"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            label="Close Quick Notes"
+            className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         <form onSubmit={handleAdd} className="p-4 border-b border-hairline space-y-2.5 bg-chassis-void">
@@ -236,14 +237,14 @@ export function QuickNotesDrawer({
                   >
                     {copiedId === highlightedNote.id ? 'Copied' : 'Copy'}
                   </button>
-                  <button
-                    type="button"
+                  <IconButton
+                    size="sm"
                     onClick={() => onChange(notes.filter((n) => n.id !== highlightedNote.id))}
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-signal-crimson"
-                    title="Dismiss reminder"
+                    className="w-8 h-8 rounded-full text-ink-secondary hover:text-signal-crimson"
+                    label="Dismiss reminder"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
             </div>
@@ -296,26 +297,27 @@ export function QuickNotesDrawer({
                       >
                         +1h
                       </button>
-                      <button
-                        type="button"
+                      <IconButton
+                        size="sm"
                         onClick={() => void handleCopy(note)}
-                        className="w-7 h-7 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary"
-                        title="Copy"
+                        className="w-7 h-7 rounded-full text-ink-secondary hover:text-ink-primary"
+                        label="Copy note"
+                        tooltip="Copy"
                       >
                         {copiedId === note.id ? (
                           <Check className="w-3.5 h-3.5 text-signal-emerald" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
-                      </button>
-                      <button
-                        type="button"
+                      </IconButton>
+                      <IconButton
+                        size="sm"
                         onClick={() => onChange(notes.filter((n) => n.id !== note.id))}
-                        className="w-7 h-7 rounded-full flex items-center justify-center text-ink-muted hover:text-signal-crimson"
-                        title="Delete note"
+                        className="w-7 h-7 rounded-full text-ink-muted hover:text-signal-crimson"
+                        label="Delete note"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </IconButton>
                     </div>
                   </div>
                 </div>

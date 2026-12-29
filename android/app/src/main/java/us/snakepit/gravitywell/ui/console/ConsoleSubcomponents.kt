@@ -1,13 +1,8 @@
 package us.snakepit.gravitywell.ui.console
 
+import android.content.ClipData
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,6 +69,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PushPin
@@ -88,15 +84,12 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -107,27 +100,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.input.KeyboardType
@@ -139,6 +131,7 @@ import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import us.snakepit.gravitywell.net.AvailableCommandDto
@@ -150,6 +143,7 @@ import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.sessions.GitChangesResponseDto
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
@@ -613,15 +607,6 @@ fun ConsoleTopBar(
     }
 }
 
-private fun formatCompactTokenCount(tokens: Long): String = when {
-    tokens >= 1_000_000L -> {
-        val m = tokens / 1_000_000.0
-        if (tokens % 1_000_000L == 0L) "${tokens / 1_000_000L}M" else String.format(Locale.US, "%.1fM", m)
-    }
-    tokens >= 1_000L -> String.format(Locale.US, "%.1fk", tokens / 1_000.0)
-    else -> tokens.toString()
-}
-
 @Composable
 fun SwarmProgressStrip(
     workers: List<SwarmWorkerBadge>,
@@ -818,8 +803,8 @@ fun AgentProseStratum(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var copiedRecently by remember(item.id) { mutableStateOf(false) }
 
     LaunchedEffect(copiedRecently) {
@@ -866,8 +851,12 @@ fun AgentProseStratum(
                         .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
                         .clip(shapes.pill)
                         .clickable {
-                            clipboard.setText(AnnotatedString(item.text))
-                            copiedRecently = true
+                            coroutineScope.launch {
+                                clipboard.setClipEntry(
+                                    ClipData.newPlainText("Response", item.text).toClipEntry(),
+                                )
+                                copiedRecently = true
+                            }
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1862,14 +1851,7 @@ fun DockedQuestionBrokerBar(
                                 keyboardType = if (field.numericOnly) KeyboardType.Number else KeyboardType.Text,
                             ),
                             shape = shapes.sm,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = colors.stratumWell,
-                                unfocusedContainerColor = colors.stratumWell,
-                                focusedBorderColor = colors.signalCyan,
-                                unfocusedBorderColor = colors.hairline,
-                                focusedTextColor = colors.inkPrimary,
-                                unfocusedTextColor = colors.inkPrimary,
-                            ),
+                            colors = gravityWellOutlinedTextFieldColors(),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -1936,193 +1918,6 @@ fun DockedQuestionBrokerBar(
             ) {
                 Text("Cancel", style = type.labelUi, color = colors.signalCrimson)
             }
-        }
-    }
-}
-
-// ── Queued Follow-Up Tray (Send Now Preserves Composer Draft!) ──────────────
-
-@Composable
-fun QueuedFollowupTray(
-    items: List<QueueItemDto>,
-    queuePaused: Boolean,
-    editingItemId: String?,
-    editingText: String,
-    onResumeQueue: () -> Unit,
-    onStartEdit: (QueueItemDto) -> Unit,
-    onUpdateEditText: (String) -> Unit,
-    onSaveEdit: () -> Unit,
-    onCancelEdit: () -> Unit,
-    onDelete: (String) -> Unit,
-    onSendNow: (String) -> Unit,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .clip(shapes.md)
-            .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairline, shapes.md),
-    ) {
-        if (queuePaused) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.signalAmberDim)
-                    .padding(horizontal = spacing.md, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "Queue paused after stop or error",
-                    style = type.labelSmallUi,
-                    color = colors.signalAmber,
-                )
-                if (items.isNotEmpty()) {
-                    TextButton(
-                        onClick = onResumeQueue,
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
-                    ) {
-                        Text("Resume", style = type.labelUi, color = colors.signalAmber)
-                    }
-                }
-            }
-            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-        } else if (items.isNotEmpty()) {
-            Text(
-                text = "Up next · ${items.size} queued",
-                style = type.labelSmallUi,
-                color = colors.inkMuted,
-                modifier = Modifier.padding(start = spacing.md, top = spacing.sm, bottom = 2.dp),
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 180.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-        items.sortedBy { it.position }.forEachIndexed { idx, item ->
-            if (editingItemId == item.itemId) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    OutlinedTextField(
-                        value = editingText,
-                        onValueChange = onUpdateEditText,
-                        singleLine = true,
-                        textStyle = type.bodyCompact,
-                        shape = shapes.sm,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onSaveEdit,
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
-                    ) {
-                        Text("Save", style = type.labelUi, color = colors.signalCyan)
-                    }
-                    TextButton(
-                        onClick = onCancelEdit,
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
-                    ) {
-                        Text("Cancel", style = type.labelUi, color = colors.inkMuted)
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = spacing.touchFloor)
-                        .padding(start = spacing.md, end = spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${item.position + 1}.",
-                        style = type.monoMicro,
-                        color = colors.signalAmber,
-                    )
-                    Spacer(modifier = Modifier.width(spacing.sm))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.text,
-                            style = type.bodyCompact,
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (item.attachmentIds.isNotEmpty()) {
-                            Text(
-                                text = "${item.attachmentIds.size} attachment(s)",
-                                style = type.labelSmallUi,
-                                color = colors.inkMuted,
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { onStartEdit(item) },
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Edit queued prompt ${item.position + 1}",
-                            tint = colors.inkSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { onDelete(item.itemId) },
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete queued prompt ${item.position + 1}",
-                            tint = colors.signalCrimson,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
-                    TextButton(
-                        onClick = { onSendNow(item.itemId) },
-                        modifier = Modifier.defaultMinSize(
-                            minWidth = spacing.touchFloor,
-                            minHeight = spacing.touchFloor,
-                        ),
-                    ) {
-                        Text("Send now", style = type.labelUi, color = colors.signalCyan)
-                    }
-                }
-            }
-            if (idx < items.lastIndex) {
-                HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-            }
-        }
         }
     }
 }
@@ -3060,172 +2855,6 @@ private fun mimeBadgeLabel(mime: String): String = when {
 }
 
 @Composable
-fun LiveStepChecklistBar(
-    steps: List<PlanStepItem>,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-) {
-    if (steps.isEmpty()) return
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    val doneCount = steps.count { it.status == "done" }
-    val failedCount = steps.count { it.status == "failed" }
-    val skippedCount = steps.count { it.status == "skipped" }
-    val activeStep = steps.firstOrNull { it.status == "in_progress" }
-        ?: steps.firstOrNull { it.status == "pending" }
-
-    val summarySuffix = buildList {
-        if (failedCount > 0) add("$failedCount failed")
-        if (skippedCount > 0) add("$skippedCount skipped")
-    }.joinToString(" · ")
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .clip(shapes.md)
-            .background(colors.stratumBase)
-            .border(spacing.hairlineWidth, colors.hairlineStrong, shapes.md),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = spacing.touchFloor)
-                .clickable(onClick = onToggleExpanded)
-                .padding(horizontal = spacing.md, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                modifier = Modifier.weight(1f),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(shapes.pill)
-                        .background(if (failedCount > 0) colors.signalCrimsonDim else colors.signalCyanDim)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = "$doneCount/${steps.size} steps",
-                        style = type.monoMicro,
-                        color = if (failedCount > 0) colors.signalCrimson else colors.signalCyan,
-                    )
-                }
-                Text(
-                    text = activeStep?.title
-                        ?: if (summarySuffix.isNotEmpty()) "Completed ($summarySuffix)" else "All steps completed",
-                    style = type.bodyCompact,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                contentDescription = if (expanded) "Collapse step checklist" else "Expand step checklist",
-                tint = colors.inkMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-
-        if (expanded) {
-            HorizontalDivider(thickness = spacing.hairlineWidth, color = colors.hairline)
-            val maxVisible = 7
-            val activeIdx = steps.indexOfFirst { it.status == "in_progress" }.takeIf { it >= 0 }
-                ?: steps.indexOfFirst { it.status == "pending" }.takeIf { it >= 0 }
-                ?: (steps.size - 1)
-            val windowStart = if (steps.size <= maxVisible) {
-                0
-            } else {
-                (activeIdx - 2).coerceIn(0, steps.size - maxVisible)
-            }
-            val windowEnd = (windowStart + maxVisible).coerceAtMost(steps.size)
-            val earlierCount = windowStart
-            val laterCount = steps.size - windowEnd
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.md, vertical = spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (earlierCount > 0) {
-                    Text(
-                        text = "⋮ $earlierCount earlier",
-                        style = type.labelSmallUi,
-                        color = colors.inkMuted,
-                    )
-                }
-                for (idx in windowStart until windowEnd) {
-                    val step = steps[idx]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    ) {
-                        when (step.status) {
-                            "done" -> Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Done",
-                                tint = colors.signalEmerald,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            "in_progress" -> CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.signalCyan,
-                            )
-                            "failed" -> Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = "Failed",
-                                tint = colors.signalCrimson,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            "skipped" -> Icon(
-                                imageVector = Icons.Rounded.RemoveCircleOutline,
-                                contentDescription = "Skipped",
-                                tint = colors.inkMuted,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            else -> Icon(
-                                imageVector = Icons.Rounded.RadioButtonUnchecked,
-                                contentDescription = "Pending",
-                                tint = colors.inkMuted,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
-                        Text(
-                            text = step.title,
-                            style = type.bodyCompact,
-                            color = when (step.status) {
-                                "in_progress" -> colors.inkPrimary
-                                "failed" -> colors.signalCrimson
-                                "done", "skipped" -> colors.inkMuted
-                                else -> colors.inkSecondary
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (laterCount > 0) {
-                    Text(
-                        text = "⋮ $laterCount more",
-                        style = type.labelSmallUi,
-                        color = colors.inkMuted,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun rememberStreamingElapsedSeconds(
     itemKey: String,
     startedTsIso: String,
@@ -3258,6 +2887,88 @@ internal fun formatTokenCompact(tokens: Long): String = when {
 }
 
 // ── Group 1 Ergonomics: Context Rescue Card, Prompt Stepper & Fullscreen Composer ──
+
+@Composable
+fun VoiceRecoveryBanner(
+    banner: VoiceRecoveryBannerState,
+    onAction: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.md, vertical = spacing.xs)
+            .clip(shapes.cardRow)
+            .background(colors.signalCrimsonDim)
+            .border(spacing.hairlineWidth, colors.signalCrimson.copy(alpha = 0.35f), shapes.cardRow)
+            .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.MicOff,
+            contentDescription = null,
+            tint = colors.signalCrimson,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = banner.message,
+            style = type.bodyCompact,
+            color = colors.inkPrimary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = spacing.touchFloor)
+                    .clickable(onClick = onAction),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .clip(shapes.pill)
+                        .background(colors.signalCrimson)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = banner.actionLabel,
+                        style = type.labelSmallUi,
+                        color = colors.inkInverse,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(
+                    minWidth = spacing.touchFloor,
+                    minHeight = spacing.touchFloor,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss voice notice",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun TurnStalledBanner(

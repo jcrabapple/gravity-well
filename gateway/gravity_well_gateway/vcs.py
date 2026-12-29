@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
-from typing import Any, Sequence
+from typing import Any
 import weakref
 
 from .cli_runner import run_agy_cli, run_scrubbed_subprocess

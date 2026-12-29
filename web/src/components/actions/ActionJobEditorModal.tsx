@@ -5,6 +5,7 @@ import type { ActionJob, AgentSummary } from '../../api/types';
 import { describeCronExpression, formatLocalDateTime } from '../../utils/format';
 import { FolderPickerModal } from '../FolderPickerModal';
 import { FormField } from '../ui/FormField';
+import { IconButton } from '../IconButton';
 
 interface ActionJobEditorModalProps {
   client: GatewayClient;
@@ -125,7 +126,7 @@ export function ActionJobEditorModal({
     return () => window.clearTimeout(timer);
   }, [client, triggerType, cronExpr, timezone]);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!name.trim() || !prompt.trim() || submitting) return;
     setSubmitting(true);
@@ -181,14 +182,14 @@ export function ActionJobEditorModal({
           <h2 className="text-[15px] font-semibold text-ink-primary">
             {existingJob ? 'Edit Action Job' : 'New Action Job'}
           </h2>
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={onClose}
-            aria-label="Close"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            label="Close"
+            className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">

@@ -12,6 +12,7 @@ import type {
 import { getAgentColor, getAgentIcon } from '../utils/agentVisuals';
 import { formatModelFamilyLabel } from '../utils/format';
 import { FolderPickerModal } from './FolderPickerModal';
+import { IconButton } from './IconButton';
 import type { QuickNote } from './QuickNotesDrawer';
 import { FormField } from './ui/FormField';
 
@@ -143,7 +144,7 @@ export function NewSessionModal({
     if (!pathValue) setAddDirInput('');
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (submitting) return;
     setSubmitting(true);
@@ -185,14 +186,14 @@ export function NewSessionModal({
       <div className="w-full sm:max-w-lg max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
           <h2 className="text-[15px] font-semibold text-ink-primary">New Chat Session</h2>
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={onClose}
-            aria-label="Close"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            label="Close"
+            className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
@@ -454,14 +455,14 @@ export function NewSessionModal({
                       placeholder="/path/to/extra-dir"
                       className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
                     />
-                    <button
-                      type="button"
+                    <IconButton
+                      size="lg"
                       onClick={() => handleAddDir()}
-                      aria-label="Add directory"
+                      label="Add extra directory"
                       className="h-10 px-3 rounded-[10px] bg-stratum-raised border border-hairline text-ink-primary hover:border-hairline-strong"
                     >
                       <Plus className="w-4 h-4" />
-                    </button>
+                    </IconButton>
                   </div>
                   {addDirs.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
@@ -471,13 +472,14 @@ export function NewSessionModal({
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary"
                         >
                           {d}
-                          <button
-                            type="button"
+                          <IconButton
+                            size="compact"
                             onClick={() => setAddDirs((prev) => prev.filter((x) => x !== d))}
-                            className="text-ink-muted hover:text-signal-crimson"
+                            label={`Remove directory ${d}`}
+                            className="-mr-1.5 -my-1 rounded-full text-ink-muted hover:text-signal-crimson"
                           >
                             <X className="w-3 h-3" />
-                          </button>
+                          </IconButton>
                         </span>
                       ))}
                     </div>

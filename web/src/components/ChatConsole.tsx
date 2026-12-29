@@ -71,6 +71,7 @@ import { buildPromptSuggestions } from '../utils/promptSuggestions';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView, extractToolDiff } from './DiffView';
 import { DockedApprovals, formatAutoReview } from './DockedApprovals';
+import { IconButton } from './IconButton';
 import { MarkdownMessage } from './MarkdownMessage';
 import {
   SessionToolsDrawer,
@@ -1528,14 +1529,14 @@ export function ChatConsole({
       <div className="h-[52px] shrink-0 px-3 bg-stratum-base border-b border-hairline flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {onBack && (
-            <button
-              type="button"
+            <IconButton
+              size="md"
               onClick={onBack}
-              aria-label="Back to chats"
-              className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised md:hidden"
+              label="Back to chats"
+              className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised md:hidden"
             >
               <ArrowLeft className="w-4 h-4" />
-            </button>
+            </IconButton>
           )}
           <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusColorClass(session.status)}`} />
           <button
@@ -1665,16 +1666,16 @@ export function ChatConsole({
 
           {/* Header Overflow Menu */}
           <div ref={headerMenuRef} className="relative">
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               onClick={() => setHeaderMenuOpen((v) => !v)}
-              aria-label="Console actions"
+              label="Console actions"
               aria-haspopup="menu"
               aria-expanded={headerMenuOpen}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised transition-colors cursor-pointer"
             >
               <MoreVertical className="w-4 h-4" />
-            </button>
+            </IconButton>
             {headerMenuOpen && (
               <div
                 role="menu"
@@ -2115,9 +2116,14 @@ export function ChatConsole({
       {errorBanner && (
         <div className="px-4 py-2 bg-signal-crimson-dim border-b border-signal-crimson/40 flex items-center justify-between gap-2 text-xs font-mono text-signal-crimson">
           <span className="truncate">{errorBanner}</span>
-          <button type="button" onClick={() => setErrorBanner(null)}>
+          <IconButton
+            size="compact"
+            onClick={() => setErrorBanner(null)}
+            label="Dismiss error banner"
+            className="-mr-1 rounded-full hover:bg-signal-crimson/15"
+          >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </IconButton>
         </div>
       )}
 
@@ -2309,16 +2315,15 @@ export function ChatConsole({
         {/* Floating Prompt Jump Stepper (shown when conversation has 2+ user turns) */}
         {userTurns.length >= 2 && (
           <div className="absolute top-3 right-4 z-10 inline-flex items-center rounded-full bg-stratum-raised/95 border border-hairline-strong p-0.5 backdrop-blur-sm">
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               disabled={activeTurnIdx <= 0}
               onClick={() => jumpToTurn(activeTurnIdx - 1)}
-              aria-label="Previous prompt"
-              title="Previous prompt"
-              className="w-7 h-7 rounded-full flex items-center justify-center text-ink-primary hover:bg-stratum-base disabled:opacity-35"
+              label="Previous prompt"
+              className="w-7 h-7 rounded-full text-ink-primary hover:bg-stratum-base disabled:opacity-35"
             >
               <ChevronUp className="w-3.5 h-3.5" />
-            </button>
+            </IconButton>
             <button
               type="button"
               onClick={() => setTurnOutlineOpen(true)}
@@ -2328,16 +2333,15 @@ export function ChatConsole({
             >
               {Math.min(activeTurnIdx + 1, userTurns.length)}/{userTurns.length}
             </button>
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               disabled={activeTurnIdx >= userTurns.length - 1}
               onClick={() => jumpToTurn(activeTurnIdx + 1)}
-              aria-label="Next prompt"
-              title="Next prompt"
-              className="w-7 h-7 rounded-full flex items-center justify-center text-ink-primary hover:bg-stratum-base disabled:opacity-35"
+              label="Next prompt"
+              className="w-7 h-7 rounded-full text-ink-primary hover:bg-stratum-base disabled:opacity-35"
             >
               <ChevronDown className="w-3.5 h-3.5" />
-            </button>
+            </IconButton>
           </div>
         )}
 
@@ -2418,22 +2422,22 @@ export function ChatConsole({
                 <div className="flex items-center gap-1 shrink-0">
                   {isEditing ? (
                     <>
-                      <button
-                        type="button"
+                      <IconButton
+                        size="compact"
                         onClick={() => void handleSaveQueueEdit(item.item_id)}
-                        aria-label="Save queued prompt"
-                        className="p-1 text-signal-emerald"
+                        label="Save queued prompt"
+                        className="rounded-md text-signal-emerald hover:bg-stratum-raised"
                       >
                         <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
+                      </IconButton>
+                      <IconButton
+                        size="compact"
                         onClick={() => setEditingQueueId(null)}
-                        aria-label="Cancel queue edit"
-                        className="p-1 text-ink-muted hover:text-ink-primary"
+                        label="Cancel queue edit"
+                        className="rounded-md text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
                       >
                         <X className="w-3.5 h-3.5" />
-                      </button>
+                      </IconButton>
                     </>
                   ) : (
                     <>
@@ -2446,27 +2450,27 @@ export function ChatConsole({
                       >
                         <Zap className="w-3 h-3" /> Send now
                       </button>
-                      <button
-                        type="button"
+                      <IconButton
+                        size="compact"
                         onClick={() => {
                           setEditingQueueId(item.item_id);
                           setEditingQueueText(item.text);
                         }}
-                        aria-label="Edit queued prompt"
-                        className="p-1 text-ink-secondary hover:text-ink-primary"
+                        label="Edit queued prompt"
+                        className="rounded-md text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                      </button>
+                      </IconButton>
                     </>
                   )}
-                  <button
-                    type="button"
+                  <IconButton
+                    size="compact"
                     onClick={() => void client.deleteQueueItem(session.session_id, item.item_id)}
-                    aria-label="Remove queued prompt"
-                    className="p-1 text-ink-muted hover:text-signal-crimson"
+                    label="Remove queued prompt"
+                    className="rounded-md text-ink-muted hover:text-signal-crimson hover:bg-stratum-raised"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
             );
@@ -2528,14 +2532,14 @@ export function ChatConsole({
             >
               Cancel turn
             </button>
-            <button
-              type="button"
+            <IconButton
+              size="compact"
               onClick={() => setDismissedStallKey(activeStallAlert.key)}
-              aria-label="Dismiss stall alert"
-              className="p-1 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+              label="Dismiss stall alert"
+              className="rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
             >
               <X className="w-3.5 h-3.5" />
-            </button>
+            </IconButton>
           </div>
         </div>
       )}
@@ -2579,14 +2583,14 @@ export function ChatConsole({
             >
               /compact
             </button>
-            <button
-              type="button"
+            <IconButton
+              size="compact"
               onClick={() => setDismissedRescueAtPct(contextRescue.percent)}
-              aria-label="Dismiss context warning"
-              className="p-1 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+              label="Dismiss context warning"
+              className="rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
             >
               <X className="w-3.5 h-3.5" />
-            </button>
+            </IconButton>
           </div>
         </div>
       )}
@@ -2657,14 +2661,14 @@ export function ChatConsole({
               </button>
             ))}
           </div>
-          <button
-            type="button"
+          <IconButton
+            size="compact"
             onClick={() => setDismissedSuggestionTurnId(latestTurnInfo.lastAgentEntryId)}
-            aria-label="Dismiss suggestions"
-            className="p-1 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-raised shrink-0"
+            label="Dismiss suggestions"
+            className="rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-raised shrink-0"
           >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </IconButton>
         </div>
       )}
 
@@ -2780,16 +2784,17 @@ export function ChatConsole({
                 <span className="text-ink-muted">
                   ({att.status === 'failed' ? att.error || 'FAILED' : formatBytes(att.sizeBytes)})
                 </span>
-                <button
-                  type="button"
+                <IconButton
+                  size="compact"
                   onClick={() => {
                     if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
                     setPendingAttachments((prev) => prev.filter((a) => a.localId !== att.localId));
                   }}
-                  className="text-ink-muted hover:text-signal-crimson"
+                  label={`Remove attachment ${att.filename}`}
+                  className="-mr-1.5 -my-1 rounded-full text-ink-muted hover:text-signal-crimson"
                 >
                   <X className="w-3 h-3" />
-                </button>
+                </IconButton>
               </span>
             ))}
           </div>
@@ -2803,22 +2808,23 @@ export function ChatConsole({
             className="hidden"
             onChange={(e) => void handleFileSelect(e.target.files)}
           />
-          <button
-            type="button"
+          <IconButton
+            size="lg"
             disabled={!session.is_live || uploadingAny}
             onClick={() => fileInputRef.current?.click()}
-            title="Attach file (<= 10 MiB)"
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary shrink-0 disabled:opacity-40"
+            label="Attach file"
+            tooltip="Attach file (<= 10 MiB)"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary shrink-0 disabled:opacity-40"
           >
             {uploadingAny ? (
               <Loader2 className="w-4 h-4 animate-spin text-signal-cyan" />
             ) : (
               <Paperclip className="w-4 h-4" />
             )}
-          </button>
+          </IconButton>
 
-          <button
-            type="button"
+          <IconButton
+            size="lg"
             onClick={() => {
               if (draft.startsWith('/')) {
                 setDraft('');
@@ -2829,25 +2835,26 @@ export function ChatConsole({
                 textareaRef.current?.focus();
               }
             }}
-            title="Slash commands (/btw, /diff, /codesearch, /compact)"
-            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center shrink-0 ${
+            label="Slash commands"
+            tooltip="Slash commands (/btw, /diff, /codesearch, /compact)"
+            aria-pressed={activeMention?.kind === '/'}
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border shrink-0 ${
               activeMention?.kind === '/'
                 ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
                 : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
             }`}
           >
             <Slash className="w-4 h-4" />
-          </button>
+          </IconButton>
 
-          <button
-            type="button"
+          <IconButton
+            size="lg"
             onClick={() => setFullscreenComposerOpen(true)}
-            title="Expand fullscreen composer"
-            aria-label="Expand fullscreen composer"
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary shrink-0"
+            label="Expand fullscreen composer"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary shrink-0"
           >
             <Maximize2 className="w-4 h-4" />
-          </button>
+          </IconButton>
 
           <FormField label={isRunning ? 'Queue a follow-up prompt' : 'Message Antigravity'} hideLabel>
             {(field) => (
@@ -2882,29 +2889,29 @@ export function ChatConsole({
             )}
           </FormField>
 
-          <button
-            type="button"
+          <IconButton
+            size="lg"
             onClick={toggleDictation}
-            title={dictating ? 'Stop dictation' : 'Dictate prompt'}
-            aria-label={dictating ? 'Stop dictation' : 'Dictate prompt'}
-            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+            label={dictating ? 'Stop dictation' : 'Dictate prompt'}
+            aria-pressed={dictating}
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border shrink-0 transition-colors ${
               dictating
                 ? 'bg-signal-crimson-dim border-signal-crimson text-signal-crimson animate-pulse'
                 : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
             }`}
           >
             {dictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-          </button>
+          </IconButton>
 
-          <button
-            type="button"
+          <IconButton
+            size="lg"
             disabled={sending || uploadingAny || (!draft.trim() && readyAttachmentCount === 0)}
             onClick={() => void handleSend()}
-            aria-label="Send prompt"
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-signal-cyan text-ink-inverse flex items-center justify-center shrink-0 disabled:opacity-35"
+            label="Send prompt"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-signal-cyan text-ink-inverse shrink-0 disabled:opacity-35"
           >
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          </button>
+          </IconButton>
         </div>
       </div>
 
@@ -2940,13 +2947,14 @@ export function ChatConsole({
                 <h3 className="text-sm font-semibold text-ink-primary">Project Permission Rules</h3>
                 <p className="text-[11px] font-mono text-ink-muted truncate">{session.cwd}</p>
               </div>
-              <button
-                type="button"
+              <IconButton
+                size="sm"
                 onClick={() => setRulesModalOpen(false)}
+                label="Close permission rules"
                 className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
               {rulesLoading ? (
@@ -3007,14 +3015,14 @@ export function ChatConsole({
                   {userTurns.length} {userTurns.length === 1 ? 'prompt' : 'prompts'} in this chat
                 </p>
               </div>
-              <button
-                type="button"
+              <IconButton
+                size="sm"
                 onClick={() => setTurnOutlineOpen(false)}
-                aria-label="Close turn outline"
+                label="Close turn outline"
                 className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
             {userTurns.length >= 6 && (
               <div className="px-4 pt-3">
@@ -3090,15 +3098,15 @@ export function ChatConsole({
         <div className="fixed inset-0 z-50 bg-chassis-void flex flex-col">
           <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-stratum-base border-b border-hairline flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <button
-                type="button"
+              <IconButton
+                size="md"
                 onClick={() => setFullscreenComposerOpen(false)}
-                aria-label="Collapse fullscreen composer"
-                title="Collapse fullscreen composer (Esc)"
+                label="Collapse fullscreen composer"
+                tooltip="Collapse fullscreen composer (Esc)"
                 className="p-2 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
               >
                 <Minimize2 className="w-4 h-4" />
-              </button>
+              </IconButton>
               <div>
                 <h3 className="text-sm font-semibold text-ink-primary">
                   {isRunning ? 'Compose follow-up' : 'Compose message'}
@@ -3156,44 +3164,47 @@ export function ChatConsole({
 
           <div className="shrink-0 px-4 py-2.5 bg-stratum-base border-t border-hairline flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <IconButton
+                size="md"
                 disabled={!session.is_live || uploadingAny}
                 onClick={() => fileInputRef.current?.click()}
-                title="Attach file (<= 10 MiB)"
-                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary disabled:opacity-40"
+                label="Attach file"
+                tooltip="Attach file (<= 10 MiB)"
+                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary disabled:opacity-40"
               >
                 <Paperclip className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <IconButton
+                size="md"
                 onClick={() => {
                   setDraft((prev) => (prev.startsWith('/') ? prev : `/${prev}`));
                   fullscreenTextareaRef.current?.focus();
                 }}
-                title="Insert / slash command"
-                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+                label="Insert slash command"
+                tooltip="Insert / slash command"
+                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary"
               >
                 <Slash className="w-4 h-4" />
-              </button>
+              </IconButton>
               {pendingAttachments.length > 0 && (
                 <span className="text-[11px] font-mono text-ink-muted">
                   {pendingAttachments.length} attached
                 </span>
               )}
             </div>
-            <button
-              type="button"
+            <IconButton
+              size="md"
               onClick={toggleDictation}
-              title={dictating ? 'Stop dictation' : 'Dictate prompt'}
-              className={`w-9 h-9 rounded-full border flex items-center justify-center ${
+              label={dictating ? 'Stop dictation' : 'Dictate prompt'}
+              aria-pressed={dictating}
+              className={`w-9 h-9 rounded-full border ${
                 dictating
                   ? 'bg-signal-crimson-dim border-signal-crimson text-signal-crimson animate-pulse'
                   : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
               }`}
             >
               {dictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </button>
+            </IconButton>
           </div>
         </div>
       )}

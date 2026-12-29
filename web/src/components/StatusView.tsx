@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GatewayClient } from '../api/client';
+import { IconButton } from './IconButton';
 import type {
   ExternalSession,
   ObservatoryCreditsResponse,
@@ -275,23 +276,28 @@ export function StatusView({
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingUsage ? 'animate-spin' : ''}`} />
               Refresh Quotas
             </button>
-            <button
-              type="button"
+            <IconButton
+              size="md"
               onClick={() => void loadAll(false)}
-              title="Refresh host status"
-              className="h-9 w-9 rounded-full bg-stratum-raised border border-hairline flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+              label="Refresh host status"
+              className="h-9 w-9 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-signal-cyan' : ''}`} />
-            </button>
+            </IconButton>
           </div>
         </div>
 
         {errorBanner && (
           <div className="rounded-xl bg-signal-crimson-dim border border-signal-crimson/40 px-4 py-2.5 text-xs font-mono text-signal-crimson flex items-center justify-between gap-2">
             <span>{errorBanner}</span>
-            <button type="button" onClick={() => setErrorBanner(null)}>
+            <IconButton
+              size="compact"
+              onClick={() => setErrorBanner(null)}
+              label="Dismiss error banner"
+              className="-mr-1 rounded-full hover:bg-signal-crimson/15"
+            >
               <X className="w-3.5 h-3.5" />
-            </button>
+            </IconButton>
           </div>
         )}
 
@@ -299,13 +305,14 @@ export function StatusView({
           <div className="rounded-xl bg-stratum-base border border-hairline px-4 py-3 text-xs font-mono text-signal-cyan space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span>{updateResult.summary}</span>
-              <button
-                type="button"
+              <IconButton
+                size="compact"
                 onClick={() => setUpdateResult(null)}
-                className="text-ink-muted hover:text-ink-primary"
+                label="Dismiss update result"
+                className="-mr-1 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
               >
                 <X className="w-3.5 h-3.5" />
-              </button>
+              </IconButton>
             </div>
             {updateResult.output && (
               <pre className="rounded-lg bg-stratum-well border border-hairline p-2.5 text-[11px] text-ink-secondary overflow-x-auto max-h-40 whitespace-pre-wrap m-0">
@@ -681,31 +688,32 @@ export function StatusView({
                     )}
                   </FormField>
                   {logQuery && (
-                    <button
-                      type="button"
+                    <IconButton
+                      size="compact"
                       onClick={() => setLogQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink-primary"
+                      label="Clear log filter"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full text-ink-muted hover:text-ink-primary"
                     >
                       <X className="w-3 h-3" />
-                    </button>
+                    </IconButton>
                   )}
                 </div>
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   onClick={() => void loadLogs(logSource, logTail, logQuery, selectedCrashFile)}
-                  title="Refresh logs"
-                  className="h-8 w-8 rounded-[8px] bg-stratum-raised border border-hairline flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+                  label="Refresh logs"
+                  className="h-8 w-8 rounded-[8px] bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${logsLoading ? 'animate-spin text-signal-cyan' : ''}`} />
-                </button>
-                <button
-                  type="button"
+                </IconButton>
+                <IconButton
+                  size="sm"
                   onClick={() => setExpandedLogsOpen(true)}
-                  title="Expand log viewer"
-                  className="h-8 w-8 rounded-[8px] bg-stratum-raised border border-hairline flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+                  label="Expand log viewer"
+                  className="h-8 w-8 rounded-[8px] bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
-                </button>
+                </IconButton>
               </div>
             </div>
 
@@ -760,13 +768,14 @@ export function StatusView({
               <div className="text-xs font-mono text-ink-primary truncate">
                 {logs?.file || logSource} · {logLines.length} lines
               </div>
-              <button
-                type="button"
+              <IconButton
+                size="sm"
                 onClick={() => setExpandedLogsOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+                label="Close expanded log viewer"
+                className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
             <div className="flex-1 overflow-auto py-2 bg-stratum-well font-mono text-[12px] leading-[18px]">
               {logLines.length > 0 ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { mermaidInitMock, mermaidRenderMock } = vi.hoisted(() => ({
   mermaidInitMock: vi.fn(),
@@ -843,5 +843,100 @@ describe('GatewayClient', () => {
         q_1: ['feat_cache', 'feat_audit'],
       });
     });
+  });
+});
+
+describe('MarkdownMessage fenced blocks', () => {
+  it('supports Wrap/Unwrap toggle, Copy timer reset, and clipboard denial handling in CodeBlock', async () => {
+    const originalClipboard = navigator.clipboard;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const { container } = render(
+        <MarkdownMessage content={'```ts\nconst answer = 42;\n```'} />
+      );
+      expect(screen.getByText('ts')).toBeInTheDocument();
+
+      const pre = container.querySelector('pre')!;
+      expect(pre.className).toContain('overflow-x-auto');
+
+      fireEvent.click(screen.getByRole('button', { name: /Wrap/i }));
+      expect(screen.getByRole('button', { name: /Unwrap/i })).toBeInTheDocument();
+      expect(pre.className).toContain('whitespace-pre-wrap');
+
+      fireEvent.click(screen.getByRole('button', { name: /Unwrap/i }));
+      expect(screen.getByRole('button', { name: /Wrap/i })).toBeInTheDocument();
+      expect(pre.className).toContain('overflow-x-auto');
+
+      vi.useFakeTimers();
+      try {
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: /Copy/i }));
+          await Promise.resolve();
+        });
+        expect(writeText).toHaveBeenCalledWith('const answer = 42;');
+        expect(screen.getByRole('button', { name: /Copied/i })).toBeInTheDocument();
+
+        act(() => {
+          vi.advanceTimersByTime(1800);
+        });
+        expect(screen.getByRole('button', { name: /Copy/i })).toBeInTheDocument();
+
+        // Clipboard rejection is suppressed cleanly without switching to Copied
+        writeText.mockRejectedValueOnce(new Error('Permission denied'));
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: /Copy/i }));
+          await Promise.resolve();
+        });
+        expect(screen.getByRole('button', { name: /Copy/i })).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
+  });
+
+  it('hides Mermaid source toggle while streaming and copies Mermaid source when rendered', async () => {
+    _resetMermaidCacheForTest();
+    const originalClipboard = navigator.clipboard;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const streamingMd = '```mermaid\nflowchart TD\n  A --> B';
+      const { rerender } = render(<MarkdownMessage content={streamingMd} streaming />);
+      expect(screen.getByText(/streaming/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Source|Diagram/i })).toBeNull();
+
+      const completedMd = '```mermaid\nflowchart TD\n  A --> B\n```';
+      rerender(<MarkdownMessage content={completedMd} streaming={false} />);
+      await waitFor(() => {
+        expect(screen.getByTestId('rendered-mermaid')).toBeInTheDocument();
+      });
+      expect(screen.getByRole('button', { name: /Source/i })).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Copy/i }));
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith('flowchart TD\n  A --> B');
+      expect(screen.getByRole('button', { name: /Copied/i })).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
   });
 });
