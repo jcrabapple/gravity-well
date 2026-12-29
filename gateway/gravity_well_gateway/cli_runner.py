@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 import os
 import signal
-from typing import Mapping
 import weakref
 
 from .config import GatewayConfig, GatewayError, build_child_env
@@ -73,7 +73,7 @@ async def run_scrubbed_subprocess(
 
         try:
             out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             try:
                 proc.kill()
             except ProcessLookupError:
@@ -181,7 +181,7 @@ async def run_agy_cli(
     try:
         try:
             await asyncio.wait_for(proc.wait(), timeout=timeout)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             _kill_process_group(pgid, signal.SIGKILL)
             try:
                 proc.kill()
@@ -189,7 +189,7 @@ async def run_agy_cli(
                 pass
             try:
                 await asyncio.wait_for(proc.wait(), timeout=2.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
             raise GatewayError(
                 502,

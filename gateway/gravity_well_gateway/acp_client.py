@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 import json
-from typing import Any, Awaitable, Callable, Sequence
+from typing import Any
 
 from .config import GatewayConfig, build_child_env, redact_secrets
 
@@ -154,7 +155,7 @@ class AcpClient:
             if timeout is not None:
                 return await asyncio.wait_for(fut, timeout=timeout)
             return await fut
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             self._pending.pop(req_id, None)
             raise AcpUpstreamError(f"ACP request {method} timed out after {timeout}s") from exc
         except Exception:
@@ -278,7 +279,7 @@ class AcpClient:
         if self._proc is not None:
             try:
                 rc = await asyncio.wait_for(self._proc.wait(), timeout=0.5)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 rc = self._proc.returncode
 
         reason = protocol_error or f"ACP process exited with returncode={rc}"
@@ -335,14 +336,14 @@ class AcpClient:
             if self._proc.returncode is None:
                 try:
                     rc = await asyncio.wait_for(self._proc.wait(), timeout=2.0)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     try:
                         self._proc.terminate()
                     except ProcessLookupError:
                         pass
                     try:
                         rc = await asyncio.wait_for(self._proc.wait(), timeout=2.0)
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         try:
                             self._proc.kill()
                         except ProcessLookupError:

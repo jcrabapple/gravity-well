@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import difflib
 import os
 import re
 import time
-from typing import Any, Sequence
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .actions_store import (
@@ -561,7 +562,7 @@ class ActionsManager:
             self._wakeup.clear()
             try:
                 await asyncio.wait_for(self._wakeup.wait(), timeout=self._tick_seconds)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     async def tick_once(self, *, now_utc: datetime | None = None) -> list[dict[str, Any]]:
