@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.ui.sessions
 
+import android.content.ClipData
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,13 +45,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -60,6 +62,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 import us.snakepit.gravitywell.cache.CachedQuickNote
 import us.snakepit.gravitywell.theme.GravityWellTheme
 
@@ -114,8 +117,8 @@ fun QuickNoteOverlayDialog(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var copiedNoteId by remember { mutableStateOf<String?>(null) }
 
     val highlighted = remember(state.highlightedNoteId, state.savedNotes) {
@@ -228,8 +231,12 @@ fun QuickNoteOverlayDialog(
                     ) {
                         TextButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(highlighted.content))
-                                copiedNoteId = highlighted.noteId
+                                coroutineScope.launch {
+                                    clipboard.setClipEntry(
+                                        ClipData.newPlainText("Quick note", highlighted.content).toClipEntry(),
+                                    )
+                                    copiedNoteId = highlighted.noteId
+                                }
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
@@ -447,8 +454,12 @@ fun QuickNoteOverlayDialog(
                             }
                             IconButton(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(note.content))
-                                    copiedNoteId = note.noteId
+                                    coroutineScope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipData.newPlainText("Quick note", note.content).toClipEntry(),
+                                        )
+                                        copiedNoteId = note.noteId
+                                    }
                                 },
                                 modifier = Modifier.size(spacing.touchFloor),
                             ) {
