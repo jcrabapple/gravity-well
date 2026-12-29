@@ -336,7 +336,7 @@ export function SettingsView({
     }
   }
 
-  async function handleCompleteOAuth(e: React.FormEvent) {
+  async function handleCompleteOAuth(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!oauthFlow?.data || !oauthCode.trim()) return;
     await runAction(

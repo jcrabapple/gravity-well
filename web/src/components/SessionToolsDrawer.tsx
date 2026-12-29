@@ -217,7 +217,7 @@ export function SessionToolsDrawer({
     }
   }
 
-  async function handleSearch(e: React.FormEvent) {
+  async function handleSearch(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!searchQ.trim()) return;
     await runSearch(searchQ.trim());
@@ -247,7 +247,7 @@ export function SessionToolsDrawer({
     }
   }
 
-  async function handleBtw(e: React.FormEvent) {
+  async function handleBtw(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     await submitBtwQuestion(btwInput);
   }

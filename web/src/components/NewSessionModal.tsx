@@ -142,7 +142,7 @@ export function NewSessionModal({
     if (!pathValue) setAddDirInput('');
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (submitting) return;
     setSubmitting(true);

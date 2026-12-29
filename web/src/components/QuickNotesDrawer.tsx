@@ -84,7 +84,7 @@ export function QuickNotesDrawer({
     setNotifPerm(res);
   }
 
-  function handleAdd(e: React.FormEvent) {
+  function handleAdd(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     const cleaned = text.trim();
     if (!cleaned) return;
