@@ -450,14 +450,16 @@ export function ActionsView({
               ) : (
                 <div className="space-y-2">
                   {runs.map((run) => (
-                    <div
+                    <button
                       key={run.run_id}
+                      type="button"
                       onClick={() => setSelectedRunId(run.run_id)}
-                      className="cursor-pointer rounded-2xl bg-stratum-base hover:bg-stratum-raised/70 border border-hairline p-4 transition-colors space-y-1.5"
+                      className="block w-full text-left cursor-pointer rounded-2xl bg-stratum-base hover:bg-stratum-raised/70 border border-hairline p-4 transition-colors space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-chassis-void"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 min-w-0">
                           <span
+                            aria-hidden="true"
                             className={`w-2.5 h-2.5 rounded-full shrink-0 ${runStatusDot(
                               run.status,
                               run.attention_level
@@ -471,19 +473,25 @@ export function ActionsView({
                             {run.job_name}
                           </span>
                           {!run.is_read && (
-                            <span className="w-2 h-2 rounded-full bg-signal-cyan shrink-0" title="Unread" />
+                            <span
+                              aria-hidden="true"
+                              className="w-2 h-2 rounded-full bg-signal-cyan shrink-0"
+                              title="Unread"
+                            />
                           )}
                           {run.has_diff && (
                             <span className="px-1.5 py-0.5 rounded bg-signal-violet-dim text-signal-violet text-[10px] font-mono inline-flex items-center gap-0.5">
-                              <GitCompare className="w-2.5 h-2.5" /> DIFF
+                              <GitCompare aria-hidden="true" className="w-2.5 h-2.5" /> DIFF
                             </span>
                           )}
                           <span className="px-1.5 py-0.5 rounded bg-stratum-raised text-[10px] font-mono uppercase text-ink-muted">
                             {humanizeStatus(run.status)}
                           </span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {run.is_starred && <Star className="w-3.5 h-3.5 text-signal-amber fill-current" />}
+                        </span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          {run.is_starred && (
+                            <Star aria-hidden="true" className="w-3.5 h-3.5 text-signal-amber fill-current" />
+                          )}
                           {run.duration_ms > 0 && (
                             <span className="text-[10.5px] font-mono text-ink-muted tnum">
                               {formatDurationMs(run.duration_ms)}
@@ -492,12 +500,12 @@ export function ActionsView({
                           <span className="text-[11px] font-mono text-ink-muted tnum">
                             {formatRelativeTime(run.started_at)}
                           </span>
-                        </div>
-                      </div>
-                      <p className="text-xs text-ink-secondary line-clamp-2">
+                        </span>
+                      </span>
+                      <span className="text-xs text-ink-secondary line-clamp-2">
                         {run.error_message || run.summary || 'No summary captured.'}
-                      </p>
-                    </div>
+                      </span>
+                    </button>
                   ))}
                 </div>
               )}
@@ -902,11 +910,14 @@ export function ActionsView({
                         return (
                           <div
                             key={run.run_id}
-                            onClick={() => setSelectedRunId(run.run_id)}
-                            className="cursor-pointer rounded-2xl bg-stratum-base hover:bg-stratum-raised/70 border border-hairline p-3.5 flex items-center justify-between gap-3"
+                            className="rounded-2xl bg-stratum-base hover:bg-stratum-raised/70 border border-hairline p-3.5 flex items-center justify-between gap-3 transition-colors"
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedRunId(run.run_id)}
+                              className="min-w-0 flex-1 text-left cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-stratum-base"
+                            >
+                              <span className="flex items-center gap-2">
                                 <span className="text-sm font-medium text-ink-primary truncate">
                                   {run.job_name}
                                 </span>
@@ -919,22 +930,20 @@ export function ActionsView({
                                 >
                                   {humanizeStatus(run.status)}
                                 </span>
-                              </div>
-                              <p className="text-xs text-ink-secondary truncate mt-0.5">
+                              </span>
+                              <span className="block text-xs text-ink-secondary truncate mt-0.5">
                                 {run.error_message || run.summary}
-                              </p>
-                            </div>
+                              </span>
+                            </button>
                             <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
+                                aria-label={`Retry ${run.job_name}`}
                                 disabled={retryingRunId === run.run_id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleRetryFailedRun(run);
-                                }}
-                                className="h-7 px-2.5 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-signal-cyan inline-flex items-center gap-1 disabled:opacity-40"
+                                onClick={() => void handleRetryFailedRun(run)}
+                                className="h-7 px-2.5 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-signal-cyan inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-stratum-base"
                               >
-                                <RotateCcw className="w-3 h-3" /> Retry
+                                <RotateCcw aria-hidden="true" className="w-3 h-3" /> Retry
                               </button>
                               <span className="text-[11px] font-mono text-ink-muted tnum">
                                 {formatRelativeTime(run.started_at)}
