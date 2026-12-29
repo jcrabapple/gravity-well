@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   BookOpen,
   Check,
@@ -25,6 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { GatewayClient } from '../../api/client';
+import { formatUserError } from '../../utils/errors';
 import { formatModelFamilyLabel } from '../../utils/format';
 import type {
   CliSettingsMap,
@@ -179,10 +181,21 @@ export function SettingsView({
 
   // Permission Rules
   const [permRules, setPermRules] = useState<PermissionRuleItem[]>([]);
+  const [loadError, setLoadError] = useState<{ sections: string[]; detail?: string } | null>(null);
 
   const loadTab = useCallback(
     async (targetTab: DeckTab) => {
       setLoading(true);
+      setLoadError(null);
+      const failedSections: string[] = [];
+      let firstErrorDetail: string | undefined;
+      const recordRejection = (section: string, reason: unknown) => {
+        failedSections.push(section);
+        if (!firstErrorDetail) {
+          firstErrorDetail = formatUserError(reason, `Failed to load ${section.toLowerCase()}.`);
+        }
+      };
+
       try {
         if (targetTab === 'general') {
           const [es, cs, mod] = await Promise.allSettled([
@@ -194,8 +207,14 @@ export function SettingsView({
             setEcoSettings(es.value);
             setDefaultModel(es.value.gateway_prefs?.model || '');
             setDefaultThought(es.value.gateway_prefs?.thought_level || '');
+          } else {
+            recordRejection('Gateway settings', es.reason);
           }
-          if (cs.status === 'fulfilled') setCliSettings(cs.value.settings);
+          if (cs.status === 'fulfilled') {
+            setCliSettings(cs.value.settings);
+          } else {
+            recordRejection('CLI settings', cs.reason);
+          }
           if (mod.status === 'fulfilled') {
             setModelsCatalog(mod.value.items || []);
             setCliDefaultModelId(mod.value.default_model_id || '');
@@ -203,6 +222,8 @@ export function SettingsView({
             if (mod.value.gateway_default_thought_level) {
               setDefaultThought(mod.value.gateway_default_thought_level);
             }
+          } else {
+            recordRejection('Models catalog', mod.reason);
           }
         } else if (targetTab === 'mcp') {
           const res = await client.listMcpServers();
@@ -223,22 +244,57 @@ export function SettingsView({
                 .map(normalizePluginItem)
                 .filter((x): x is PluginItem => Boolean(x))
             );
+          } else {
+            recordRejection('Installed plugins', pl.reason);
           }
-          if (disc.status === 'fulfilled') setDiscover(disc.value.items || []);
+          if (disc.status === 'fulfilled') {
+            setDiscover(disc.value.items || []);
+          } else {
+            recordRejection('Plugin discovery', disc.reason);
+          }
         } else if (targetTab === 'skills-rules') {
           const [sk, rl] = await Promise.allSettled([client.listSkills(), client.listRules()]);
-          if (sk.status === 'fulfilled') setSkills(sk.value.items || []);
-          if (rl.status === 'fulfilled') setRules(rl.value.items || []);
+          if (sk.status === 'fulfilled') {
+            setSkills(sk.value.items || []);
+          } else {
+            recordRejection('Skills', sk.reason);
+          }
+          if (rl.status === 'fulfilled') {
+            setRules(rl.value.items || []);
+          } else {
+            recordRejection('Rules', rl.reason);
+          }
         } else if (targetTab === 'hooks-projects') {
           const [hk, pr] = await Promise.allSettled([client.listHooks(), client.listProjects()]);
-          if (hk.status === 'fulfilled') setHooks(hk.value.items || []);
-          if (pr.status === 'fulfilled') setProjects(pr.value.items || []);
+          if (hk.status === 'fulfilled') {
+            setHooks(hk.value.items || []);
+          } else {
+            recordRejection('Hooks', hk.reason);
+          }
+          if (pr.status === 'fulfilled') {
+            setProjects(pr.value.items || []);
+          } else {
+            recordRejection('Projects', pr.reason);
+          }
         } else if (targetTab === 'permissions') {
           const res = await client.listPermissionRules();
           setPermRules(res.items || []);
         }
+
+        if (failedSections.length > 0) {
+          setLoadError({ sections: failedSections, detail: firstErrorDetail });
+        }
       } catch (err) {
-        setToast(err instanceof Error ? err.message : 'Failed to load settings');
+        const sectionLabel =
+          targetTab === 'mcp'
+            ? 'MCP servers'
+            : targetTab === 'permissions'
+              ? 'Permission rules'
+              : 'Settings';
+        setLoadError({
+          sections: [sectionLabel],
+          detail: formatUserError(err, 'Failed to load settings'),
+        });
       } finally {
         setLoading(false);
       }
@@ -477,6 +533,34 @@ export function SettingsView({
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="max-w-5xl mx-auto space-y-5">
+          {loadError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-signal-crimson-dim/85 border border-signal-crimson/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-signal-crimson"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold text-ink-primary">
+                    Failed to load: {loadError.sections.join(', ')}
+                  </div>
+                  {loadError.detail && (
+                    <div className="text-signal-crimson/90">{loadError.detail}</div>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void loadTab(tab)}
+                className="shrink-0 h-8 px-3.5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Retry
+              </button>
+            </div>
+          )}
+
           {toast && (
             <div className="rounded-xl bg-stratum-base border border-signal-cyan/40 px-4 py-2.5 text-xs font-mono text-signal-cyan flex items-center justify-between gap-2">
               <span className="whitespace-pre-wrap">{toast}</span>

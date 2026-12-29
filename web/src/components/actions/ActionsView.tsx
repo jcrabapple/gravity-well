@@ -30,6 +30,7 @@ import type {
   SessionSnapshot,
 } from '../../api/types';
 import { getAgentColor, getAgentIcon } from '../../utils/agentVisuals';
+import { formatUserError } from '../../utils/errors';
 import {
   formatDurationMs,
   formatLocalDateTime,
@@ -87,11 +88,13 @@ export function ActionsView({
   const [inboxQuery, setInboxQuery] = useState('');
   const [runs, setRuns] = useState<ActionRun[]>([]);
   const [runsLoading, setRunsLoading] = useState(false);
+  const [runsError, setRunsError] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   // Jobs state
   const [jobs, setJobs] = useState<ActionJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(false);
+  const [jobsError, setJobsError] = useState<string | null>(null);
   const [jobEditorOpen, setJobEditorOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<ActionJob | null>(null);
   const [triggeringJobId, setTriggeringJobId] = useState<string | null>(null);
@@ -99,6 +102,7 @@ export function ActionsView({
   // Agents / Studio state
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [agentsLoading, setAgentsLoading] = useState(false);
+  const [agentsError, setAgentsError] = useState<string | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentSummary | null>(null);
   const [duplicatingAgent, setDuplicatingAgent] = useState(false);
@@ -106,6 +110,7 @@ export function ActionsView({
   // Issues state
   const [issues, setIssues] = useState<ActionIssuesResponse | null>(null);
   const [issuesLoading, setIssuesLoading] = useState(false);
+  const [issuesError, setIssuesError] = useState<string | null>(null);
   const [retryingRunId, setRetryingRunId] = useState<string | null>(null);
 
   const [banner, setBanner] = useState<string | null>(null);
@@ -127,6 +132,7 @@ export function ActionsView({
 
   const loadRuns = useCallback(async () => {
     setRunsLoading(true);
+    setRunsError(null);
     try {
       const res = await client.listActionRuns({
         view: inboxFilter,
@@ -134,8 +140,8 @@ export function ActionsView({
         limit: 80,
       });
       setRuns(res.items || []);
-    } catch {
-      setRuns([]);
+    } catch (err) {
+      setRunsError(formatUserError(err, 'Unable to load action runs from the gateway.'));
     } finally {
       setRunsLoading(false);
     }
@@ -143,11 +149,12 @@ export function ActionsView({
 
   const loadJobs = useCallback(async () => {
     setJobsLoading(true);
+    setJobsError(null);
     try {
       const res = await client.listActionJobs();
       setJobs(res.items || []);
-    } catch {
-      setJobs([]);
+    } catch (err) {
+      setJobsError(formatUserError(err, 'Unable to load scheduled jobs from the gateway.'));
     } finally {
       setJobsLoading(false);
     }
@@ -156,11 +163,12 @@ export function ActionsView({
   const loadAgents = useCallback(
     async (workspace?: string) => {
       setAgentsLoading(true);
+      setAgentsError(null);
       try {
         const res = await client.listAgents(workspace || defaultCwd || undefined);
         setAgents(res.items || []);
-      } catch {
-        setAgents([]);
+      } catch (err) {
+        setAgentsError(formatUserError(err, 'Unable to load agents from the gateway.'));
       } finally {
         setAgentsLoading(false);
       }
@@ -170,11 +178,13 @@ export function ActionsView({
 
   const loadIssues = useCallback(async () => {
     setIssuesLoading(true);
+    setIssuesError(null);
     try {
       const res = await client.getActionIssues();
       setIssues(res);
-    } catch {
+    } catch (err) {
       setIssues(null);
+      setIssuesError(formatUserError(err, 'Unable to load action issues from the gateway.'));
     } finally {
       setIssuesLoading(false);
     }
@@ -440,6 +450,28 @@ export function ActionsView({
                 <div className="py-12 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
                 </div>
+              ) : runsError && runs.length === 0 ? (
+                <div
+                  role="alert"
+                  className="rounded-2xl bg-stratum-base border border-signal-crimson/40 p-8 text-center space-y-3"
+                >
+                  <div className="w-11 h-11 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-5 h-5 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-ink-primary">Unable to load action runs</p>
+                    <p className="text-xs text-ink-secondary">{runsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={runsLoading}
+                    onClick={() => void loadRuns()}
+                    className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${runsLoading ? 'animate-spin' : ''}`} />
+                    Retry
+                  </button>
+                </div>
               ) : runs.length === 0 ? (
                 <div className="rounded-2xl bg-stratum-base border border-hairline p-10 text-center space-y-2">
                   <p className="text-sm text-ink-secondary">No action runs in "{inboxFilter}".</p>
@@ -449,6 +481,22 @@ export function ActionsView({
                 </div>
               ) : (
                 <div className="space-y-2">
+                  {runsError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-signal-crimson-dim/80 border border-signal-crimson/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-signal-crimson"
+                    >
+                      <span className="truncate">{runsError}</span>
+                      <button
+                        type="button"
+                        disabled={runsLoading}
+                        onClick={() => void loadRuns()}
+                        className="shrink-0 px-3 py-1 rounded-full bg-stratum-base border border-signal-crimson/40 font-mono text-[11px] hover:bg-signal-crimson/15"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
                   {runs.map((run) => (
                     <div
                       key={run.run_id}
@@ -511,6 +559,28 @@ export function ActionsView({
                 <div className="py-12 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
                 </div>
+              ) : jobsError && jobs.length === 0 ? (
+                <div
+                  role="alert"
+                  className="rounded-2xl bg-stratum-base border border-signal-crimson/40 p-8 text-center space-y-3"
+                >
+                  <div className="w-11 h-11 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-5 h-5 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-ink-primary">Unable to load scheduled jobs</p>
+                    <p className="text-xs text-ink-secondary">{jobsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={jobsLoading}
+                    onClick={() => void loadJobs()}
+                    className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${jobsLoading ? 'animate-spin' : ''}`} />
+                    Retry
+                  </button>
+                </div>
               ) : jobs.length === 0 ? (
                 <div className="rounded-2xl bg-stratum-base border border-hairline p-10 text-center space-y-3">
                   <p className="text-sm text-ink-secondary">No scheduled Action jobs configured yet.</p>
@@ -528,7 +598,24 @@ export function ActionsView({
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <>
+                  {jobsError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-signal-crimson-dim/80 border border-signal-crimson/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-signal-crimson"
+                    >
+                      <span className="truncate">{jobsError}</span>
+                      <button
+                        type="button"
+                        disabled={jobsLoading}
+                        onClick={() => void loadJobs()}
+                        className="shrink-0 px-3 py-1 rounded-full bg-stratum-base border border-signal-crimson/40 font-mono text-[11px] hover:bg-signal-crimson/15"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {jobs.map((job) => (
                     <div
                       key={job.job_id}
@@ -658,7 +745,8 @@ export function ActionsView({
                       </div>
                     </div>
                   ))}
-                </div>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -704,8 +792,47 @@ export function ActionsView({
                 <div className="py-12 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
                 </div>
+              ) : agentsError && agents.length === 0 ? (
+                <div
+                  role="alert"
+                  className="rounded-2xl bg-stratum-base border border-signal-crimson/40 p-8 text-center space-y-3"
+                >
+                  <div className="w-11 h-11 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-5 h-5 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-ink-primary">Unable to load agents</p>
+                    <p className="text-xs text-ink-secondary">{agentsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={agentsLoading}
+                    onClick={() => void loadAgents()}
+                    className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${agentsLoading ? 'animate-spin' : ''}`} />
+                    Retry
+                  </button>
+                </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <>
+                  {agentsError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-signal-crimson-dim/80 border border-signal-crimson/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-signal-crimson"
+                    >
+                      <span className="truncate">{agentsError}</span>
+                      <button
+                        type="button"
+                        disabled={agentsLoading}
+                        onClick={() => void loadAgents()}
+                        className="shrink-0 px-3 py-1 rounded-full bg-stratum-base border border-signal-crimson/40 font-mono text-[11px] hover:bg-signal-crimson/15"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {agents.map((ag) => {
                     const Ic = getAgentIcon(ag.icon);
                     const col = getAgentColor(ag.color);
@@ -824,7 +951,8 @@ export function ActionsView({
                       </div>
                     );
                   })}
-                </div>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -832,15 +960,44 @@ export function ActionsView({
           {/* ── ISSUES ─────────────────────────────────────────────────── */}
           {subTab === 'issues' && (
             <div className="space-y-4">
-              {issuesLoading && !issues ? (
+              {issuesLoading && !issues && !issuesError ? (
                 <div className="py-12 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
                 </div>
-              ) : !issues || (issues.broken_jobs.length === 0 && issues.failed_runs.length === 0) ? (
+              ) : issuesError ? (
+                <div className="py-10 flex items-center justify-center">
+                  <div
+                    role="alert"
+                    className="w-full max-w-md rounded-2xl bg-stratum-base border border-signal-crimson/40 p-8 flex flex-col items-center text-center"
+                  >
+                    <div className="w-12 h-12 rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center mb-5">
+                      <AlertTriangle className="w-6 h-6 text-signal-crimson" />
+                    </div>
+                    <h2 className="text-base font-semibold text-ink-primary mb-2">
+                      Unable to load action issues
+                    </h2>
+                    <p className="text-xs sm:text-sm text-ink-secondary mb-6 leading-relaxed">
+                      {/[.!?]$/.test(issuesError) ? issuesError : `${issuesError}.`} Job health cannot be verified right now.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={issuesLoading}
+                      onClick={() => void loadIssues()}
+                      className="inline-flex items-center justify-center gap-2 rounded-full bg-signal-cyan text-ink-inverse px-5 py-2.5 text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 mb-4"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${issuesLoading ? 'animate-spin' : ''}`} />
+                      <span>{issuesLoading ? 'Checking…' : 'Retry Check'}</span>
+                    </button>
+                    <p className="text-[11px] font-mono text-ink-muted">
+                      Last attempt failed just now
+                    </p>
+                  </div>
+                </div>
+              ) : issues && issues.broken_jobs.length === 0 && issues.failed_runs.length === 0 ? (
                 <div className="rounded-2xl bg-stratum-base border border-hairline p-10 text-center text-xs text-signal-emerald font-mono">
                   All clear — no broken jobs or recent failed runs.
                 </div>
-              ) : (
+              ) : issues ? (
                 <>
                   {issues.broken_jobs.length > 0 && (
                     <div className="space-y-2">
@@ -946,7 +1103,7 @@ export function ActionsView({
                     </div>
                   )}
                 </>
-              )}
+              ) : null}
             </div>
           )}
         </div>

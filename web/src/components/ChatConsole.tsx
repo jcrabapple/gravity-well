@@ -58,6 +58,7 @@ import type {
   StreamState,
   WorkspaceFileItem,
 } from '../api/types';
+import { formatUserError } from '../utils/errors';
 import {
   formatBytes,
   formatModelFamilyLabel,
@@ -790,6 +791,7 @@ export function ChatConsole({
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [projectRules, setProjectRules] = useState<PermissionRuleItem[]>([]);
   const [rulesLoading, setRulesLoading] = useState(false);
+  const [rulesError, setRulesError] = useState<string | null>(null);
   const [ecoModels, setEcoModels] = useState<EcosystemModelItem[]>([]);
 
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -1269,7 +1271,51 @@ export function ChatConsole({
       setEditingQueueId(null);
       setEditingQueueText('');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed to edit queued item');
+      setErrorBanner(formatUserError(err, 'Failed to edit queued item'));
+    }
+  }
+
+  async function handleCancelTurn() {
+    setErrorBanner(null);
+    try {
+      await client.cancelTurn(session.session_id);
+    } catch (err) {
+      setErrorBanner(formatUserError(err, 'Failed to stop the active response'));
+    }
+  }
+
+  async function handleSendQueueItemNow(itemId: string, interrupt: boolean) {
+    setErrorBanner(null);
+    try {
+      await client.sendQueueItemNow(session.session_id, itemId, interrupt);
+    } catch (err) {
+      setErrorBanner(
+        formatUserError(
+          err,
+          interrupt ? 'Failed to send queued follow-up now' : 'Failed to resume follow-up queue'
+        )
+      );
+    }
+  }
+
+  async function handleDeleteQueueItem(itemId: string) {
+    setErrorBanner(null);
+    try {
+      await client.deleteQueueItem(session.session_id, itemId);
+    } catch (err) {
+      setErrorBanner(formatUserError(err, 'Failed to remove queued follow-up'));
+    }
+  }
+
+  async function handleRevokePermissionRule(ruleId: string) {
+    setRulesError(null);
+    try {
+      await client.revokePermissionRule(ruleId);
+      setProjectRules((prev) => prev.filter((r) => r.rule_id !== ruleId));
+    } catch (err) {
+      const msg = formatUserError(err, 'Failed to revoke permission rule');
+      setRulesError(msg);
+      setErrorBanner(msg);
     }
   }
 
@@ -1558,7 +1604,7 @@ export function ChatConsole({
           {isRunning && (
             <button
               type="button"
-              onClick={() => void client.cancelTurn(session.session_id)}
+              onClick={() => void handleCancelTurn()}
               title="Stop response"
               aria-label="Stop response"
               className="h-8 px-3 rounded-full border border-signal-crimson/60 text-signal-crimson bg-signal-crimson-dim hover:bg-signal-crimson/20 hover:border-signal-crimson text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -2348,11 +2394,7 @@ export function ChatConsole({
               <button
                 type="button"
                 onClick={() =>
-                  void client.sendQueueItemNow(
-                    session.session_id,
-                    session.queued_followups![0].item_id,
-                    false
-                  )
+                  void handleSendQueueItemNow(session.queued_followups![0].item_id, false)
                 }
                 className="px-2.5 py-0.5 rounded-full bg-signal-amber-dim text-signal-amber hover:bg-signal-amber hover:text-ink-inverse inline-flex items-center gap-1"
               >
@@ -2416,9 +2458,7 @@ export function ChatConsole({
                     <>
                       <button
                         type="button"
-                        onClick={() =>
-                          void client.sendQueueItemNow(session.session_id, item.item_id, true)
-                        }
+                        onClick={() => void handleSendQueueItemNow(item.item_id, true)}
                         className="px-2 py-1 rounded-full bg-signal-cyan-dim text-signal-cyan text-[10.5px] font-mono inline-flex items-center gap-1"
                       >
                         <Zap className="w-3 h-3" /> Send now
@@ -2438,7 +2478,7 @@ export function ChatConsole({
                   )}
                   <button
                     type="button"
-                    onClick={() => void client.deleteQueueItem(session.session_id, item.item_id)}
+                    onClick={() => void handleDeleteQueueItem(item.item_id)}
                     aria-label="Remove queued prompt"
                     className="p-1 text-ink-muted hover:text-signal-crimson"
                   >
@@ -2914,13 +2954,32 @@ export function ChatConsole({
               </div>
               <button
                 type="button"
-                onClick={() => setRulesModalOpen(false)}
+                onClick={() => {
+                  setRulesModalOpen(false);
+                  setRulesError(null);
+                }}
                 className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {rulesError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-signal-crimson-dim border border-signal-crimson/40 px-3 py-2 text-xs text-signal-crimson flex items-center justify-between gap-2"
+                >
+                  <span className="break-words">{rulesError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRulesError(null)}
+                    aria-label="Dismiss error"
+                    className="shrink-0 p-0.5 text-signal-crimson hover:bg-signal-crimson/15 rounded"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               {rulesLoading ? (
                 <div className="py-6 flex justify-center">
                   <Loader2 className="w-4 h-4 animate-spin text-signal-cyan" />
@@ -2946,10 +3005,7 @@ export function ChatConsole({
                     </div>
                     <button
                       type="button"
-                      onClick={async () => {
-                        await client.revokePermissionRule(rule.rule_id);
-                        setProjectRules((prev) => prev.filter((r) => r.rule_id !== rule.rule_id));
-                      }}
+                      onClick={() => void handleRevokePermissionRule(rule.rule_id)}
                       className="h-7 px-2.5 rounded-full bg-signal-crimson-dim text-signal-crimson text-[11px] font-mono shrink-0"
                     >
                       Revoke

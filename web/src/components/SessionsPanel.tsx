@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   ChevronDown,
   ChevronRight,
@@ -29,6 +30,8 @@ export type SessionScope = 'all' | 'live' | 'archived';
 interface SessionsPanelProps {
   sessions: SessionListItem[];
   loading: boolean;
+  error?: string | null;
+  loadMoreError?: string | null;
   scope: SessionScope;
   searchQuery: string;
   selectedCwd: string;
@@ -65,6 +68,8 @@ interface SessionsPanelProps {
 export function SessionsPanel({
   sessions,
   loading,
+  error = null,
+  loadMoreError = null,
   scope,
   searchQuery,
   selectedCwd,
@@ -400,6 +405,28 @@ export function SessionsPanel({
               </div>
             ))}
           </div>
+        ) : error && sortedSessions.length === 0 ? (
+          <div className="p-4">
+            <div
+              role="alert"
+              className="rounded-2xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+            >
+              <div className="w-10 h-10 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/30 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-signal-crimson" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-ink-primary">Unable to load sessions</p>
+                <p className="text-xs text-ink-secondary leading-relaxed">{error}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </button>
+            </div>
+          </div>
         ) : sortedSessions.length === 0 ? (
           <div className="p-8 text-center space-y-2">
             <p className="text-sm text-ink-secondary">No matching sessions found.</p>
@@ -413,6 +440,21 @@ export function SessionsPanel({
           </div>
         ) : (
           <>
+            {error && (
+              <div
+                role="alert"
+                className="px-3 py-2.5 bg-signal-crimson-dim/80 border-b border-signal-crimson/40 flex items-center justify-between gap-2 text-xs text-signal-crimson"
+              >
+                <span className="truncate">{error}</span>
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="shrink-0 px-2.5 py-1 rounded-full bg-stratum-base border border-signal-crimson/40 text-[11px] font-mono text-signal-crimson hover:bg-signal-crimson/15"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             {sortedSessions.map((item) => {
               const selected = item.session_id === selectedSessionId;
               const railClass = statusColorClass(item.status);
@@ -574,7 +616,23 @@ export function SessionsPanel({
             })}
 
             {hasMore && onLoadMore && (
-              <div className="p-3 bg-chassis-void">
+              <div className="p-3 bg-chassis-void space-y-2">
+                {loadMoreError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-signal-crimson-dim/80 border border-signal-crimson/40 px-3 py-2 flex items-center justify-between gap-2 text-xs text-signal-crimson"
+                  >
+                    <span className="truncate">{loadMoreError}</span>
+                    <button
+                      type="button"
+                      disabled={loadingMore}
+                      onClick={onLoadMore}
+                      className="shrink-0 font-mono text-[11px] underline disabled:opacity-50"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   disabled={loadingMore}
