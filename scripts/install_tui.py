@@ -26,10 +26,8 @@ import platform
 import secrets
 import shutil
 import socket
-import stat
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -62,16 +60,8 @@ class Theme:
         return self._code("1")
 
     @property
-    def dim(self) -> str:
-        return self._code("2")
-
-    @property
     def cyan(self) -> str:
         return self._code("38;2;56;189;248")
-
-    @property
-    def violet(self) -> str:
-        return self._code("38;2;167;139;250")
 
     @property
     def emerald(self) -> str:
@@ -93,10 +83,6 @@ class Theme:
     def primary(self) -> str:
         return self._code("38;2;240;244;248")
 
-    @property
-    def bg_sel(self) -> str:
-        return self._code("48;2;26;34;48")
-
     def paint(self, text: str, *styles: str) -> str:
         if not self.enabled or not styles:
             return text
@@ -111,13 +97,11 @@ class CheckResult:
     status: str  # "ok" | "warn" | "fail"
     detail: str
     path: str | None = None
-    version: str | None = None
 
 
 @dataclasses.dataclass
 class EnvironmentReport:
     os_name: str
-    repo_root: Path
     gateway_dir: Path
     web_dir: Path
     config_dir: Path
@@ -136,7 +120,6 @@ class EnvironmentReport:
 
 @dataclasses.dataclass
 class InstallPlan:
-    repo_root: Path
     gateway_dir: Path
     web_dir: Path
     config_dir: Path
@@ -396,7 +379,7 @@ def detect_environment(repo_root: Path) -> EnvironmentReport:
         rc, out, err = _run_probe([agy_path, "--version"])
         ver = (out or err).splitlines()[0] if (out or err) else "installed"
         if rc == 0:
-            agy_check = CheckResult("Antigravity CLI (agy)", "ok", f"{ver} ({agy_path})", path=agy_path, version=ver)
+            agy_check = CheckResult("Antigravity CLI (agy)", "ok", f"{ver} ({agy_path})", path=agy_path)
         else:
             agy_check = CheckResult("Antigravity CLI (agy)", "warn", f"Found at {agy_path}, version probe exited {rc}", path=agy_path)
     else:
@@ -420,16 +403,16 @@ def detect_environment(repo_root: Path) -> EnvironmentReport:
     # 3. Python 3.11+
     py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     if sys.version_info >= (3, 11):
-        py_check = CheckResult("Python Runtime", "ok", f"Python {py_ver} ({sys.executable})", path=sys.executable, version=py_ver)
+        py_check = CheckResult("Python Runtime", "ok", f"Python {py_ver} ({sys.executable})", path=sys.executable)
     else:
-        py_check = CheckResult("Python Runtime", "fail", f"Python {py_ver} found; >= 3.11 required", path=sys.executable, version=py_ver)
+        py_check = CheckResult("Python Runtime", "fail", f"Python {py_ver} found; >= 3.11 required", path=sys.executable)
 
     # 4. uv (preferred)
     uv_path = shutil.which("uv")
     if uv_path:
         rc, out, _ = _run_probe([uv_path, "--version"])
         uv_ver = out.splitlines()[0] if rc == 0 and out else "installed"
-        uv_check = CheckResult("Python Env (uv)", "ok", f"{uv_ver} ({uv_path})", path=uv_path, version=uv_ver)
+        uv_check = CheckResult("Python Env (uv)", "ok", f"{uv_ver} ({uv_path})", path=uv_path)
     else:
         uv_check = CheckResult("Python Env (uv)", "warn", "Not installed — will fall back to python3 -m venv + pip")
 
@@ -444,9 +427,9 @@ def detect_environment(repo_root: Path) -> EnvironmentReport:
         except ValueError:
             major = 0
         if major >= 18:
-            node_check = CheckResult("Node.js (Web UI)", "ok", f"{node_ver} ({node_path})", path=node_path, version=node_ver)
+            node_check = CheckResult("Node.js (Web UI)", "ok", f"{node_ver} ({node_path})", path=node_path)
         else:
-            node_check = CheckResult("Node.js (Web UI)", "warn", f"{node_ver} found; Node 18+ recommended for Vite build", path=node_path, version=node_ver)
+            node_check = CheckResult("Node.js (Web UI)", "warn", f"{node_ver} found; Node 18+ recommended for Vite build", path=node_path)
     else:
         node_check = CheckResult("Node.js (Web UI)", "warn", "Not found — needed to build web/dist (gateway-only still works)")
 
@@ -454,7 +437,7 @@ def detect_environment(repo_root: Path) -> EnvironmentReport:
     if npm_path:
         rc, out, _ = _run_probe([npm_path, "--version"])
         npm_ver = f"v{out.strip()}" if rc == 0 and out else "installed"
-        npm_check = CheckResult("npm (Web UI)", "ok", f"{npm_ver} ({npm_path})", path=npm_path, version=npm_ver)
+        npm_check = CheckResult("npm (Web UI)", "ok", f"{npm_ver} ({npm_path})", path=npm_path)
     else:
         npm_check = CheckResult("npm (Web UI)", "warn", "Not found — needed to build Web App")
 
@@ -493,7 +476,6 @@ def detect_environment(repo_root: Path) -> EnvironmentReport:
 
     return EnvironmentReport(
         os_name=os_name,
-        repo_root=repo_root,
         gateway_dir=gateway_dir,
         web_dir=web_dir,
         config_dir=config_dir,
@@ -585,7 +567,6 @@ class Tui:
     def box(self, title: str, lines: Sequence[str], accent: str | None = None) -> None:
         t = self.t
         color = accent or t.muted
-        inner = self.width - 4
         top_title = f"─ {title} "
         rem = max(0, self.width - 2 - len(top_title))
         print(t.paint(f"┌{top_title}{'─' * rem}┐", color))
@@ -1230,7 +1211,6 @@ def run_wizard(args: argparse.Namespace) -> int:
             enable_linger = linger_idx == 0
 
         plan = InstallPlan(
-            repo_root=repo_root,
             gateway_dir=report.gateway_dir,
             web_dir=report.web_dir,
             config_dir=report.config_dir,
