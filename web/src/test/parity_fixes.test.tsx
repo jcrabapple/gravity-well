@@ -358,6 +358,184 @@ describe('Android-Web parity regression tests', () => {
     );
   });
 
+  it('ActionsView Inbox run cards render as native buttons and open ActionRunDetailModal on activation', async () => {
+    const client = new GatewayClient('tok');
+    const inboxRun = {
+      run_id: 'run_inbox_1',
+      job_id: 'job_digest',
+      job_name: 'Morning Digest',
+      trigger_source: 'schedule',
+      status: 'completed',
+      attention_level: 'attention' as const,
+      attention_reason: 'New findings',
+      session_id: null,
+      model: 'gemini-helium',
+      thought_level: 'low',
+      gate_exit_code: 0,
+      summary: '3 pull requests need review',
+      changed_from_previous: true,
+      has_diff: true,
+      error_code: null,
+      error_message: null,
+      tokens_used: 1200,
+      tool_call_count: 2,
+      duration_ms: 4200,
+      is_read: false,
+      is_starred: true,
+      is_archived: false,
+      snoozed_until: null,
+      started_at: '2026-12-28T10:00:00Z',
+      finished_at: '2026-12-28T10:00:04Z',
+      report_markdown: 'Detailed morning digest report body.',
+    };
+    vi.spyOn(client, 'getActionSummary').mockResolvedValue({
+      actions_enabled: true,
+      unread_inbox: 1,
+      attention_count: 1,
+      active_runs: 0,
+      awaiting_approval: 0,
+      issues_count: 0,
+      broken_jobs_count: 0,
+      unread_errors_count: 0,
+      enabled_jobs: 1,
+      total_jobs: 1,
+      latest_run_id: inboxRun.run_id,
+      latest_run_at: inboxRun.started_at,
+    });
+    vi.spyOn(client, 'listAgents').mockResolvedValue({ items: [] });
+    vi.spyOn(client, 'listBundles').mockResolvedValue({ actions_enabled: true, items: [] });
+    vi.spyOn(client, 'listActionRuns').mockResolvedValue({
+      items: [inboxRun],
+      total: 1,
+      limit: 80,
+      offset: 0,
+    });
+    const getRunSpy = vi.spyOn(client, 'getActionRun').mockResolvedValue(inboxRun);
+    vi.spyOn(client, 'updateActionRun').mockResolvedValue({ ...inboxRun, is_read: true });
+
+    render(
+      <ActionsView
+        client={client}
+        defaultCwd="/tmp"
+        refreshSignal={0}
+        onContinueInChat={() => {}}
+        onStartChatWithAgent={() => {}}
+      />
+    );
+
+    const cardButton = await screen.findByRole('button', { name: /Morning Digest/i });
+    expect(cardButton.tagName).toBe('BUTTON');
+    expect(cardButton.getAttribute('type')).toBe('button');
+    expect(cardButton.querySelector('div, p')).toBeNull();
+
+    cardButton.focus();
+    expect(document.activeElement).toBe(cardButton);
+    fireEvent.click(cardButton);
+
+    await waitFor(() => expect(getRunSpy).toHaveBeenCalledWith('run_inbox_1'));
+    expect(await screen.findByText('Detailed morning digest report body.')).toBeTruthy();
+  });
+
+  it('ActionsView Issues run cards expose sibling detail and Retry buttons without nesting', async () => {
+    const client = new GatewayClient('tok');
+    const failedRun = {
+      run_id: 'run_failed_1',
+      job_id: 'job_backup',
+      job_name: 'Nightly Backup',
+      trigger_source: 'schedule',
+      status: 'failed',
+      attention_level: 'error' as const,
+      attention_reason: 'Exit code 1',
+      session_id: null,
+      model: 'gemini-helium',
+      thought_level: 'low',
+      gate_exit_code: 1,
+      summary: 'Backup failed',
+      changed_from_previous: false,
+      has_diff: false,
+      error_code: 'ERR_TIMEOUT',
+      error_message: 'Connection timed out while uploading archive',
+      tokens_used: 300,
+      tool_call_count: 1,
+      duration_ms: 1500,
+      is_read: true,
+      is_starred: false,
+      is_archived: false,
+      snoozed_until: null,
+      started_at: '2026-12-28T09:00:00Z',
+      finished_at: '2026-12-28T09:00:02Z',
+      report_markdown: 'Failure trace details for Nightly Backup.',
+    };
+    vi.spyOn(client, 'getActionSummary').mockResolvedValue({
+      actions_enabled: true,
+      unread_inbox: 0,
+      attention_count: 0,
+      active_runs: 0,
+      awaiting_approval: 0,
+      issues_count: 1,
+      broken_jobs_count: 0,
+      unread_errors_count: 1,
+      enabled_jobs: 1,
+      total_jobs: 1,
+      latest_run_id: failedRun.run_id,
+      latest_run_at: failedRun.started_at,
+    });
+    vi.spyOn(client, 'listAgents').mockResolvedValue({ items: [] });
+    vi.spyOn(client, 'listBundles').mockResolvedValue({ actions_enabled: true, items: [] });
+    vi.spyOn(client, 'listActionRuns').mockResolvedValue({ items: [], total: 0, limit: 80, offset: 0 });
+    vi.spyOn(client, 'getActionIssues').mockResolvedValue({
+      broken_jobs: [],
+      failed_runs: [failedRun],
+      total_issues: 1,
+    });
+
+    let resolveRetry!: (value: typeof failedRun) => void;
+    const retrySpy = vi.spyOn(client, 'retryActionRun').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRetry = resolve;
+        })
+    );
+    const getRunSpy = vi.spyOn(client, 'getActionRun').mockResolvedValue(failedRun);
+
+    render(
+      <ActionsView
+        client={client}
+        defaultCwd="/tmp"
+        refreshSignal={0}
+        onContinueInChat={() => {}}
+        onStartChatWithAgent={() => {}}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Issues/i }));
+
+    const retryButton = await screen.findByRole('button', { name: 'Retry Nightly Backup' });
+    const summaryButton = screen.getByRole('button', {
+      name: /Nightly Backup.*Connection timed out/i,
+    });
+
+    expect(summaryButton.tagName).toBe('BUTTON');
+    expect(summaryButton.getAttribute('type')).toBe('button');
+    expect(summaryButton.querySelector('div, p, button')).toBeNull();
+    expect(retryButton.tagName).toBe('BUTTON');
+    expect(retryButton.getAttribute('type')).toBe('button');
+    expect(summaryButton.contains(retryButton)).toBe(false);
+    expect(retryButton.contains(summaryButton)).toBe(false);
+
+    fireEvent.click(retryButton);
+    expect(retryButton).toBeDisabled();
+    expect(retrySpy).toHaveBeenCalledWith('run_failed_1');
+    expect(getRunSpy).not.toHaveBeenCalled();
+
+    resolveRetry(failedRun);
+    await waitFor(() => expect(retryButton).not.toBeDisabled());
+
+    fireEvent.click(summaryButton);
+    await waitFor(() => expect(getRunSpy).toHaveBeenCalledWith('run_failed_1'));
+    expect(await screen.findByText('Failure trace details for Nightly Backup.')).toBeTruthy();
+  });
+
   it('GatewayWsManager enters auth_failed on HTTP 403 ticket mint failure', async () => {
     const client = new GatewayClient('bad-token');
     vi.spyOn(client, 'mintWsTicket').mockRejectedValue(
