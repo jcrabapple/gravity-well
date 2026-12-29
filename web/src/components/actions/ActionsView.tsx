@@ -37,6 +37,7 @@ import {
   pathBasename,
 } from '../../utils/format';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { IconButton } from '../IconButton';
 import { AgentStudioModal } from '../studio/AgentStudioModal';
 import { ActionJobEditorModal } from './ActionJobEditorModal';
 import { ActionRunDetailModal } from './ActionRunDetailModal';
@@ -426,13 +427,14 @@ export function ActionsView({
                       className="h-9 w-48 sm:w-60 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
                     />
                   </div>
-                  <button
-                    type="button"
+                  <IconButton
+                    size="md"
                     onClick={() => void loadRuns()}
-                    className="h-9 w-9 rounded-full bg-stratum-raised border border-hairline flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+                    label="Refresh runs"
+                    className="h-9 w-9 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
                   >
                     <RefreshCw className={`w-4 h-4 ${runsLoading ? 'animate-spin text-signal-cyan' : ''}`} />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
 
@@ -643,25 +645,27 @@ export function ActionsView({
                           </button>
                         </div>
                         <div className="flex items-center gap-1">
-                          <button
-                            type="button"
+                          <IconButton
+                            size="sm"
                             onClick={() => {
                               setEditingJob(job);
                               setJobEditorOpen(true);
                             }}
-                            className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
-                            title="Edit job"
+                            className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+                            label={`Edit job ${job.name}`}
+                            tooltip="Edit job"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
+                          </IconButton>
+                          <IconButton
+                            size="sm"
                             onClick={() => void handleDeleteJob(job)}
-                            className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted hover:text-signal-crimson"
-                            title="Delete job"
+                            className="w-8 h-8 rounded-full text-ink-muted hover:text-signal-crimson"
+                            label={`Delete job ${job.name}`}
+                            tooltip="Delete job"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </IconButton>
                         </div>
                       </div>
                     </div>
@@ -791,40 +795,43 @@ export function ActionsView({
                           </button>
 
                           <div className="flex items-center gap-1">
-                            <button
-                              type="button"
+                            <IconButton
+                              size="sm"
                               onClick={() => {
                                 setEditingAgent(ag);
                                 setDuplicatingAgent(true);
                                 setStudioOpen(true);
                               }}
-                              className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
-                              title="Duplicate agent"
+                              className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+                              label={`Duplicate agent ${ag.name}`}
+                              tooltip="Duplicate agent"
                             >
                               <Copy className="w-3.5 h-3.5" />
-                            </button>
+                            </IconButton>
                             {ag.editable && (
                               <>
-                                <button
-                                  type="button"
+                                <IconButton
+                                  size="sm"
                                   onClick={() => {
                                     setEditingAgent(ag);
                                     setDuplicatingAgent(false);
                                     setStudioOpen(true);
                                   }}
-                                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
-                                  title="Edit in Agent Studio"
+                                  className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+                                  label={`Edit agent ${ag.name} in Agent Studio`}
+                                  tooltip="Edit in Agent Studio"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
+                                </IconButton>
+                                <IconButton
+                                  size="sm"
                                   onClick={() => void handleDeleteAgent(ag)}
-                                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted hover:text-signal-crimson"
-                                  title="Delete agent"
+                                  className="w-8 h-8 rounded-full text-ink-muted hover:text-signal-crimson"
+                                  label={`Delete agent ${ag.name}`}
+                                  tooltip="Delete agent"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                </IconButton>
                               </>
                             )}
                           </div>

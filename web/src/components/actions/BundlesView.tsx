@@ -28,6 +28,7 @@ import {
   getAgentIcon,
 } from '../../utils/agentVisuals';
 import { describeCronExpression } from '../../utils/format';
+import { IconButton } from '../IconButton';
 import { ConfirmDialog } from '../ConfirmDialog';
 
 interface BundlesViewProps {
@@ -174,14 +175,14 @@ function PackSetupModal({
       <div className="w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
           <h2 className="text-[15px] font-semibold text-ink-primary">Pack My Setup into Bundle</h2>
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={onClose}
-            aria-label="Close"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+            label="Close"
+            className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
@@ -247,19 +248,21 @@ function PackSetupModal({
               {AGENT_ICON_LIST.map((item) => {
                 const Ic = item.icon;
                 return (
-                  <button
+                  <IconButton
                     key={item.id}
-                    type="button"
+                    size="sm"
                     onClick={() => setIcon(item.id)}
-                    title={item.label}
-                    className={`w-8 h-8 rounded-lg border flex items-center justify-center ${
+                    label={`Choose ${item.label} icon`}
+                    tooltip={item.label}
+                    aria-pressed={icon === item.id}
+                    className={`w-8 h-8 rounded-lg border ${
                       icon === item.id
                         ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
                         : 'bg-stratum-raised border-hairline text-ink-secondary'
                     }`}
                   >
                     <Ic className="w-4 h-4" />
-                  </button>
+                  </IconButton>
                 );
               })}
             </div>
@@ -624,23 +627,24 @@ export function BundlesView({
               className="h-9 w-44 sm:w-52 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted"
             />
             {searchQ && (
-              <button
-                type="button"
+              <IconButton
+                size="compact"
                 onClick={() => setSearchQ('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink-primary"
+                label="Clear bundle search"
+                className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full text-ink-muted hover:text-ink-primary"
               >
                 <X className="w-3 h-3" />
-              </button>
+              </IconButton>
             )}
           </div>
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={() => void loadBundles()}
-            className="h-9 w-9 rounded-full bg-stratum-raised border border-hairline flex items-center justify-center text-ink-secondary hover:text-ink-primary"
-            title="Refresh bundles"
+            className="h-9 w-9 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
+            label="Refresh bundles"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-signal-cyan' : ''}`} />
-          </button>
+          </IconButton>
           <button
             type="button"
             onClick={() => setPackOpen(true)}
@@ -660,9 +664,14 @@ export function BundlesView({
           }`}
         >
           <span>{toast.text}</span>
-          <button type="button" onClick={() => setToast(null)}>
+          <IconButton
+            size="compact"
+            onClick={() => setToast(null)}
+            label="Dismiss notification"
+            className="-mr-1 rounded-full hover:bg-stratum-raised"
+          >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </IconButton>
         </div>
       )}
 
@@ -957,15 +966,16 @@ export function BundlesView({
                       <Download className="w-3 h-3" /> Export plugin
                     </button>
                     {!b.builtin && (
-                      <button
-                        type="button"
+                      <IconButton
+                        size="sm"
                         disabled={isBusy}
                         onClick={() => handleDeleteCustom(b)}
-                        title="Delete custom bundle"
-                        className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted hover:text-signal-crimson"
+                        label={`Delete custom bundle ${b.name}`}
+                        tooltip="Delete custom bundle"
+                        className="w-8 h-8 rounded-full text-ink-muted hover:text-signal-crimson"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </IconButton>
                     )}
                   </div>
                 </div>

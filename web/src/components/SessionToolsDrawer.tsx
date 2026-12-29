@@ -32,6 +32,7 @@ import type {
 import { formatBytes, formatRelativeTime } from '../utils/format';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
+import { IconButton } from './IconButton';
 import { MarkdownMessage } from './MarkdownMessage';
 
 export type ToolTab = 'git' | 'search' | 'btw' | 'subagents' | 'artifacts';
@@ -342,14 +343,14 @@ export function SessionToolsDrawer({
             ))}
           </div>
 
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={onClose}
-            aria-label="Close drawer"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised shrink-0"
+            label="Close drawer"
+            className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised shrink-0"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Body */}

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { ExternalSession, SessionListItem } from '../api/types';
 import { formatRelativeTime, formatReminderTarget, pathBasename, statusColorClass } from '../utils/format';
+import { IconButton } from './IconButton';
 import type { QuickNote } from './QuickNotesDrawer';
 
 export type SessionScope = 'all' | 'live' | 'archived';
@@ -160,48 +161,49 @@ export function SessionsPanel({
 
           <div className="flex items-center gap-1 shrink-0">
             {onOpenQuickNotes && (
-              <button
-                type="button"
+              <IconButton
+                size="sm"
                 onClick={onOpenQuickNotes}
-                title="Quick Notes & Reminders (Ctrl+J)"
-                aria-label="Quick Notes & Reminders"
-                className="relative w-8 h-8 rounded-full flex items-center justify-center text-signal-amber hover:bg-stratum-raised"
+                tooltip="Quick Notes & Reminders (Ctrl+J)"
+                label="Quick Notes & Reminders"
+                className="relative w-8 h-8 rounded-full text-signal-amber hover:bg-stratum-raised"
               >
                 <Zap className="w-4 h-4" />
                 {effectiveNotesCount > 0 && (
                   <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-signal-amber" />
                 )}
-              </button>
+              </IconButton>
             )}
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               onClick={toggleCompact}
-              title={compact ? 'Comfortable density' : 'Compact density'}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+              label={compact ? 'Comfortable density' : 'Compact density'}
+              aria-pressed={compact}
+              className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
             >
               {compact ? (
                 <StretchHorizontal className="w-4 h-4" />
               ) : (
                 <LayoutList className="w-4 h-4" />
               )}
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              size="sm"
               onClick={onRefresh}
-              title="Refresh sessions"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+              label="Refresh sessions"
+              className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-signal-cyan' : ''}`} />
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              size="sm"
               onClick={onNewSession}
-              title="New chat session (Ctrl+N)"
-              aria-label="New chat session"
-              className="w-8 h-8 rounded-full bg-signal-cyan text-ink-inverse flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity"
+              tooltip="New chat session (Ctrl+N)"
+              label="New chat session"
+              className="w-8 h-8 rounded-full bg-signal-cyan text-ink-inverse shrink-0 hover:opacity-90 transition-opacity"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-            </button>
+            </IconButton>
           </div>
         </div>
 
@@ -298,14 +300,14 @@ export function SessionsPanel({
                         </button>
                       )}
                       {onDismissQuickNote && (
-                        <button
-                          type="button"
+                        <IconButton
+                          size="compact"
                           onClick={() => onDismissQuickNote(note.id)}
-                          aria-label="Dismiss quick note"
-                          className="w-6 h-6 rounded-full flex items-center justify-center text-ink-muted hover:text-signal-crimson"
+                          label="Dismiss quick note"
+                          className="w-6 h-6 rounded-full text-ink-muted hover:text-signal-crimson"
                         >
                           <X className="w-3 h-3" />
-                        </button>
+                        </IconButton>
                       )}
                     </div>
                   </div>
@@ -482,17 +484,19 @@ export function SessionsPanel({
 
                   {/* Overflow Menu Trigger */}
                   <div className="flex items-start pt-2 pr-1">
-                    <button
-                      type="button"
-                      aria-label="Session actions"
+                    <IconButton
+                      size="sm"
+                      label={`Session actions for ${item.title || item.session_id}`}
+                      tooltip="Session actions"
+                      aria-expanded={menuOpen}
                       onClick={(e) => {
                         e.stopPropagation();
                         setMenuSessionId(menuOpen ? null : item.session_id);
                       }}
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-stratum-well"
+                      className="w-8 h-8 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-well"
                     >
                       <MoreVertical className="w-4 h-4" />
-                    </button>
+                    </IconButton>
                   </div>
 
                   {menuOpen && (
