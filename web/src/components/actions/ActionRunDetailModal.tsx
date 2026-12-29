@@ -18,6 +18,7 @@ import { formatDurationMs, formatRelativeTime, formatTokenCount } from '../../ut
 import { countDiffLines, DiffView } from '../DiffView';
 import { IconButton } from '../IconButton';
 import { MarkdownMessage } from '../MarkdownMessage';
+import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 interface ActionRunDetailModalProps {
   client: GatewayClient;
@@ -137,14 +138,20 @@ export function ActionRunDetailModal({
   const diffCounts = useMemo(() => countDiffLines(run?.diff_vs_previous), [run?.diff_vs_previous]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-3xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-hairline">
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-ink-primary truncate">
-              {run?.job_name || 'Action Run'}
-            </h2>
+    <AccessibleDialog
+      onClose={onClose}
+      variant="modal"
+      backdropClassName="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      panelClassName="w-full sm:max-w-3xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden"
+    >
+      {({ titleId }) => (
+        <>
+          {/* Header */}
+          <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-hairline">
+            <div className="min-w-0">
+              <h2 id={titleId} className="text-[15px] font-semibold text-ink-primary truncate">
+                {run?.job_name || 'Action Run'}
+              </h2>
             {run && (
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-ink-muted mt-0.5 tnum">
                 <span className="uppercase text-signal-cyan">{run.status.replace(/_/g, ' ')}</span>
@@ -350,7 +357,8 @@ export function ActionRunDetailModal({
             </>
           )}
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }
