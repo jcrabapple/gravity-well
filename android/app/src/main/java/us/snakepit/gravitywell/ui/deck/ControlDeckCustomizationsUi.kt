@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.components.groupedItemShape
 
 @Composable
@@ -639,14 +639,7 @@ fun SkillEditorSheet(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumWell,
-        unfocusedContainerColor = colors.stratumWell,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-    )
+    val fieldColors = gravityWellOutlinedTextFieldColors()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -729,14 +722,7 @@ fun RuleEditorSheet(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumWell,
-        unfocusedContainerColor = colors.stratumWell,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-    )
+    val fieldColors = gravityWellOutlinedTextFieldColors()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

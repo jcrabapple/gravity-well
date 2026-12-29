@@ -46,7 +46,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,6 +76,7 @@ import kotlinx.coroutines.withContext
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserItem
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
@@ -1089,14 +1089,7 @@ fun SessionConsoleScreen(
                     singleLine = true,
                     textStyle = type.bodyProse,
                     shape = shapes.sm,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.stratumWell,
-                        unfocusedContainerColor = colors.stratumWell,
-                        focusedBorderColor = colors.signalCyan,
-                        unfocusedBorderColor = colors.hairline,
-                        focusedTextColor = colors.inkPrimary,
-                        unfocusedTextColor = colors.inkPrimary,
-                    ),
+                    colors = gravityWellOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },

@@ -49,7 +49,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +79,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 import us.snakepit.gravitywell.ui.components.ExpressivePillSelector
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.console.formatModeLabel
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.console.formatThoughtLevelLabel
@@ -154,14 +154,7 @@ fun NewChatWelcomeCanvas(
 
     val canStart = !form.isSubmitting && form.cwd.isNotBlank()
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumWell,
-        unfocusedContainerColor = colors.stratumWell,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-    )
+    val fieldColors = gravityWellOutlinedTextFieldColors()
 
     Dialog(
         onDismissRequest = onDismiss,
