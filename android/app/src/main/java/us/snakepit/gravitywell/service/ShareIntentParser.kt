@@ -2,7 +2,7 @@ package us.snakepit.gravitywell.service
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
+import androidx.core.content.IntentCompat
 import java.util.Locale
 import us.snakepit.gravitywell.BuildConfig
 
@@ -89,7 +89,6 @@ object ShareIntentParser {
         return true
     }
 
-    @Suppress("DEPRECATION")
     fun extract(
         intent: Intent?,
         ownAuthority: String? = null,
@@ -110,18 +109,10 @@ object ShareIntentParser {
             }
         }
         if (action == Intent.ACTION_SEND) {
-            val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            } else {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
-            }
+            val streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             addIfAllowed(streamUri)
         } else if (action == Intent.ACTION_SEND_MULTIPLE) {
-            val streamUris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            } else {
-                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-            }
+            val streamUris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             streamUris?.forEach { addIfAllowed(it) }
         }
 
