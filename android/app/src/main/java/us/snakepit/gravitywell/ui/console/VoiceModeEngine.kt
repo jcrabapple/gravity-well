@@ -252,6 +252,8 @@ class AndroidVoiceEngine(
     private var elapsedTicker: Runnable? = null
     private var voiceStartedAtMs: Long = 0L
     private var isRestartScheduled = false
+    @Volatile
+    private var isReleased = false
 
     fun initializeTtsIfNeeded() {
         if (tts != null) return
@@ -352,6 +354,7 @@ class AndroidVoiceEngine(
 
     fun startVoiceMode() {
         mainHandler.post {
+            if (isReleased) return@post
             if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
                 val msg = VoiceErrorMapper.UNAVAILABLE_MESSAGE
                 _state.update { it.copy(errorMessage = msg) }
@@ -362,6 +365,26 @@ class AndroidVoiceEngine(
                         mode = VoiceRecoveryMode.VOICE,
                     ),
                 )
+                return@post
+            }
+            if (_state.value.isActive) {
+                initializeTtsIfNeeded()
+                _state.update {
+                    it.copy(
+                        isDictating = false,
+                        micMuted = false,
+                        phase = VoiceModePhase.CONNECTING,
+                        statusHint = "Connecting...",
+                        errorMessage = null,
+                    )
+                }
+                if (startListeningInternal()) {
+                    if (voiceStartedAtMs == 0L) {
+                        voiceStartedAtMs = System.currentTimeMillis()
+                    }
+                    startElapsedTimer()
+                    onVoiceModeStarted()
+                }
                 return@post
             }
             stopDictationInternal()
@@ -425,6 +448,7 @@ class AndroidVoiceEngine(
 
     fun startDictation() {
         mainHandler.post {
+            if (isReleased) return@post
             if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
                 val msg = VoiceErrorMapper.UNAVAILABLE_MESSAGE
                 _state.update { it.copy(errorMessage = msg) }
@@ -684,6 +708,7 @@ class AndroidVoiceEngine(
     }
 
     private fun startListeningInternal(): Boolean {
+        if (isReleased) return false
         isRestartScheduled = false
         val st = _state.value
         if (!st.isActive && !st.isDictating) return false
@@ -801,11 +826,12 @@ class AndroidVoiceEngine(
     }
 
     private fun scheduleListenRestart(delayMs: Long) {
-        if (isRestartScheduled) return
+        if (isReleased || isRestartScheduled) return
         isRestartScheduled = true
         mainHandler.postDelayed(
             {
                 isRestartScheduled = false
+                if (isReleased) return@postDelayed
                 val cur = _state.value
                 if (cur.isActive && !cur.micMuted && cur.phase != VoiceModePhase.SPEAKING) {
                     startListeningInternal()
@@ -845,6 +871,8 @@ class AndroidVoiceEngine(
     }
 
     fun release() {
+        isReleased = true
+        mainHandler.removeCallbacksAndMessages(null)
         mainHandler.post {
             stopElapsedTimer()
             stopListeningInternal()
@@ -852,6 +880,8 @@ class AndroidVoiceEngine(
             runCatching { tts?.shutdown() }
             tts = null
             ttsReady = false
+            voiceStartedAtMs = 0L
+            _state.value = VoiceModeUiState()
         }
     }
 }

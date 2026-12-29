@@ -159,6 +159,7 @@ class SessionConsoleController(
     private var dictationBaseDraft: String = ""
     private var lastSpokenProseId: String? = null
     private var lastSpokenPermId: String? = null
+    private var voiceNoticeEmittedForCall: Boolean = false
 
     private var atFileSearchJob: Job? = null
     private var codeSearchJob: Job? = null
@@ -997,6 +998,7 @@ class SessionConsoleController(
                 when (intent) {
                     VoiceIntent.EndCall -> {
                         val secs = engineRef?.stopVoiceMode() ?: 0L
+                        voiceNoticeEmittedForCall = false
                         appendVoiceNotice("VOICE MODE", "Stopped voice chat · ${formatVoiceElapsed(secs)}")
                     }
                     VoiceIntent.StopTurn -> {
@@ -1025,7 +1027,10 @@ class SessionConsoleController(
             onVoiceError = { _ -> },
             onVoiceModeStarted = {
                 dismissVoiceRecoveryBanner()
-                appendVoiceNotice("VOICE MODE", "Started voice chat")
+                if (!voiceNoticeEmittedForCall) {
+                    voiceNoticeEmittedForCall = true
+                    appendVoiceNotice("VOICE MODE", "Started voice chat")
+                }
             },
             onDictationStarted = {
                 dismissVoiceRecoveryBanner()
@@ -1088,6 +1093,7 @@ class SessionConsoleController(
     fun stopVoiceMode() {
         val engine = voiceEngine ?: return
         if (!_voiceState.value.isActive) return
+        voiceNoticeEmittedForCall = false
         val secs = engine.stopVoiceMode()
         appendVoiceNotice("VOICE MODE", "Stopped voice chat · ${formatVoiceElapsed(secs)}")
     }
@@ -1167,6 +1173,7 @@ class SessionConsoleController(
         voiceAutoSpeakJob = null
         voiceEngine?.release()
         voiceEngine = null
+        voiceNoticeEmittedForCall = false
         _voiceState.value = VoiceModeUiState()
     }
 

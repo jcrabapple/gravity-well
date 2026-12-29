@@ -260,6 +260,23 @@ fun SessionConsoleScreen(
         }
     }
 
+    fun requestOrStartMicAction(action: VoiceRecoveryMode) {
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPerm) {
+            onDismissVoiceRecoveryBanner()
+            when (action) {
+                VoiceRecoveryMode.VOICE -> onStartVoiceMode()
+                VoiceRecoveryMode.DICTATE -> onStartDictation()
+            }
+        } else {
+            pendingMicAction = action
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     fun requestOrRunMicAction(action: VoiceRecoveryMode) {
         val hasPerm = ContextCompat.checkSelfPermission(
             context,
@@ -885,7 +902,7 @@ fun SessionConsoleScreen(
                 banner = recoveryBanner,
                 onAction = {
                     when (recoveryBanner.action) {
-                        VoiceRecoveryAction.RETRY -> requestOrRunMicAction(recoveryBanner.mode)
+                        VoiceRecoveryAction.RETRY -> requestOrStartMicAction(recoveryBanner.mode)
                         VoiceRecoveryAction.OPEN_SETTINGS -> openAppSettings()
                     }
                 },
