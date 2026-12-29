@@ -12,7 +12,6 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sqlite3
-import tempfile
 from typing import Any, Sequence
 from urllib.parse import quote, unquote, urlparse
 import secrets
@@ -20,6 +19,7 @@ import secrets
 from .config import (
     GatewayConfig,
     GatewayError,
+    atomic_write_bytes,
     atomic_write_json,
     is_subpath,
     read_json_file,
@@ -1283,32 +1283,14 @@ class StorageManager:
         sha256_hex = hashlib.sha256(data).hexdigest()
 
         session_upload_dir = self._config.config_dir / "uploads" / session_id
-        session_upload_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(session_upload_dir, 0o700)
-        except OSError:
-            pass
-
         dest_path = session_upload_dir / f"{attachment_id}_{sanitized_name}"
-        fd, tmp_path = tempfile.mkstemp(prefix=f".{attachment_id}.", dir=str(session_upload_dir))
-        try:
-            os.chmod(fd, 0o600)
-            os.write(fd, data)
-            os.fsync(fd)
-            os.close(fd)
-            fd = -1
-            os.replace(tmp_path, dest_path)
-        except Exception:
-            if fd >= 0:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
+        atomic_write_bytes(
+            dest_path,
+            data,
+            mode=0o600,
+            prefix=f".{attachment_id}.",
+            dir_mode=0o700,
+        )
 
         meta = {
             "attachment_id": attachment_id,

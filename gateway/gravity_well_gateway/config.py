@@ -327,14 +327,26 @@ def validate_workspace_dir(path_str: str, config: GatewayConfig) -> str:
     return config.to_logical_path(real)
 
 
-def atomic_write_json(path: Path, data: Any, mode: int = 0o600) -> None:
-    """Atomically write JSON with fsync and explicit permissions."""
+def atomic_write_bytes(
+    path: Path,
+    data: bytes,
+    mode: int = 0o600,
+    *,
+    prefix: str | None = None,
+    dir_mode: int | None = None,
+) -> None:
+    """Atomically write bytes with fsync and explicit permissions."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    if dir_mode is not None:
+        try:
+            os.chmod(path.parent, dir_mode)
+        except OSError:
+            pass
+    tmp_prefix = f".{path.name}." if prefix is None else prefix
+    fd, tmp_path = tempfile.mkstemp(prefix=tmp_prefix, dir=str(path.parent))
     try:
         os.chmod(fd, mode)
-        encoded = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        os.write(fd, encoded)
+        os.write(fd, data)
         os.fsync(fd)
         os.close(fd)
         fd = -1
@@ -350,6 +362,30 @@ def atomic_write_json(path: Path, data: Any, mode: int = 0o600) -> None:
         except OSError:
             pass
         raise
+
+
+def atomic_write_text(
+    path: Path,
+    content: str,
+    mode: int = 0o600,
+    *,
+    prefix: str | None = None,
+    dir_mode: int | None = None,
+) -> None:
+    """Atomically write UTF-8 text with fsync and explicit permissions."""
+    atomic_write_bytes(
+        path,
+        content.encode("utf-8"),
+        mode=mode,
+        prefix=prefix,
+        dir_mode=dir_mode,
+    )
+
+
+def atomic_write_json(path: Path, data: Any, mode: int = 0o600) -> None:
+    """Atomically write JSON with fsync and explicit permissions."""
+    encoded = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    atomic_write_bytes(path, encoded, mode=mode)
 
 
 def read_json_file(path: Path, default: Any) -> Any:

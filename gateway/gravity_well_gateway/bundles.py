@@ -17,6 +17,7 @@ from .config import (
     GatewayConfig,
     GatewayError,
     atomic_write_json,
+    atomic_write_text,
     is_subpath,
     read_json_file,
     utc_now_iso,
@@ -27,7 +28,6 @@ from .ecosystem import (
     AGENT_ICONS,
     AGENT_SLUG_RE,
     EcosystemManager,
-    _atomic_write_text,
     _validate_flag_safe_name,
 )
 from .redaction import redact_text
@@ -1165,7 +1165,7 @@ class BundlesManager:
             sdir.mkdir(parents=True, exist_ok=True)
             desc = str(s.get("description") or "").replace("\n", " ").strip()
             body = str(s.get("content") or "").rstrip() + "\n"
-            _atomic_write_text(
+            atomic_write_text(
                 sdir / "SKILL.md",
                 f"---\nname: {slug}\ndescription: {desc}\n---\n{body}",
                 mode=0o644,
@@ -1180,7 +1180,7 @@ class BundlesManager:
         if rule_blocks:
             rdir = Path(real_pdir) / "rules"
             rdir.mkdir(parents=True, exist_ok=True)
-            _atomic_write_text(rdir / "AGENTS.md", "\n\n---\n\n".join(rule_blocks) + "\n", mode=0o644)
+            atomic_write_text(rdir / "AGENTS.md", "\n\n---\n\n".join(rule_blocks) + "\n", mode=0o644)
             written_files.append("rules/AGENTS.md")
 
         return {
