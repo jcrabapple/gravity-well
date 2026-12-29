@@ -13,6 +13,7 @@ import {
 import type { GatewayClient } from '../api/client';
 import type { DirectoryListResponse } from '../api/types';
 import { pathBasename } from '../utils/format';
+import { IconButton } from './IconButton';
 
 interface FolderPickerModalProps {
   client: GatewayClient;
@@ -99,14 +100,14 @@ export function FolderPickerModal({
               {showHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
               Hidden
             </button>
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               onClick={onClose}
-              aria-label="Close folder picker"
+              label="Close folder picker"
               className="p-1.5 rounded-lg hover:bg-stratum-raised text-ink-muted hover:text-ink-primary"
             >
               <X className="w-4 h-4" />
-            </button>
+            </IconButton>
           </div>
         </div>
 
@@ -132,13 +133,14 @@ export function FolderPickerModal({
                 className="w-full h-8 rounded-lg bg-stratum-well border border-hairline pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted"
               />
               {filter && (
-                <button
-                  type="button"
+                <IconButton
+                  size="compact"
                   onClick={() => setFilter('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink-primary"
+                  label="Clear folder filter"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full text-ink-muted hover:text-ink-primary"
                 >
                   <X className="w-3 h-3" />
-                </button>
+                </IconButton>
               )}
             </div>
           </div>

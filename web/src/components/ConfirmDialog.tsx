@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { IconButton } from './IconButton';
 
 interface ConfirmDialogProps {
   title: string;
@@ -45,14 +46,14 @@ export function ConfirmDialog({
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-[15px] font-semibold text-ink-primary">{title}</h3>
-          <button
-            type="button"
+          <IconButton
+            size="sm"
             onClick={onCancel}
-            aria-label="Cancel"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
+            label="Cancel"
+            className="w-8 h-8 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         {message && <p className="text-xs text-ink-secondary leading-relaxed">{message}</p>}

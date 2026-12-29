@@ -16,6 +16,7 @@ import type { GatewayClient } from '../../api/client';
 import type { ActionRun, SessionSnapshot } from '../../api/types';
 import { formatDurationMs, formatRelativeTime, formatTokenCount } from '../../utils/format';
 import { countDiffLines, DiffView } from '../DiffView';
+import { IconButton } from '../IconButton';
 import { MarkdownMessage } from '../MarkdownMessage';
 
 interface ActionRunDetailModalProps {
@@ -172,14 +173,14 @@ export function ActionRunDetailModal({
               </div>
             )}
           </div>
-          <button
-            type="button"
+          <IconButton
+            size="md"
             onClick={onClose}
-            aria-label="Close"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised shrink-0"
+            label="Close"
+            className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised shrink-0"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Toolbar */}
@@ -218,18 +219,20 @@ export function ActionRunDetailModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
+              <IconButton
+                size="sm"
                 onClick={() => void patchRun({ is_starred: !run.is_starred })}
-                title={run.is_starred ? 'Unstar' : 'Star'}
-                className={`h-8 px-2.5 rounded-full border text-xs inline-flex items-center gap-1 ${
+                label={run.is_starred ? 'Unstar run' : 'Star run'}
+                tooltip={run.is_starred ? 'Unstar' : 'Star'}
+                aria-pressed={Boolean(run.is_starred)}
+                className={`h-8 px-2.5 rounded-full border text-xs gap-1 ${
                   run.is_starred
                     ? 'bg-signal-amber-dim border-signal-amber/50 text-signal-amber'
                     : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
                 }`}
               >
                 <Star className={`w-3.5 h-3.5 ${run.is_starred ? 'fill-current' : ''}`} />
-              </button>
+              </IconButton>
               <button
                 type="button"
                 onClick={() => void patchRun({ is_read: !run.is_read })}

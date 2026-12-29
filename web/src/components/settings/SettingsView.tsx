@@ -43,6 +43,7 @@ import type {
   SkillItem,
 } from '../../api/types';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { IconButton } from '../IconButton';
 import { APP_THEMES, type AppThemeId } from '../../utils/theme';
 
 type DeckTab = 'general' | 'mcp' | 'plugins' | 'skills-rules' | 'hooks-projects' | 'permissions';
@@ -464,14 +465,15 @@ export function SettingsView({
             ))}
           </div>
         </div>
-        <button
-          type="button"
+        <IconButton
+          size="sm"
           onClick={() => void loadTab(tab)}
-          className="h-8 w-8 rounded-full bg-stratum-raised border border-hairline flex items-center justify-center text-ink-secondary hover:text-ink-primary"
-          title="Refresh"
+          className="h-8 w-8 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
+          label="Refresh settings"
+          tooltip="Refresh"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-signal-cyan' : ''}`} />
-        </button>
+        </IconButton>
       </div>
 
       {/* Body */}
@@ -480,9 +482,14 @@ export function SettingsView({
           {toast && (
             <div className="rounded-xl bg-stratum-base border border-signal-cyan/40 px-4 py-2.5 text-xs font-mono text-signal-cyan flex items-center justify-between gap-2">
               <span className="whitespace-pre-wrap">{toast}</span>
-              <button type="button" onClick={() => setToast(null)}>
+              <IconButton
+                size="compact"
+                onClick={() => setToast(null)}
+                label="Dismiss notification"
+                className="-mr-1 rounded-full hover:bg-stratum-raised"
+              >
                 <X className="w-3.5 h-3.5" />
-              </button>
+              </IconButton>
             </div>
           )}
 
@@ -1197,8 +1204,9 @@ export function SettingsView({
                           >
                             {isDisabled ? 'Enable' : 'Disable'}
                           </button>
-                          <button
-                            type="button"
+                          <IconButton
+                            size="sm"
+                            label={`Remove MCP server ${srv.name}`}
                             onClick={() =>
                               setConfirmState({
                                 title: 'Remove MCP Server',
@@ -1214,10 +1222,10 @@ export function SettingsView({
                                 },
                               })
                             }
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-ink-muted hover:text-signal-crimson"
+                            className="w-7 h-7 rounded-full text-ink-muted hover:text-signal-crimson"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </IconButton>
                         </div>
                       </div>
 
@@ -1433,8 +1441,9 @@ export function SettingsView({
                             >
                               {disabled ? 'Enable' : 'Disable'}
                             </button>
-                            <button
-                              type="button"
+                            <IconButton
+                              size="sm"
+                              label={`Uninstall plugin ${pl.name}`}
                               onClick={() =>
                                 setConfirmState({
                                   title: 'Uninstall Plugin',
@@ -1450,10 +1459,10 @@ export function SettingsView({
                                   },
                                 })
                               }
-                              className="w-7 h-7 rounded-full flex items-center justify-center text-ink-muted hover:text-signal-crimson"
+                              className="w-7 h-7 rounded-full text-ink-muted hover:text-signal-crimson"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            </IconButton>
                           </div>
                         </div>
                       );
@@ -1642,21 +1651,22 @@ export function SettingsView({
                       </div>
                       {s.editable !== false && (
                         <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
+                          <IconButton
+                            size="compact"
                             onClick={() => {
                               setEditingSkillSlug(s.slug);
                               setNewSkillSlug(s.slug);
                               setNewSkillDesc(s.description || '');
                               setNewSkillBody(s.content || '');
                             }}
-                            title="Edit skill"
-                            className="text-ink-secondary hover:text-signal-cyan p-1"
+                            label={`Edit skill ${s.slug}`}
+                            tooltip="Edit skill"
+                            className="rounded-md text-ink-secondary hover:text-signal-cyan hover:bg-stratum-raised"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
+                          </IconButton>
+                          <IconButton
+                            size="compact"
                             onClick={() =>
                               setConfirmState({
                                 title: 'Delete Skill',
@@ -1672,11 +1682,12 @@ export function SettingsView({
                                 },
                               })
                             }
-                            title="Delete skill"
-                            className="text-ink-muted hover:text-signal-crimson p-1"
+                            label={`Delete skill ${s.slug}`}
+                            tooltip="Delete skill"
+                            className="rounded-md text-ink-muted hover:text-signal-crimson hover:bg-stratum-raised"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </IconButton>
                         </div>
                       )}
                     </div>
@@ -1779,21 +1790,22 @@ export function SettingsView({
                         </div>
                         {r.editable !== false && (
                           <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
+                            <IconButton
+                              size="compact"
                               onClick={() => {
                                 setEditingRuleSlug(r.slug);
                                 setNewRuleSlug(r.slug);
                                 setNewRuleBody(r.content || '');
                               }}
-                              title="Edit rule"
-                              className="text-ink-secondary hover:text-signal-cyan p-1"
+                              label={`Edit rule ${r.filename || r.slug}`}
+                              tooltip="Edit rule"
+                              className="rounded-md text-ink-secondary hover:text-signal-cyan hover:bg-stratum-raised"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
-                            </button>
+                            </IconButton>
                             {!isGlobalGemini && (
-                              <button
-                                type="button"
+                              <IconButton
+                                size="compact"
                                 onClick={() =>
                                   setConfirmState({
                                     title: 'Delete Rule',
@@ -1809,11 +1821,12 @@ export function SettingsView({
                                     },
                                   })
                                 }
-                                title="Delete rule"
-                                className="text-ink-muted hover:text-signal-crimson p-1"
+                                label={`Delete rule ${r.filename || r.slug}`}
+                                tooltip="Delete rule"
+                                className="rounded-md text-ink-muted hover:text-signal-crimson hover:bg-stratum-raised"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              </IconButton>
                             )}
                           </div>
                         )}
