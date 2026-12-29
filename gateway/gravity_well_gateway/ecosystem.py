@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import tempfile
 from typing import Any
 from urllib.parse import unquote, urlparse
 import weakref
@@ -21,6 +20,7 @@ from .config import (
     GatewayConfig,
     GatewayError,
     atomic_write_json,
+    atomic_write_text,
     is_subpath,
     read_json_file,
     validate_workspace_dir,
@@ -434,29 +434,6 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             continue
     return None
-
-
-def _atomic_write_text(path: Path, content: str, mode: int = 0o600) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
-    try:
-        os.chmod(fd, mode)
-        os.write(fd, content.encode("utf-8"))
-        os.fsync(fd)
-        os.close(fd)
-        fd = -1
-        os.replace(tmp_path, path)
-    except Exception:
-        if fd >= 0:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
 
 
 def _parse_mcp_list_output(text: str) -> dict[str, dict[str, str]]:
@@ -893,7 +870,7 @@ class EcosystemManager:
 
         body = prompt.rstrip() + "\n"
         content = "\n".join(fm_lines) + "\n" + body
-        _atomic_write_text(Path(real_target), content, mode=file_mode)
+        atomic_write_text(Path(real_target), content, mode=file_mode)
         return {
             "name": slug,
             "slug": slug,
@@ -1639,7 +1616,7 @@ class EcosystemManager:
             raise GatewayError(403, "forbidden", "SKILL.md must not be a symlink.")
         body = content.rstrip() + "\n"
         full_md = f"---\nname: {safe_slug}\ndescription: {clean_desc}\n---\n{body}"
-        _atomic_write_text(target, full_md, mode=0o600)
+        atomic_write_text(target, full_md, mode=0o600)
         return {
             "slug": safe_slug,
             "name": safe_slug,
@@ -1723,7 +1700,7 @@ class EcosystemManager:
             target = self._config.gemini_dir / "GEMINI.md"
             if target.is_symlink():
                 raise GatewayError(403, "forbidden", "GEMINI.md must not be a symlink.")
-            _atomic_write_text(target, body, mode=0o600)
+            atomic_write_text(target, body, mode=0o600)
             return {
                 "slug": "gemini-global",
                 "filename": "GEMINI.md",
@@ -1741,7 +1718,7 @@ class EcosystemManager:
         real_target = os.path.realpath(target)
         if not is_subpath(real_target, real_base) or real_target == real_base:
             raise GatewayError(403, "forbidden", "Rule file escapes rules directory.")
-        _atomic_write_text(Path(real_target), body, mode=0o600)
+        atomic_write_text(Path(real_target), body, mode=0o600)
         return {
             "slug": safe_slug,
             "filename": f"{safe_slug}.md",
