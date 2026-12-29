@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -825,46 +824,6 @@ private fun SessionListLoadingSkeleton(
                         .height(if (isCompact) 11.dp else 18.dp)
                         .clip(shapes.pill)
                         .background(colors.stratumRaised),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScopeSegmentedStrip(
-    selected: SessionScopeFilter,
-    onSelect: (SessionScopeFilter) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = GravityWellTheme.colors
-    val type = GravityWellTheme.typography
-    val shapes = GravityWellTheme.shapes
-    val spacing = GravityWellTheme.spacing
-
-    Row(
-        modifier = modifier
-            .clip(shapes.pill)
-            .background(colors.stratumBase)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        SessionScopeFilter.entries.forEach { option ->
-            val isSelected = option == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
-                    .clip(shapes.pill)
-                    .background(if (isSelected) colors.signalCyanDim else colors.stratumBase)
-                    .clickable(role = Role.Tab) { onSelect(option) }
-                    .padding(horizontal = spacing.sm),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = option.label,
-                    style = type.labelUi,
-                    color = if (isSelected) colors.signalCyan else colors.inkSecondary,
                 )
             }
         }
