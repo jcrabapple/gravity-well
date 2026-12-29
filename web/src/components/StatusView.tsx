@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
   Activity,
   Coins,
@@ -529,13 +530,18 @@ export function StatusView({
 
                 {!status.remote_control.active && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={rcName}
-                      onChange={(e) => setRcName(e.target.value)}
-                      placeholder="Optional instance name…"
-                      className="flex-1 min-w-[140px] h-8 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                    />
+                    <FormField label="Remote control instance name" hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          value={rcName}
+                          onChange={(e) => setRcName(e.target.value)}
+                          placeholder="Optional instance name…"
+                          className="flex-1 min-w-[140px] h-8 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                        />
+                      )}
+                    </FormField>
                     <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-ink-secondary cursor-pointer">
                       <input
                         type="checkbox"
@@ -662,13 +668,18 @@ export function StatusView({
 
               <div className="flex items-center gap-1.5">
                 <div className="relative">
-                  <input
-                    type="text"
-                    value={logQuery}
-                    onChange={(e) => setLogQuery(e.target.value)}
-                    placeholder="Filter logs…"
-                    className="h-8 w-40 sm:w-48 rounded-[8px] bg-stratum-well border border-hairline px-2.5 pr-7 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
+                  <FormField label="Filter logs" hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={logQuery}
+                        onChange={(e) => setLogQuery(e.target.value)}
+                        placeholder="Filter logs…"
+                        className="h-8 w-40 sm:w-48 rounded-[8px] bg-stratum-well border border-hairline px-2.5 pr-7 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                      />
+                    )}
+                  </FormField>
                   {logQuery && (
                     <button
                       type="button"

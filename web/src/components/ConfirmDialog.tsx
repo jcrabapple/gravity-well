@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { FormField } from './ui/FormField';
 
 interface ConfirmDialogProps {
   title: string;
@@ -58,14 +59,19 @@ export function ConfirmDialog({
         {message && <p className="text-xs text-ink-secondary leading-relaxed">{message}</p>}
 
         {isPrompt && (
-          <input
-            type="text"
-            autoFocus
-            value={val}
-            onChange={(e) => setVal(e.target.value)}
-            placeholder={inputPlaceholder}
-            className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted"
-          />
+          <FormField label={inputPlaceholder || title} hideLabel>
+            {(field) => (
+              <input
+                {...field}
+                type="text"
+                autoFocus
+                value={val}
+                onChange={(e) => setVal(e.target.value)}
+                placeholder={inputPlaceholder}
+                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
         )}
 
         <div className="flex justify-end gap-2 pt-1">

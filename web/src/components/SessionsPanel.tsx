@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
   Archive,
   ChevronDown,
@@ -208,14 +209,19 @@ export function SessionsPanel({
         {/* FTS5 Search Input */}
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search chats & archived history… (⌘K)"
-            className="w-full h-9 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
-          />
+          <FormField label="Search chats and archived history" hideLabel>
+            {(field) => (
+              <input
+                {...field}
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search chats & archived history… (⌘K)"
+                className="w-full h-9 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
         </div>
 
         {/* Workspace Filter Chips */}

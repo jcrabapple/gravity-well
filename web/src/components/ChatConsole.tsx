@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
   Archive,
   ArrowDown,
@@ -1920,68 +1921,85 @@ export function ChatConsole({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="space-y-1">
-              <label className="block text-[10px] font-mono uppercase text-ink-muted">Model</label>
-              {modelChoices.length > 0 ? (
+            <FormField
+              label="Model"
+              className="space-y-1"
+              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
+            >
+              {(field) =>
+                modelChoices.length > 0 ? (
+                  <select
+                    {...field}
+                    value={modelOpt?.currentValue || ''}
+                    onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2 text-xs font-mono text-ink-primary"
+                  >
+                    {modelChoices.map((ch) => (
+                      <option key={ch.value} value={ch.value}>
+                        {ch.name || ch.label || ch.value}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    {...field}
+                    type="text"
+                    defaultValue={modelOpt?.currentValue || ''}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
+                    }}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                  />
+                )
+              }
+            </FormField>
+
+            <FormField
+              label="Thought Level"
+              className="space-y-1"
+              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
+            >
+              {(field) => (
                 <select
-                  value={modelOpt?.currentValue || ''}
-                  onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
+                  {...field}
+                  value={thoughtOpt?.currentValue || 'high'}
+                  onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
                   className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2 text-xs font-mono text-ink-primary"
                 >
-                  {modelChoices.map((ch) => (
+                  {thoughtChoices.map((ch) => (
                     <option key={ch.value} value={ch.value}>
                       {ch.name || ch.label || ch.value}
                     </option>
                   ))}
                 </select>
-              ) : (
-                <input
-                  type="text"
-                  defaultValue={modelOpt?.currentValue || ''}
-                  onBlur={(e) => {
-                    const v = e.target.value.trim();
-                    if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
-                  }}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
-                />
               )}
-            </div>
+            </FormField>
 
-            <div className="space-y-1">
-              <label className="block text-[10px] font-mono uppercase text-ink-muted">
-                Thought Level
-              </label>
-              <select
-                value={thoughtOpt?.currentValue || 'high'}
-                onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
-                className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2 text-xs font-mono text-ink-primary"
-              >
-                {thoughtChoices.map((ch) => (
-                  <option key={ch.value} value={ch.value}>
-                    {ch.name || ch.label || ch.value}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-[10px] font-mono uppercase text-ink-muted">Mode</label>
-              <select
-                value={currentMode}
-                onChange={(e) => void handleConfigUpdate({ mode: e.target.value })}
-                className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2 text-xs font-mono ${
-                  currentMode === 'auto'
-                    ? 'border-signal-amber text-signal-amber'
-                    : 'border-hairline text-ink-primary'
-                }`}
-              >
-                {modeChoices.map((ch) => (
-                  <option key={ch.value} value={ch.value}>
-                    {ch.name || ch.label || ch.value}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FormField
+              label="Mode"
+              className="space-y-1"
+              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
+            >
+              {(field) => (
+                <select
+                  {...field}
+                  value={currentMode}
+                  onChange={(e) => void handleConfigUpdate({ mode: e.target.value })}
+                  className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2 text-xs font-mono ${
+                    currentMode === 'auto'
+                      ? 'border-signal-amber text-signal-amber'
+                      : 'border-hairline text-ink-primary'
+                  }`}
+                >
+                  {modeChoices.map((ch) => (
+                    <option key={ch.value} value={ch.value}>
+                      {ch.name || ch.label || ch.value}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
           </div>
         </div>
       )}
@@ -2371,17 +2389,22 @@ export function ChatConsole({
                   #{idx + 1}
                 </span>
                 {isEditing ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    value={editingQueueText}
-                    onChange={(e) => setEditingQueueText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void handleSaveQueueEdit(item.item_id);
-                      if (e.key === 'Escape') setEditingQueueId(null);
-                    }}
-                    className="flex-1 h-7 rounded bg-stratum-well border border-hairline px-2 text-xs text-ink-primary"
-                  />
+                  <FormField label={`Edit queued prompt #${idx + 1}`} hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        autoFocus
+                        value={editingQueueText}
+                        onChange={(e) => setEditingQueueText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void handleSaveQueueEdit(item.item_id);
+                          if (e.key === 'Escape') setEditingQueueId(null);
+                        }}
+                        className="flex-1 h-7 rounded bg-stratum-well border border-hairline px-2 text-xs text-ink-primary"
+                      />
+                    )}
+                  </FormField>
                 ) : (
                   <span className="flex-1 text-ink-primary truncate">
                     {item.text}
@@ -2826,33 +2849,38 @@ export function ChatConsole({
             <Maximize2 className="w-4 h-4" />
           </button>
 
-          <textarea
-            ref={textareaRef}
-            rows={2}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setCursorPos(e.target.selectionStart ?? e.target.value.length);
-            }}
-            onClick={(e) =>
-              setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-            }
-            onKeyUp={(e) =>
-              setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-            }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder={
-              isRunning
-                ? 'Queue a follow-up prompt… (Enter to queue)'
-                : 'Message Antigravity… (@file, /command, Shift+Enter for newline)'
-            }
-            className="flex-1 min-h-[64px] max-h-48 rounded-2xl bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 py-2.5 text-sm leading-5 text-ink-primary placeholder:text-ink-muted resize-y"
-          />
+          <FormField label={isRunning ? 'Queue a follow-up prompt' : 'Message Antigravity'} hideLabel>
+            {(field) => (
+              <textarea
+                {...field}
+                ref={textareaRef}
+                rows={2}
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                }}
+                onClick={(e) =>
+                  setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                }
+                onKeyUp={(e) =>
+                  setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder={
+                  isRunning
+                    ? 'Queue a follow-up prompt… (Enter to queue)'
+                    : 'Message Antigravity… (@file, /command, Shift+Enter for newline)'
+                }
+                className="flex-1 min-h-[64px] max-h-48 rounded-2xl bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 py-2.5 text-sm leading-5 text-ink-primary placeholder:text-ink-muted resize-y"
+              />
+            )}
+          </FormField>
 
           <button
             type="button"
@@ -2992,13 +3020,18 @@ export function ChatConsole({
               <div className="px-4 pt-3">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={turnOutlineFilter}
-                    onChange={(e) => setTurnOutlineFilter(e.target.value)}
-                    placeholder="Filter prompts…"
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
+                  <FormField label="Filter prompts" hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={turnOutlineFilter}
+                        onChange={(e) => setTurnOutlineFilter(e.target.value)}
+                        placeholder="Filter prompts…"
+                        className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none text-xs text-ink-primary placeholder:text-ink-muted"
+                      />
+                    )}
+                  </FormField>
                 </div>
               </div>
             )}
@@ -3091,29 +3124,34 @@ export function ChatConsole({
           </div>
 
           <div className="flex-1 min-h-0 p-4 flex flex-col relative">
-            <textarea
-              ref={fullscreenTextareaRef}
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setCursorPos(e.target.selectionStart ?? e.target.value.length);
-              }}
-              onClick={(e) =>
-                setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-              }
-              onKeyUp={(e) =>
-                setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-              }
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                  e.preventDefault();
-                  setFullscreenComposerOpen(false);
-                  void handleSend();
-                }
-              }}
-              placeholder="Write a detailed prompt, paste logs, use @file or /command…"
-              className="flex-1 w-full rounded-2xl bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
-            />
+            <FormField label={isRunning ? 'Compose follow-up' : 'Compose message'} hideLabel>
+              {(field) => (
+                <textarea
+                  {...field}
+                  ref={fullscreenTextareaRef}
+                  value={draft}
+                  onChange={(e) => {
+                    setDraft(e.target.value);
+                    setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                  }}
+                  onClick={(e) =>
+                    setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                  }
+                  onKeyUp={(e) =>
+                    setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                  }
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      setFullscreenComposerOpen(false);
+                      void handleSend();
+                    }
+                  }}
+                  placeholder="Write a detailed prompt, paste logs, use @file or /command…"
+                  className="flex-1 w-full rounded-2xl bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
+                />
+              )}
+            </FormField>
           </div>
 
           <div className="shrink-0 px-4 py-2.5 bg-stratum-base border-t border-hairline flex items-center justify-between gap-2">

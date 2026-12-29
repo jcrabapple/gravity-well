@@ -4,6 +4,7 @@ import type { GatewayClient } from '../../api/client';
 import type { ActionJob, AgentSummary } from '../../api/types';
 import { describeCronExpression, formatLocalDateTime } from '../../utils/format';
 import { FolderPickerModal } from '../FolderPickerModal';
+import { FormField } from '../ui/FormField';
 
 interface ActionJobEditorModalProps {
   client: GatewayClient;
@@ -199,27 +200,31 @@ export function ActionJobEditorModal({
 
           {/* Basics */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase text-ink-secondary">Job Name *</label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Morning Briefing"
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase text-ink-secondary">Description</label>
-              <input
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short summary of what this job monitors"
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
-              />
-            </div>
+            <FormField label="Job Name" required className="space-y-1">
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Morning Briefing"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                />
+              )}
+            </FormField>
+            <FormField label="Description" className="space-y-1">
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Short summary of what this job monitors"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                />
+              )}
+            </FormField>
           </div>
 
           {/* Schedule */}
@@ -259,26 +264,41 @@ export function ActionJobEditorModal({
             {triggerType === 'cron' && (
               <div className="space-y-2">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="text-[10.5px] font-mono text-ink-muted">5-Field Cron</label>
-                    <input
-                      type="text"
-                      value={cronExpr}
-                      onChange={(e) => setCronExpr(e.target.value)}
-                      placeholder="0 7 * * *"
-                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10.5px] font-mono text-ink-muted">Timezone</label>
-                    <input
-                      type="text"
-                      value={timezone}
-                      onChange={(e) => setTimezone(e.target.value)}
-                      placeholder="America/New_York"
-                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                    />
-                  </div>
+                  <FormField
+                    label="5-Field Cron"
+                    error={cronError}
+                    className="space-y-1"
+                    labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                  >
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={cronExpr}
+                        onChange={(e) => setCronExpr(e.target.value)}
+                        placeholder="0 7 * * *"
+                        className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs text-ink-primary ${
+                          cronError ? 'border-signal-crimson' : 'border-hairline'
+                        }`}
+                      />
+                    )}
+                  </FormField>
+                  <FormField
+                    label="Timezone"
+                    className="space-y-1"
+                    labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                  >
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={timezone}
+                        onChange={(e) => setTimezone(e.target.value)}
+                        placeholder="America/New_York"
+                        className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                      />
+                    )}
+                  </FormField>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {CRON_PRESETS.map((p) => (
@@ -299,35 +319,36 @@ export function ActionJobEditorModal({
                 {cronSummary && (
                   <div className="text-xs text-signal-cyan font-medium">{cronSummary}</div>
                 )}
-                {cronError ? (
-                  <div className="text-[11px] font-mono text-signal-crimson">{cronError}</div>
-                ) : (
-                  cronPreview.length > 0 && (
-                    <div className="text-[11px] font-mono text-ink-secondary tnum">
-                      Next runs: {cronPreview.map((iso) => formatLocalDateTime(iso)).join(' · ')}
-                    </div>
-                  )
+                {!cronError && cronPreview.length > 0 && (
+                  <div className="text-[11px] font-mono text-ink-secondary tnum">
+                    Next runs: {cronPreview.map((iso) => formatLocalDateTime(iso)).join(' · ')}
+                  </div>
                 )}
               </div>
             )}
 
             {triggerType === 'once' && (
-              <div className="space-y-1.5">
-                <label className="text-[10.5px] font-mono text-ink-muted">
-                  Run At (Local Date &amp; Time)
-                </label>
-                <input
-                  type="datetime-local"
-                  value={runAtLocal}
-                  onChange={(e) => setRunAtLocal(e.target.value)}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                />
-                {onceUtcIso && (
-                  <div className="text-[10.5px] font-mono text-ink-muted tnum">
-                    UTC ISO: {onceUtcIso}
-                  </div>
+              <FormField
+                label="Run At (Local Date & Time)"
+                labelClassName="block text-[10.5px] font-mono text-ink-muted"
+              >
+                {(field) => (
+                  <>
+                    <input
+                      {...field}
+                      type="datetime-local"
+                      value={runAtLocal}
+                      onChange={(e) => setRunAtLocal(e.target.value)}
+                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    />
+                    {onceUtcIso && (
+                      <div className="text-[10.5px] font-mono text-ink-muted tnum">
+                        UTC ISO: {onceUtcIso}
+                      </div>
+                    )}
+                  </>
                 )}
-              </div>
+              </FormField>
             )}
 
             {triggerType === 'webhook' && (
@@ -350,23 +371,23 @@ export function ActionJobEditorModal({
           </div>
 
           {/* Prompt & Execution */}
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-mono uppercase text-ink-secondary">
-              Prompt Instructions *
-            </label>
-            <textarea
-              required
-              rows={4}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="What should Antigravity check or summarize? Tip: instruct it to reply [SILENT] if nothing needs attention."
-              className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
-            />
-          </div>
+          <FormField label="Prompt Instructions" required>
+            {(field) => (
+              <textarea
+                {...field}
+                required
+                rows={4}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="What should Antigravity check or summarize? Tip: instruct it to reply [SILENT] if nothing needs attention."
+                className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
 
           {/* Session Mode */}
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-mono uppercase text-ink-secondary">Session Mode</label>
+          <fieldset className="space-y-1.5 border-0 p-0 m-0 min-w-0">
+            <legend className="text-[11px] font-mono uppercase text-ink-secondary">Session Mode</legend>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
@@ -389,12 +410,13 @@ export function ActionJobEditorModal({
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-mono uppercase text-ink-secondary">Workspace (cwd)</label>
+            <FormField
+              label="Workspace (cwd)"
+              className="space-y-1"
+              labelAction={
                 <button
                   type="button"
                   onClick={() => setFolderPickerOpen(true)}
@@ -402,51 +424,61 @@ export function ActionJobEditorModal({
                 >
                   <FolderOpen className="w-3 h-3" /> Browse
                 </button>
-              </div>
-              <input
-                type="text"
-                value={cwd}
-                onChange={(e) => setCwd(e.target.value)}
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase text-ink-secondary">Agent</label>
-              <select
-                value={agent}
-                onChange={(e) => setAgent(e.target.value)}
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-              >
-                <option value="">Default agent</option>
-                {agents.map((a) => (
-                  <option key={a.slug || a.name} value={a.slug || a.name}>
-                    {a.display_name || a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase text-ink-secondary">Model</label>
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase text-ink-secondary">Thought Level</label>
-              <select
-                value={thoughtLevel}
-                onChange={(e) => setThoughtLevel(e.target.value)}
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-              >
-                <option value="low">low</option>
-                <option value="medium">medium</option>
-                <option value="high">high</option>
-                <option value="xhigh">xhigh</option>
-              </select>
-            </div>
+              }
+            >
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  value={cwd}
+                  onChange={(e) => setCwd(e.target.value)}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                />
+              )}
+            </FormField>
+            <FormField label="Agent" className="space-y-1">
+              {(field) => (
+                <select
+                  {...field}
+                  value={agent}
+                  onChange={(e) => setAgent(e.target.value)}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                >
+                  <option value="">Default agent</option>
+                  {agents.map((a) => (
+                    <option key={a.slug || a.name} value={a.slug || a.name}>
+                      {a.display_name || a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            <FormField label="Model" className="space-y-1">
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                />
+              )}
+            </FormField>
+            <FormField label="Thought Level" className="space-y-1">
+              {(field) => (
+                <select
+                  {...field}
+                  value={thoughtLevel}
+                  onChange={(e) => setThoughtLevel(e.target.value)}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                >
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                  <option value="xhigh">xhigh</option>
+                </select>
+              )}
+            </FormField>
           </div>
 
           {/* Guardrails & Pre-Flight Gate */}
@@ -456,97 +488,137 @@ export function ActionJobEditorModal({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[10.5px] font-mono text-ink-muted">Permission Policy</label>
-                <select
-                  value={permissionPolicy}
-                  onChange={(e) => setPermissionPolicy(e.target.value)}
-                  className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs ${
-                    permissionPolicy === 'unrestricted'
-                      ? 'border-signal-crimson text-signal-crimson'
-                      : 'border-hairline text-ink-primary'
-                  }`}
-                >
-                  {PERMISSION_POLICIES.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10.5px] font-mono text-ink-muted">Notify On</label>
-                <select
-                  value={notifyOn}
-                  onChange={(e) => setNotifyOn(e.target.value)}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                >
-                  <option value="attention_and_errors">attention_and_errors</option>
-                  <option value="always">always</option>
-                  <option value="never">never</option>
-                </select>
-              </div>
+              <FormField
+                label="Permission Policy"
+                className="space-y-1"
+                labelClassName="block text-[10.5px] font-mono text-ink-muted"
+              >
+                {(field) => (
+                  <select
+                    {...field}
+                    value={permissionPolicy}
+                    onChange={(e) => setPermissionPolicy(e.target.value)}
+                    className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs ${
+                      permissionPolicy === 'unrestricted'
+                        ? 'border-signal-crimson text-signal-crimson'
+                        : 'border-hairline text-ink-primary'
+                    }`}
+                  >
+                    {PERMISSION_POLICIES.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField
+                label="Notify On"
+                className="space-y-1"
+                labelClassName="block text-[10.5px] font-mono text-ink-muted"
+              >
+                {(field) => (
+                  <select
+                    {...field}
+                    value={notifyOn}
+                    onChange={(e) => setNotifyOn(e.target.value)}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  >
+                    <option value="attention_and_errors">attention_and_errors</option>
+                    <option value="always">always</option>
+                    <option value="never">never</option>
+                  </select>
+                )}
+              </FormField>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tnum">
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono text-ink-muted">Min 5h Quota %</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={quotaMin5h}
-                  onChange={(e) => setQuotaMin5h(Number(e.target.value))}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono text-ink-muted">Min Weekly %</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={quotaMinWeekly}
-                  onChange={(e) => setQuotaMinWeekly(Number(e.target.value))}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono text-ink-muted">Max Secs (30–1800)</label>
-                <input
-                  type="number"
-                  min={30}
-                  max={1800}
-                  value={maxDurationSec}
-                  onChange={(e) => setMaxDurationSec(Number(e.target.value))}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono text-ink-muted">Max Tool Calls</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={maxToolCalls}
-                  onChange={(e) => setMaxToolCalls(Number(e.target.value))}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                />
-              </div>
+              <FormField
+                label="Min 5h Quota %"
+                className="space-y-1"
+                labelClassName="block text-[10px] font-mono text-ink-muted"
+              >
+                {(field) => (
+                  <input
+                    {...field}
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={quotaMin5h}
+                    onChange={(e) => setQuotaMin5h(Number(e.target.value))}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  />
+                )}
+              </FormField>
+              <FormField
+                label="Min Weekly %"
+                className="space-y-1"
+                labelClassName="block text-[10px] font-mono text-ink-muted"
+              >
+                {(field) => (
+                  <input
+                    {...field}
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={quotaMinWeekly}
+                    onChange={(e) => setQuotaMinWeekly(Number(e.target.value))}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  />
+                )}
+              </FormField>
+              <FormField
+                label="Max Secs (30–1800)"
+                className="space-y-1"
+                labelClassName="block text-[10px] font-mono text-ink-muted"
+              >
+                {(field) => (
+                  <input
+                    {...field}
+                    type="number"
+                    min={30}
+                    max={1800}
+                    value={maxDurationSec}
+                    onChange={(e) => setMaxDurationSec(Number(e.target.value))}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  />
+                )}
+              </FormField>
+              <FormField
+                label="Max Tool Calls"
+                className="space-y-1"
+                labelClassName="block text-[10px] font-mono text-ink-muted"
+              >
+                {(field) => (
+                  <input
+                    {...field}
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={maxToolCalls}
+                    onChange={(e) => setMaxToolCalls(Number(e.target.value))}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  />
+                )}
+              </FormField>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-[10.5px] font-mono text-ink-muted">
-                Optional Pre-Flight Gate Command (argv space-separated; exit 0 runs agent, non-zero skips)
-              </label>
-              <input
-                type="text"
-                value={gateCmdText}
-                onChange={(e) => setGateCmdText(e.target.value)}
-                placeholder="e.g. git status --porcelain"
-                className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-              />
-            </div>
+            <FormField
+              label="Optional Pre-Flight Gate Command (argv space-separated; exit 0 runs agent, non-zero skips)"
+              className="space-y-1"
+              labelClassName="block text-[10.5px] font-mono text-ink-muted"
+            >
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  value={gateCmdText}
+                  onChange={(e) => setGateCmdText(e.target.value)}
+                  placeholder="e.g. git status --porcelain"
+                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                />
+              )}
+            </FormField>
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-hairline">

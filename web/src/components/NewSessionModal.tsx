@@ -13,6 +13,7 @@ import { getAgentColor, getAgentIcon } from '../utils/agentVisuals';
 import { formatModelFamilyLabel } from '../utils/format';
 import { FolderPickerModal } from './FolderPickerModal';
 import type { QuickNote } from './QuickNotesDrawer';
+import { FormField } from './ui/FormField';
 
 export interface NewSessionCreatedMeta {
   initialPrompt?: string;
@@ -218,21 +219,24 @@ export function NewSessionModal({
                   Send immediately
                 </label>
               </div>
-              <textarea
-                rows={3}
-                value={notePrompt}
-                onChange={(e) => setNotePrompt(e.target.value)}
-                className="w-full rounded-[8px] bg-stratum-well border border-hairline px-2.5 py-2 text-xs text-ink-primary"
-              />
+              <FormField label="Quick Note prompt" hideLabel>
+                {(field) => (
+                  <textarea
+                    {...field}
+                    rows={3}
+                    value={notePrompt}
+                    onChange={(e) => setNotePrompt(e.target.value)}
+                    className="w-full rounded-[8px] bg-stratum-well border border-hairline px-2.5 py-2 text-xs text-ink-primary"
+                  />
+                )}
+              </FormField>
             </div>
           )}
 
           {/* Workspace CWD */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
-                Workspace Directory (cwd)
-              </label>
+          <FormField
+            label="Workspace Directory (cwd)"
+            labelAction={
               <button
                 type="button"
                 onClick={() => setFolderPickerTarget('cwd')}
@@ -240,109 +244,115 @@ export function NewSessionModal({
               >
                 <FolderOpen className="w-3.5 h-3.5" /> Browse host
               </button>
-            </div>
-            <input
-              type="text"
-              value={cwd}
-              onChange={(e) => setCwd(e.target.value)}
-              className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 font-mono text-xs text-ink-primary"
-            />
-            {recentWorkspaces.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {recentWorkspaces.slice(0, 5).map((ws) => (
-                  <button
-                    key={ws}
-                    type="button"
-                    onClick={() => setCwd(ws)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono border transition-colors ${
-                      cwd === ws
-                        ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
-                        : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-                    }`}
-                  >
-                    {ws.split('/').filter(Boolean).pop() || ws}
-                  </button>
-                ))}
-              </div>
+            }
+          >
+            {(field) => (
+              <>
+                <input
+                  {...field}
+                  type="text"
+                  value={cwd}
+                  onChange={(e) => setCwd(e.target.value)}
+                  className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 font-mono text-xs text-ink-primary"
+                />
+                {recentWorkspaces.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {recentWorkspaces.slice(0, 5).map((ws) => (
+                      <button
+                        key={ws}
+                        type="button"
+                        onClick={() => setCwd(ws)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-mono border transition-colors ${
+                          cwd === ws
+                            ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
+                            : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                        }`}
+                      >
+                        {ws.split('/').filter(Boolean).pop() || ws}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
-          </div>
+          </FormField>
 
           {/* Optional Title */}
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
-              Title (optional)
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Refactor auth middleware"
-              className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted"
-            />
-          </div>
+          <FormField label="Title (optional)">
+            {(field) => (
+              <input
+                {...field}
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Refactor auth middleware"
+                className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
 
           {/* Model / Thought / Mode / Agent grid */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
-                Model
-              </label>
-              <select
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
-              >
-                <option value="">
-                  {hostDefaultModel ? `Host default (${hostDefaultModel})` : 'Host default'}
-                </option>
-                {modelChoices.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.name || o.label || o.value}
+            <FormField label="Model" className="space-y-1">
+              {(field) => (
+                <select
+                  {...field}
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                >
+                  <option value="">
+                    {hostDefaultModel ? `Host default (${hostDefaultModel})` : 'Host default'}
                   </option>
-                ))}
-              </select>
-            </div>
+                  {modelChoices.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.name || o.label || o.value}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
-                Thought Level
-              </label>
-              <select
-                value={thoughtLevel}
-                onChange={(e) => setThoughtLevel(e.target.value)}
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
-              >
-                <option value="">Default</option>
-                {thoughtChoices.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.name || o.label || o.value}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FormField label="Thought Level" className="space-y-1">
+              {(field) => (
+                <select
+                  {...field}
+                  value={thoughtLevel}
+                  onChange={(e) => setThoughtLevel(e.target.value)}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                >
+                  <option value="">Default</option>
+                  {thoughtChoices.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.name || o.label || o.value}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
-                Mode
-              </label>
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value)}
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
-              >
-                {modeChoices.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.name || o.label || o.value}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FormField label="Mode" className="space-y-1">
+              {(field) => (
+                <select
+                  {...field}
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                >
+                  {modeChoices.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.name || o.label || o.value}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
 
             {agents.length > 0 && (
-              <div className="sm:col-span-3 space-y-2">
-                <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
+              <fieldset className="sm:col-span-3 space-y-2 border-0 p-0 m-0 min-w-0">
+                <legend className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
                   Agent Picker
-                </label>
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
@@ -409,17 +419,15 @@ export function NewSessionModal({
                     </div>
                   );
                 })()}
-              </div>
+              </fieldset>
             )}
           </div>
 
           {/* Additional Directories */}
           {allowAddDir && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-mono uppercase tracking-wider text-ink-secondary">
-                  Additional Directories (--add-dir)
-                </label>
+            <FormField
+              label="Additional Directories (--add-dir)"
+              labelAction={
                 <button
                   type="button"
                   onClick={() => setFolderPickerTarget('add_dir')}
@@ -427,49 +435,56 @@ export function NewSessionModal({
                 >
                   <FolderOpen className="w-3.5 h-3.5" /> Browse
                 </button>
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={addDirInput}
-                  onChange={(e) => setAddDirInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddDir();
-                    }
-                  }}
-                  placeholder="/path/to/extra-dir"
-                  className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleAddDir()}
-                  className="h-10 px-3 rounded-[10px] bg-stratum-raised border border-hairline text-ink-primary hover:border-hairline-strong"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
-              {addDirs.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {addDirs.map((d) => (
-                    <span
-                      key={d}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary"
+              }
+            >
+              {(field) => (
+                <>
+                  <div className="flex gap-2">
+                    <input
+                      {...field}
+                      type="text"
+                      value={addDirInput}
+                      onChange={(e) => setAddDirInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddDir();
+                        }
+                      }}
+                      placeholder="/path/to/extra-dir"
+                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAddDir()}
+                      aria-label="Add directory"
+                      className="h-10 px-3 rounded-[10px] bg-stratum-raised border border-hairline text-ink-primary hover:border-hairline-strong"
                     >
-                      {d}
-                      <button
-                        type="button"
-                        onClick={() => setAddDirs((prev) => prev.filter((x) => x !== d))}
-                        className="text-ink-muted hover:text-signal-crimson"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {addDirs.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {addDirs.map((d) => (
+                        <span
+                          key={d}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary"
+                        >
+                          {d}
+                          <button
+                            type="button"
+                            onClick={() => setAddDirs((prev) => prev.filter((x) => x !== d))}
+                            className="text-ink-muted hover:text-signal-crimson"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
-            </div>
+            </FormField>
           )}
 
           {/* Toggles */}
@@ -495,13 +510,18 @@ export function NewSessionModal({
           </div>
 
           {createWorktree && (
-            <input
-              type="text"
-              value={worktreeBranch}
-              onChange={(e) => setWorktreeBranch(e.target.value)}
-              placeholder="Optional branch name (e.g. feat/web-port)"
-              className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-            />
+            <FormField label="Git worktree branch name" hideLabel>
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  value={worktreeBranch}
+                  onChange={(e) => setWorktreeBranch(e.target.value)}
+                  placeholder="Optional branch name (e.g. feat/web-port)"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                />
+              )}
+            </FormField>
           )}
 
           {/* Advanced Overrides */}
@@ -520,30 +540,38 @@ export function NewSessionModal({
             </button>
             {showAdvanced && (
               <div className="p-3 pt-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-hairline">
-                <div className="space-y-1 pt-2.5">
-                  <label className="text-[10.5px] font-mono text-ink-muted">
-                    Model ID Override
-                  </label>
-                  <input
-                    type="text"
-                    value={modelOverride}
-                    onChange={(e) => setModelOverride(e.target.value)}
-                    placeholder="e.g. gemini-4-neon"
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
-                </div>
-                <div className="space-y-1 pt-2.5">
-                  <label className="text-[10.5px] font-mono text-ink-muted">
-                    Custom Agent Slug
-                  </label>
-                  <input
-                    type="text"
-                    value={customAgentSlug}
-                    onChange={(e) => setCustomAgentSlug(e.target.value)}
-                    placeholder="e.g. code-reviewer"
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
-                </div>
+                <FormField
+                  label="Model ID Override"
+                  className="space-y-1 pt-2.5"
+                  labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                >
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      value={modelOverride}
+                      onChange={(e) => setModelOverride(e.target.value)}
+                      placeholder="e.g. gemini-4-neon"
+                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label="Custom Agent Slug"
+                  className="space-y-1 pt-2.5"
+                  labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                >
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      value={customAgentSlug}
+                      onChange={(e) => setCustomAgentSlug(e.target.value)}
+                      placeholder="e.g. code-reviewer"
+                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                  )}
+                </FormField>
               </div>
             )}
           </div>

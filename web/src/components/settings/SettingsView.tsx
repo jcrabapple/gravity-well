@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FormField } from '../ui/FormField';
 import {
   Bell,
   BookOpen,
@@ -700,13 +701,18 @@ export function SettingsView({
                 </div>
 
                 <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={defaultModel}
-                    onChange={(e) => setDefaultModel(e.target.value)}
-                    placeholder="Custom model ID…"
-                    className="flex-1 h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                  />
+                  <FormField label="Custom model ID" hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={defaultModel}
+                        onChange={(e) => setDefaultModel(e.target.value)}
+                        placeholder="Custom model ID…"
+                        className="flex-1 h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                      />
+                    )}
+                  </FormField>
                   <button
                     type="button"
                     disabled={!defaultModel.trim()}
@@ -765,88 +771,116 @@ export function SettingsView({
                     Antigravity CLI Settings
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="space-y-1">
-                      <label className="text-[10.5px] font-mono text-ink-muted">agentMode</label>
-                      <select
-                        value={cliSettings.agentMode || ''}
-                        onChange={(e) =>
-                          applyCliSettingWithGuard({ agentMode: e.target.value }, 'agentMode')
-                        }
-                        className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
-                      >
-                        <option value="">Ask (default)</option>
-                        <option value="accept-edits">accept-edits</option>
-                        <option value="auto">auto (high risk)</option>
-                        <option value="plan">plan</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10.5px] font-mono text-ink-muted">toolPermission</label>
-                      <select
-                        value={cliSettings.toolPermission}
-                        onChange={(e) =>
-                          applyCliSettingWithGuard(
-                            { toolPermission: e.target.value },
-                            'toolPermission'
-                          )
-                        }
-                        className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
-                      >
-                        <option value="request-review">request-review</option>
-                        <option value="proceed-in-sandbox">proceed-in-sandbox</option>
-                        <option value="always-proceed">always-proceed (high risk)</option>
-                        <option value="strict">strict</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10.5px] font-mono text-ink-muted">
-                        artifactReviewPolicy
-                      </label>
-                      <select
-                        value={cliSettings.artifactReviewPolicy || 'asks-for-review'}
-                        onChange={(e) =>
-                          applyCliSettingWithGuard(
-                            { artifactReviewPolicy: e.target.value },
-                            'artifactReviewPolicy'
-                          )
-                        }
-                        className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
-                      >
-                        <option value="asks-for-review">asks-for-review</option>
-                        <option value="agent-decides">agent-decides</option>
-                        <option value="always-proceed">always-proceed</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10.5px] font-mono text-ink-muted">queuedMessages</label>
-                      <select
-                        value={cliSettings.queuedMessages || 'queue'}
-                        onChange={(e) =>
-                          applyCliSettingWithGuard(
-                            { queuedMessages: e.target.value },
-                            'queuedMessages'
-                          )
-                        }
-                        className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
-                      >
-                        <option value="queue">queue</option>
-                        <option value="send-immediately">send-immediately</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="text-[10.5px] font-mono text-ink-muted">verbosity</label>
-                      <select
-                        value={cliSettings.verbosity}
-                        onChange={(e) =>
-                          applyCliSettingWithGuard({ verbosity: e.target.value }, 'verbosity')
-                        }
-                        className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
-                      >
-                        <option value="low">low</option>
-                        <option value="medium">medium</option>
-                        <option value="high">high</option>
-                      </select>
-                    </div>
+                    <FormField
+                      label="agentMode"
+                      className="space-y-1"
+                      labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                    >
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={cliSettings.agentMode || ''}
+                          onChange={(e) =>
+                            applyCliSettingWithGuard({ agentMode: e.target.value }, 'agentMode')
+                          }
+                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                        >
+                          <option value="">Ask (default)</option>
+                          <option value="accept-edits">accept-edits</option>
+                          <option value="auto">auto (high risk)</option>
+                          <option value="plan">plan</option>
+                        </select>
+                      )}
+                    </FormField>
+                    <FormField
+                      label="toolPermission"
+                      className="space-y-1"
+                      labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                    >
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={cliSettings.toolPermission}
+                          onChange={(e) =>
+                            applyCliSettingWithGuard(
+                              { toolPermission: e.target.value },
+                              'toolPermission'
+                            )
+                          }
+                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                        >
+                          <option value="request-review">request-review</option>
+                          <option value="proceed-in-sandbox">proceed-in-sandbox</option>
+                          <option value="always-proceed">always-proceed (high risk)</option>
+                          <option value="strict">strict</option>
+                        </select>
+                      )}
+                    </FormField>
+                    <FormField
+                      label="artifactReviewPolicy"
+                      className="space-y-1"
+                      labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                    >
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={cliSettings.artifactReviewPolicy || 'asks-for-review'}
+                          onChange={(e) =>
+                            applyCliSettingWithGuard(
+                              { artifactReviewPolicy: e.target.value },
+                              'artifactReviewPolicy'
+                            )
+                          }
+                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                        >
+                          <option value="asks-for-review">asks-for-review</option>
+                          <option value="agent-decides">agent-decides</option>
+                          <option value="always-proceed">always-proceed</option>
+                        </select>
+                      )}
+                    </FormField>
+                    <FormField
+                      label="queuedMessages"
+                      className="space-y-1"
+                      labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                    >
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={cliSettings.queuedMessages || 'queue'}
+                          onChange={(e) =>
+                            applyCliSettingWithGuard(
+                              { queuedMessages: e.target.value },
+                              'queuedMessages'
+                            )
+                          }
+                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                        >
+                          <option value="queue">queue</option>
+                          <option value="send-immediately">send-immediately</option>
+                        </select>
+                      )}
+                    </FormField>
+                    <FormField
+                      label="verbosity"
+                      className="space-y-1 sm:col-span-2"
+                      labelClassName="block text-[10.5px] font-mono text-ink-muted"
+                    >
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={cliSettings.verbosity}
+                          onChange={(e) =>
+                            applyCliSettingWithGuard({ verbosity: e.target.value }, 'verbosity')
+                          }
+                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                        >
+                          <option value="low">low</option>
+                          <option value="medium">medium</option>
+                          <option value="high">high</option>
+                        </select>
+                      )}
+                    </FormField>
                   </div>
                   <div className="space-y-2 pt-1">
                     {(
@@ -903,40 +937,60 @@ export function SettingsView({
                   className="rounded-2xl bg-stratum-base border border-hairline-strong p-4 space-y-3"
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <input
-                      type="text"
-                      required
-                      value={mcpName}
-                      onChange={(e) => setMcpName(e.target.value)}
-                      placeholder="Server name (e.g. linear)"
-                      className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                    />
-                    <select
-                      value={mcpType}
-                      onChange={(e) => setMcpType(e.target.value as 'stdio' | 'http')}
-                      className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                    >
-                      <option value="http">http</option>
-                      <option value="stdio">stdio</option>
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      value={mcpTarget}
-                      onChange={(e) => setMcpTarget(e.target.value)}
-                      placeholder={mcpType === 'http' ? 'https://mcp.example.com' : 'npx / binary'}
-                      className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                    />
+                    <FormField label="Server name" required hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          required
+                          value={mcpName}
+                          onChange={(e) => setMcpName(e.target.value)}
+                          placeholder="Server name (e.g. linear)"
+                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Server transport type" hideLabel>
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={mcpType}
+                          onChange={(e) => setMcpType(e.target.value as 'stdio' | 'http')}
+                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                        >
+                          <option value="http">http</option>
+                          <option value="stdio">stdio</option>
+                        </select>
+                      )}
+                    </FormField>
+                    <FormField label={mcpType === 'http' ? 'Server URL' : 'Server command'} required hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          required
+                          value={mcpTarget}
+                          onChange={(e) => setMcpTarget(e.target.value)}
+                          placeholder={mcpType === 'http' ? 'https://mcp.example.com' : 'npx / binary'}
+                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                        />
+                      )}
+                    </FormField>
                   </div>
 
                   {mcpType === 'stdio' && (
-                    <input
-                      type="text"
-                      value={mcpArgs}
-                      onChange={(e) => setMcpArgs(e.target.value)}
-                      placeholder="Optional space-separated args"
-                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                    />
+                    <FormField label="Space-separated arguments" hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          value={mcpArgs}
+                          onChange={(e) => setMcpArgs(e.target.value)}
+                          placeholder="Optional space-separated args"
+                          className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                        />
+                      )}
+                    </FormField>
                   )}
 
                   <div className="flex items-center justify-between">
@@ -961,40 +1015,60 @@ export function SettingsView({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <textarea
-                      rows={2}
-                      value={mcpEnvText}
-                      onChange={(e) => setMcpEnvText(e.target.value)}
-                      placeholder={'Env vars (NAME=value per line)'}
-                      className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
-                    />
+                    <FormField label="Environment variables" hideLabel>
+                      {(field) => (
+                        <textarea
+                          {...field}
+                          rows={2}
+                          value={mcpEnvText}
+                          onChange={(e) => setMcpEnvText(e.target.value)}
+                          placeholder={'Env vars (NAME=value per line)'}
+                          className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                        />
+                      )}
+                    </FormField>
                     {mcpType === 'http' && (
-                      <textarea
-                        rows={2}
-                        value={mcpHeadersText}
-                        onChange={(e) => setMcpHeadersText(e.target.value)}
-                        placeholder={'HTTP Headers (Header: value per line)'}
-                        className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
-                      />
+                      <FormField label="HTTP headers" hideLabel>
+                        {(field) => (
+                          <textarea
+                            {...field}
+                            rows={2}
+                            value={mcpHeadersText}
+                            onChange={(e) => setMcpHeadersText(e.target.value)}
+                            placeholder={'HTTP Headers (Header: value per line)'}
+                            className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                          />
+                        )}
+                      </FormField>
                     )}
                   </div>
 
                   {mcpType === 'http' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input
-                        type="text"
-                        value={mcpOauthClientId}
-                        onChange={(e) => setMcpOauthClientId(e.target.value)}
-                        placeholder="Optional OAuth Client ID"
-                        className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                      />
-                      <input
-                        type={showMcpSecrets ? 'text' : 'password'}
-                        value={mcpOauthClientSecret}
-                        onChange={(e) => setMcpOauthClientSecret(e.target.value)}
-                        placeholder="Optional OAuth Client Secret"
-                        className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                      />
+                      <FormField label="OAuth Client ID" hideLabel>
+                        {(field) => (
+                          <input
+                            {...field}
+                            type="text"
+                            value={mcpOauthClientId}
+                            onChange={(e) => setMcpOauthClientId(e.target.value)}
+                            placeholder="Optional OAuth Client ID"
+                            className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          />
+                        )}
+                      </FormField>
+                      <FormField label="OAuth Client Secret" hideLabel>
+                        {(field) => (
+                          <input
+                            {...field}
+                            type={showMcpSecrets ? 'text' : 'password'}
+                            value={mcpOauthClientSecret}
+                            onChange={(e) => setMcpOauthClientSecret(e.target.value)}
+                            placeholder="Optional OAuth Client Secret"
+                            className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          />
+                        )}
+                      </FormField>
                     </div>
                   )}
 
@@ -1065,28 +1139,38 @@ export function SettingsView({
 
                   {/* Manual Client ID / Secret Fallback & Retry Discovery */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      value={oauthFlow.manualClientId}
-                      onChange={(e) =>
-                        setOauthFlow((prev) =>
-                          prev ? { ...prev, manualClientId: e.target.value } : null
-                        )
-                      }
-                      placeholder="Manual Client ID (optional)"
-                      className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                    />
-                    <input
-                      type="password"
-                      value={oauthFlow.manualClientSecret}
-                      onChange={(e) =>
-                        setOauthFlow((prev) =>
-                          prev ? { ...prev, manualClientSecret: e.target.value } : null
-                        )
-                      }
-                      placeholder="Manual Client Secret (optional)"
-                      className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                    />
+                    <FormField label="Manual Client ID" hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          value={oauthFlow.manualClientId}
+                          onChange={(e) =>
+                            setOauthFlow((prev) =>
+                              prev ? { ...prev, manualClientId: e.target.value } : null
+                            )
+                          }
+                          placeholder="Manual Client ID (optional)"
+                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Manual Client Secret" hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="password"
+                          value={oauthFlow.manualClientSecret}
+                          onChange={(e) =>
+                            setOauthFlow((prev) =>
+                              prev ? { ...prev, manualClientSecret: e.target.value } : null
+                            )
+                          }
+                          placeholder="Manual Client Secret (optional)"
+                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                        />
+                      )}
+                    </FormField>
                     <button
                       type="button"
                       onClick={() =>
@@ -1104,14 +1188,19 @@ export function SettingsView({
 
                   {oauthFlow.data && (
                     <form onSubmit={handleCompleteOAuth} className="flex flex-wrap gap-2">
-                      <input
-                        type="text"
-                        required
-                        value={oauthCode}
-                        onChange={(e) => setOauthCode(e.target.value)}
-                        placeholder="Paste authorization code from callback URL…"
-                        className="flex-1 min-w-[200px] h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                      />
+                      <FormField label="Authorization code" required hideLabel>
+                        {(field) => (
+                          <input
+                            {...field}
+                            type="text"
+                            required
+                            value={oauthCode}
+                            onChange={(e) => setOauthCode(e.target.value)}
+                            placeholder="Paste authorization code from callback URL…"
+                            className="flex-1 min-w-[200px] h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          />
+                        )}
+                      </FormField>
                       <button
                         type="submit"
                         className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold"
@@ -1318,13 +1407,18 @@ export function SettingsView({
                   }}
                   className="flex flex-wrap gap-2"
                 >
-                  <input
-                    type="text"
-                    value={pluginTarget}
-                    onChange={(e) => setPluginTarget(e.target.value)}
-                    placeholder="Plugin path, URL, or name@marketplace…"
-                    className="flex-1 min-w-[200px] h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
+                  <FormField label="Plugin path, URL, or marketplace name" hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={pluginTarget}
+                        onChange={(e) => setPluginTarget(e.target.value)}
+                        placeholder="Plugin path, URL, or name@marketplace…"
+                        className="flex-1 min-w-[200px] h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                      />
+                    )}
+                  </FormField>
                   <button
                     type="button"
                     disabled={!pluginTarget.trim() || validatingPlugin}
@@ -1582,32 +1676,47 @@ export function SettingsView({
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      required
-                      readOnly={Boolean(editingSkillSlug)}
-                      disabled={Boolean(editingSkillSlug)}
-                      value={newSkillSlug}
-                      onChange={(e) => setNewSkillSlug(e.target.value)}
-                      placeholder="skill-slug"
-                      className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary disabled:opacity-60"
-                    />
-                    <input
-                      type="text"
-                      value={newSkillDesc}
-                      onChange={(e) => setNewSkillDesc(e.target.value)}
-                      placeholder="Short description"
-                      className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 text-xs text-ink-primary"
-                    />
+                    <FormField label="Skill slug" required hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          required
+                          readOnly={Boolean(editingSkillSlug)}
+                          disabled={Boolean(editingSkillSlug)}
+                          value={newSkillSlug}
+                          onChange={(e) => setNewSkillSlug(e.target.value)}
+                          placeholder="skill-slug"
+                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary disabled:opacity-60"
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="Skill short description" hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          value={newSkillDesc}
+                          onChange={(e) => setNewSkillDesc(e.target.value)}
+                          placeholder="Short description"
+                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 text-xs text-ink-primary"
+                        />
+                      )}
+                    </FormField>
                   </div>
-                  <textarea
-                    rows={4}
-                    required
-                    value={newSkillBody}
-                    onChange={(e) => setNewSkillBody(e.target.value)}
-                    placeholder="# Skill Markdown instructions…"
-                    className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
-                  />
+                  <FormField label="Skill Markdown instructions" required hideLabel>
+                    {(field) => (
+                      <textarea
+                        {...field}
+                        rows={4}
+                        required
+                        value={newSkillBody}
+                        onChange={(e) => setNewSkillBody(e.target.value)}
+                        placeholder="# Skill Markdown instructions…"
+                        className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                      />
+                    )}
+                  </FormField>
                   <button
                     type="submit"
                     className="h-8 px-3.5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold"
@@ -1725,24 +1834,34 @@ export function SettingsView({
                       </button>
                     )}
                   </div>
-                  <input
-                    type="text"
-                    required
-                    readOnly={Boolean(editingRuleSlug)}
-                    disabled={Boolean(editingRuleSlug)}
-                    value={newRuleSlug}
-                    onChange={(e) => setNewRuleSlug(e.target.value)}
-                    placeholder="rule-slug"
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary disabled:opacity-60"
-                  />
-                  <textarea
-                    rows={4}
-                    required
-                    value={newRuleBody}
-                    onChange={(e) => setNewRuleBody(e.target.value)}
-                    placeholder="# Always-on rule Markdown…"
-                    className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
-                  />
+                  <FormField label="Rule slug" required hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        required
+                        readOnly={Boolean(editingRuleSlug)}
+                        disabled={Boolean(editingRuleSlug)}
+                        value={newRuleSlug}
+                        onChange={(e) => setNewRuleSlug(e.target.value)}
+                        placeholder="rule-slug"
+                        className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary disabled:opacity-60"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="Rule Markdown instructions" required hideLabel>
+                    {(field) => (
+                      <textarea
+                        {...field}
+                        rows={4}
+                        required
+                        value={newRuleBody}
+                        onChange={(e) => setNewRuleBody(e.target.value)}
+                        placeholder="# Always-on rule Markdown…"
+                        className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                      />
+                    )}
+                  </FormField>
                   <button
                     type="submit"
                     className="h-8 px-3.5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold"

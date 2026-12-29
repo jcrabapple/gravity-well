@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
   AtSign,
   Bot,
@@ -585,13 +586,18 @@ export function SessionToolsDrawer({
 
               {gitScope === 'uncommitted' && git?.is_git_repo !== false && (
                 <div className="pt-3 border-t border-hairline space-y-2">
-                  <input
-                    type="text"
-                    value={commitMsg}
-                    onChange={(e) => setCommitMsg(e.target.value)}
-                    placeholder="Commit message…"
-                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
+                  <FormField label="Commit message" hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={commitMsg}
+                        onChange={(e) => setCommitMsg(e.target.value)}
+                        placeholder="Commit message…"
+                        className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                      />
+                    )}
+                  </FormField>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex gap-2">
                       <button
@@ -645,13 +651,18 @@ export function SessionToolsDrawer({
           {tab === 'search' && (
             <div className="space-y-3">
               <form onSubmit={handleSearch} className="flex gap-2">
-                <input
-                  type="text"
-                  value={searchQ}
-                  onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder="ripgrep workspace code…"
-                  className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                />
+                <FormField label="Search workspace code" hideLabel>
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      value={searchQ}
+                      onChange={(e) => setSearchQ(e.target.value)}
+                      placeholder="ripgrep workspace code…"
+                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="submit"
                   disabled={searchLoading || !searchQ.trim()}
@@ -698,13 +709,18 @@ export function SessionToolsDrawer({
                 Ask a non-blocking side question about this workspace without interrupting the main chat turn.
               </p>
               <form onSubmit={handleBtw} className="flex gap-2">
-                <input
-                  type="text"
-                  value={btwInput}
-                  onChange={(e) => setBtwInput(e.target.value)}
-                  placeholder="Quick side question…"
-                  className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
-                />
+                <FormField label="Quick side question" hideLabel>
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      value={btwInput}
+                      onChange={(e) => setBtwInput(e.target.value)}
+                      placeholder="Quick side question…"
+                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="submit"
                   disabled={btwLoading || !btwInput.trim()}
