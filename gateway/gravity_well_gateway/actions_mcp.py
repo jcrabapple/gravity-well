@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Any
+import urllib.parse
 
 import httpx
 
@@ -22,6 +24,9 @@ from .config import GatewayConfig, TOKEN_VAR_NAME
 MCP_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "gravity-well-actions"
 SERVER_VERSION = "1.0.0"
+
+JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}\Z")
+_FORBIDDEN_JOB_ID_TOKENS: tuple[str, ...] = ("..", "/", "\\", "?", "#", "%", "\x00")
 
 MCP_ALLOWED_POLICIES: frozenset[str] = frozenset(
     {"read_only", "allowlist_only", "ask_with_timeout", "auto_sandbox"}
@@ -161,6 +166,17 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def _validate_job_id(raw_job_id: Any) -> str:
+    """Validate job_id as a single safe path segment against traversal and injection."""
+    if not isinstance(raw_job_id, str):
+        raise ValueError("Invalid job_id.")
+    if any(tok in raw_job_id for tok in _FORBIDDEN_JOB_ID_TOKENS):
+        raise ValueError("Invalid job_id.")
+    if not JOB_ID_RE.fullmatch(raw_job_id):
+        raise ValueError("Invalid job_id.")
+    return raw_job_id
+
+
 def _resolve_gateway_endpoint() -> tuple[str, str]:
     base_url = (
         os.environ.get("GRAVITY_WELL_GATEWAY_URL")
@@ -210,20 +226,30 @@ def handle_tool_call(
             payload.setdefault("permission_policy", "auto_sandbox")
             resp = client.post(f"{base_url}/api/actions/jobs", headers=headers, json=payload)
         elif name == "actions_update_job":
-            job_id = str(args.pop("job_id", "")).strip()
-            if not job_id:
+            raw_job_id = args.pop("job_id", None)
+            if raw_job_id is None or (isinstance(raw_job_id, str) and not raw_job_id):
                 return True, {"error": "job_id is required."}
-            resp = client.patch(f"{base_url}/api/actions/jobs/{job_id}", headers=headers, json=args)
+            try:
+                job_id = _validate_job_id(raw_job_id)
+            except ValueError:
+                return True, {"error": "Invalid job_id."}
+            encoded_job_id = urllib.parse.quote(job_id, safe="")
+            resp = client.patch(f"{base_url}/api/actions/jobs/{encoded_job_id}", headers=headers, json=args)
         elif name == "actions_run_job":
-            job_id = str(args.pop("job_id", "")).strip()
-            if not job_id:
+            raw_job_id = args.pop("job_id", None)
+            if raw_job_id is None or (isinstance(raw_job_id, str) and not raw_job_id):
                 return True, {"error": "job_id is required."}
+            try:
+                job_id = _validate_job_id(raw_job_id)
+            except ValueError:
+                return True, {"error": "Invalid job_id."}
+            encoded_job_id = urllib.parse.quote(job_id, safe="")
             body = {
                 "trigger_source": "mcp",
                 "payload": args.get("payload"),
                 "bypass_gate": bool(args.get("bypass_gate", False)),
             }
-            resp = client.post(f"{base_url}/api/actions/jobs/{job_id}/run", headers=headers, json=body)
+            resp = client.post(f"{base_url}/api/actions/jobs/{encoded_job_id}/run", headers=headers, json=body)
         elif name == "actions_list_runs":
             params: dict[str, Any] = {
                 "view": str(args.get("view") or "inbox"),

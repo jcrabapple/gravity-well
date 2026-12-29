@@ -11,13 +11,7 @@ import androidx.core.content.ContextCompat
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import us.snakepit.gravitywell.GravityWellRuntime
 import us.snakepit.gravitywell.MainActivity
 import us.snakepit.gravitywell.R
@@ -267,47 +261,35 @@ object HostVitalsWidgetUpdater {
 
     suspend fun refreshFromNetworkAndRender(context: Context) {
         val appCtx = context.applicationContext
-        val runtime = runCatching { GravityWellRuntime.get(appCtx) }.getOrNull() ?: return
-        val activeHost = runCatching { runtime.cacheStore.getActiveHost() }.getOrNull()
-        if (activeHost == null) {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-            return
-        }
-
-        val parsedBaseUrl = activeHost.baseUrl.toHttpUrlOrNull()
-        val token = runCatching { runtime.tokenVault.getToken(activeHost.hostId) }.getOrNull()
-        if (parsedBaseUrl == null || token.isNullOrBlank()) {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
-            return
-        }
-
-        val json = NetworkModule.defaultJson
-        val freshStatus = withTimeoutOrNull(NETWORK_TIMEOUT_MS) {
-            runCatching {
-                val okHttp = NetworkModule.createOkHttpClient(
-                    tokenProvider = { token },
-                    json = json,
-                )
-                val api = ObservatoryApi.create(parsedBaseUrl, okHttp, json)
-                api.getStatus()
-            }.getOrNull()
-        }
-
-        if (freshStatus != null) {
-            runCatching {
-                val existing = runtime.cacheStore.getObservatorySnapshot(activeHost.hostId)
-                runtime.cacheStore.saveObservatorySnapshot(
-                    CachedObservatorySnapshot(
-                        hostId = activeHost.hostId,
-                        usageJson = existing?.usageJson ?: "{}",
-                        statusJson = json.encodeToString(freshStatus),
-                        fetchedAt = Instant.now().toString(),
-                    ),
-                )
+        when (
+            val result = WidgetRefreshSupport.fetchWithActiveHost(
+                context = appCtx,
+                timeoutMs = NETWORK_TIMEOUT_MS,
+            ) { baseUrl, okHttp, json ->
+                ObservatoryApi.create(baseUrl, okHttp, json).getStatus()
             }
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
-        } else {
-            renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+        ) {
+            WidgetNetworkRefreshResult.RuntimeUnavailable -> return
+            WidgetNetworkRefreshResult.NoActiveHost -> {
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+            }
+            WidgetNetworkRefreshResult.OfflineOrUnauthenticated -> {
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = true)
+            }
+            is WidgetNetworkRefreshResult.Success -> {
+                runCatching {
+                    val existing = result.runtime.cacheStore.getObservatorySnapshot(result.host.hostId)
+                    result.runtime.cacheStore.saveObservatorySnapshot(
+                        CachedObservatorySnapshot(
+                            hostId = result.host.hostId,
+                            usageJson = existing?.usageJson ?: "{}",
+                            statusJson = result.json.encodeToString(result.data),
+                            fetchedAt = Instant.now().toString(),
+                        ),
+                    )
+                }
+                renderFromCache(appCtx, isRefreshing = false, offlineNotice = false)
+            }
         }
     }
 
@@ -441,13 +423,8 @@ class HostVitalsWidgetProvider : AppWidgetProvider() {
     ) {
         val appCtx = context.applicationContext
         HostVitalsWidgetUpdater.renderFromCache(appCtx)
-        val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                HostVitalsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
-            } finally {
-                pendingResult.finish()
-            }
+        launchWidgetRefresh {
+            HostVitalsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
         }
     }
 
@@ -455,13 +432,8 @@ class HostVitalsWidgetProvider : AppWidgetProvider() {
         if (intent.action == HostVitalsWidgetUpdater.ACTION_REFRESH_VITALS) {
             val appCtx = context.applicationContext
             HostVitalsWidgetUpdater.renderFromCache(appCtx, isRefreshing = true)
-            val pendingResult = goAsync()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try {
-                    HostVitalsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
-                } finally {
-                    pendingResult.finish()
-                }
+            launchWidgetRefresh {
+                HostVitalsWidgetUpdater.refreshFromNetworkAndRender(appCtx)
             }
             return
         }

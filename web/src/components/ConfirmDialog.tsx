@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, X } from 'lucide-react';
 import { formatUserError } from '../utils/errors';
+import { IconButton } from './IconButton';
 
 interface ConfirmDialogProps {
   title: string;
@@ -44,7 +45,7 @@ export function ConfirmDialog({
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel, submitting]);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (submitting) return;
     if (isPrompt && !val.trim()) return;
@@ -71,15 +72,15 @@ export function ConfirmDialog({
       >
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-[15px] font-semibold text-ink-primary">{title}</h3>
-          <button
-            type="button"
+          <IconButton
+            size="sm"
             disabled={submitting}
             onClick={onCancel}
-            aria-label="Cancel"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-stratum-raised disabled:opacity-40"
+            label="Cancel"
+            className="w-8 h-8 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-raised disabled:opacity-40"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
         {message && <p className="text-xs text-ink-secondary leading-relaxed">{message}</p>}

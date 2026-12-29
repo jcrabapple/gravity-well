@@ -374,16 +374,58 @@ class HostOnboardingControllerTest {
         val privateFile = android.net.Uri.parse("file:///data/data/us.snakepit.gravitywell/databases/gw.db")
         val ownProvider = android.net.Uri.parse("content://us.snakepit.gravitywell.fileprovider/exports/chat.md")
         val ownDebugProvider = android.net.Uri.parse("content://us.snakepit.gravitywell.debug.fileprovider/exports/chat.md")
+        val userZeroOwnProvider = android.net.Uri.parse("content://0@us.snakepit.gravitywell.fileprovider/exports/chat.md")
+        val userTenOwnDebugProvider = android.net.Uri.parse("content://10@us.snakepit.gravitywell.debug.fileprovider/exports/chat.md")
+        val uppercaseOwnProvider = android.net.Uri.parse("content://US.SNAKEPIT.GRAVITYWELL.FILEPROVIDER/exports/chat.md")
+        val mixedCasePrefixedOwnProvider = android.net.Uri.parse("content://0@Us.SnakePit.GravityWell.FileProvider/exports/chat.md")
+        val externalWithUserInfo = android.net.Uri.parse("content://user@com.example.provider/item")
+        val encodedAtOwnProvider = android.net.Uri.parse("content://0%40us.snakepit.gravitywell.fileprovider/exports/chat.md")
+        val ownProviderWithPort = android.net.Uri.parse("content://us.snakepit.gravitywell.fileprovider:80/exports/chat.md")
+        val externalWithPort = android.net.Uri.parse("content://com.example.provider:8080/item")
+        val whitespaceOwnProvider = android.net.Uri.parse("content://%20us.snakepit.gravitywell.fileprovider/exports/chat.md")
 
         val multiIntent = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
             putParcelableArrayListExtra(
                 android.content.Intent.EXTRA_STREAM,
-                arrayListOf(externalContent, privateFile, ownProvider, ownDebugProvider),
+                arrayListOf(
+                    externalContent,
+                    privateFile,
+                    ownProvider,
+                    ownDebugProvider,
+                    userZeroOwnProvider,
+                    userTenOwnDebugProvider,
+                    uppercaseOwnProvider,
+                    mixedCasePrefixedOwnProvider,
+                    externalWithUserInfo,
+                    encodedAtOwnProvider,
+                    ownProviderWithPort,
+                    externalWithPort,
+                    whitespaceOwnProvider,
+                ),
             )
         }
         val extracted = us.snakepit.gravitywell.service.ShareIntentParser.extract(multiIntent)
         assertNotNull(extracted)
         assertEquals(listOf(externalContent), extracted!!.uris)
+
+        assertTrue(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(externalContent))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(userZeroOwnProvider))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(userTenOwnDebugProvider))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(uppercaseOwnProvider))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(mixedCasePrefixedOwnProvider))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(externalWithUserInfo))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(encodedAtOwnProvider))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(ownProviderWithPort))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(externalWithPort))
+        assertFalse(us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(whitespaceOwnProvider))
+
+        val customOwnUri = android.net.Uri.parse("content://com.custom.app.fileprovider/exports/chat.md")
+        assertFalse(
+            us.snakepit.gravitywell.service.ShareIntentParser.isAllowedSharedUri(
+                customOwnUri,
+                ownAuthority = " 0@Com.Custom.App.FileProvider ",
+            ),
+        )
 
         val onlyMalicious = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             putExtra(android.content.Intent.EXTRA_STREAM, privateFile)

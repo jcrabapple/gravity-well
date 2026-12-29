@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hmac
@@ -9,14 +10,13 @@ import json
 import os
 from pathlib import Path
 import secrets
-import tempfile
 import time
-from typing import Any, Iterable, Mapping, MutableMapping
+from typing import Any
 from urllib.parse import parse_qsl
 
 from fastapi import Request
 
-from .config import GatewayConfig, GatewayError, TOKEN_VAR_NAME
+from .config import GatewayConfig, GatewayError, TOKEN_VAR_NAME, atomic_write_text
 
 FORBIDDEN_QUERY_KEYS: frozenset[str] = frozenset(
     {"token", "bearer", "auth", "access_token", "api_key"}
@@ -55,34 +55,6 @@ def _parse_env_token(env_path: Path) -> str | None:
         if cleaned:
             return cleaned
     return None
-
-
-def _atomic_mint_env_file(env_path: Path, minted_token: str) -> None:
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(env_path.parent, 0o700)
-    except OSError:
-        pass
-    fd, tmp_path = tempfile.mkstemp(prefix=".gateway.env.", dir=str(env_path.parent))
-    try:
-        os.chmod(fd, 0o600)
-        payload = f"{TOKEN_VAR_NAME}={minted_token}\n".encode("utf-8")
-        os.write(fd, payload)
-        os.fsync(fd)
-        os.close(fd)
-        fd = -1
-        os.replace(tmp_path, env_path)
-    except Exception:
-        if fd >= 0:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
 
 
 class AuthManager:
@@ -153,7 +125,13 @@ class AuthManager:
             return existing
 
         minted = secrets.token_urlsafe(32)
-        _atomic_mint_env_file(self._config.env_file, minted)
+        atomic_write_text(
+            self._config.env_file,
+            f"{TOKEN_VAR_NAME}={minted}\n",
+            mode=0o600,
+            prefix=".gateway.env.",
+            dir_mode=0o700,
+        )
         return minted
 
     @property

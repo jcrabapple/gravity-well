@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Radio, ShieldCheck, X,
 import { GatewayApiError, GatewayClient, storeToken } from '../api/client';
 import type { GatewayCapabilities, HealthResponse, InfoResponse } from '../api/types';
 import { verifyWsPreflight, type WsHelloFrame } from '../api/ws';
+import { IconButton } from './IconButton';
 
 type LegState = 'idle' | 'running' | 'verified' | 'failed';
 
@@ -45,7 +46,7 @@ export function OnboardingScreen({ onConnected, authNotice, onDismissAuthNotice 
     hello: WsHelloFrame;
   } | null>(null);
 
-  async function runPreflight(e: React.FormEvent) {
+  async function runPreflight(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     const cleaned = token.trim();
     if (!cleaned || running) return;
@@ -203,14 +204,15 @@ export function OnboardingScreen({ onConnected, authNotice, onDismissAuthNotice 
                 spellCheck={false}
                 className="w-full h-12 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 pr-12 font-mono text-sm text-ink-primary placeholder:text-ink-muted"
               />
-              <button
-                type="button"
+              <IconButton
+                size="lg"
                 onClick={() => setShowToken((v) => !v)}
-                aria-label={showToken ? 'Hide token' : 'Show token'}
-                className="absolute right-1 top-1 h-10 w-10 flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+                label={showToken ? 'Hide token' : 'Show token'}
+                aria-pressed={showToken}
+                className="absolute right-1 top-1 h-10 w-10 text-ink-secondary hover:text-ink-primary"
               >
                 {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+              </IconButton>
             </div>
           </div>
 

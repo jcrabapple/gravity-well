@@ -3,11 +3,9 @@ package us.snakepit.gravitywell.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -21,7 +19,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -115,40 +114,6 @@ fun ExpressiveCircleIconButton(
             )
         }
     }
-}
-
-/**
- * Borderless tonal container card with optional whisper stroke for floating chrome or summary cards.
- */
-@Composable
-fun ExpressiveTonalCard(
-    modifier: Modifier = Modifier,
-    shape: Shape = GravityWellTheme.shapes.cardRow,
-    containerColor: Color = GravityWellTheme.colors.stratumBase,
-    borderColor: Color? = null,
-    onClick: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val spacing = GravityWellTheme.spacing
-    val borderMod = if (borderColor != null) {
-        Modifier.border(spacing.hairlineWidth, borderColor, shape)
-    } else {
-        Modifier
-    }
-    val clickMod = if (onClick != null) {
-        Modifier.clickable(role = Role.Button, onClick = onClick)
-    } else {
-        Modifier
-    }
-
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(containerColor)
-            .then(borderMod)
-            .then(clickMod),
-        content = content,
-    )
 }
 
 /**
@@ -366,3 +331,29 @@ fun ExpressiveLoadingSpinner(
         color = color,
     )
 }
+
+/**
+ * Shared GravityWell color mapping for Material 3 [androidx.compose.material3.OutlinedTextField].
+ */
+@Composable
+fun gravityWellOutlinedTextFieldColors(
+    containerColor: Color = GravityWellTheme.colors.stratumWell,
+    focusedBorderColor: Color = GravityWellTheme.colors.signalCyan,
+    unfocusedBorderColor: Color = GravityWellTheme.colors.hairline,
+    textColor: Color = GravityWellTheme.colors.inkPrimary,
+    errorBorderColor: Color = Color.Unspecified,
+    cursorColor: Color = Color.Unspecified,
+    focusedLabelColor: Color = Color.Unspecified,
+    unfocusedLabelColor: Color = Color.Unspecified,
+): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = containerColor,
+    unfocusedContainerColor = containerColor,
+    focusedBorderColor = focusedBorderColor,
+    unfocusedBorderColor = unfocusedBorderColor,
+    errorBorderColor = errorBorderColor,
+    focusedTextColor = textColor,
+    unfocusedTextColor = textColor,
+    cursorColor = cursorColor,
+    focusedLabelColor = focusedLabelColor,
+    unfocusedLabelColor = unfocusedLabelColor,
+)

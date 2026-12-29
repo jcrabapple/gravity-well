@@ -503,3 +503,131 @@ def test_actions_mcp_tools_and_privilege_ceiling(
         body = json.loads(created["result"]["content"][0]["text"])
         assert body["name"] == "Daily Standup"
         assert body["permission_policy"] == "auto_sandbox"
+
+
+def test_actions_mcp_rejects_invalid_and_traversal_job_ids(
+    sandbox: Any,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _SpyClient:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+            self.calls: list[tuple[str, str]] = []
+
+        def patch(self, url: str, **kwargs: Any) -> Any:
+            self.calls.append(("PATCH", url))
+            return self._inner.patch(url, **kwargs)
+
+        def post(self, url: str, **kwargs: Any) -> Any:
+            self.calls.append(("POST", url))
+            return self._inner.post(url, **kwargs)
+
+    invalid_job_ids = [
+        "../../health",
+        "../../ws-ticket#",
+        "../runs/foo",
+        "job_1?x=1",
+        "%2e%2e",
+        "/job_1",
+        "job_1/",
+        "job_1\\x",
+        "   ",
+        "job_1\n",
+        "job_1\x00",
+        "a" * 129,
+    ]
+
+    with _make_actions_client(monkeypatch, enabled=True) as tc:
+        # Create a real job to verify valid job_<hex> IDs still route properly
+        created = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_create_job",
+                    "arguments": {
+                        "name": "Valid Job",
+                        "trigger_type": "manual",
+                        "prompt": "Check status.",
+                    },
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert created is not None
+        assert created["result"]["isError"] is False
+        valid_job_id = json.loads(created["result"]["content"][0]["text"])["job_id"]
+
+        spy = _SpyClient(tc)
+        rpc_id = 10
+        for bad_id in invalid_job_ids:
+            for tool_name, extra_args in (
+                ("actions_update_job", {"enabled": False}),
+                ("actions_run_job", {}),
+            ):
+                res = process_mcp_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rpc_id,
+                        "method": "tools/call",
+                        "params": {
+                            "name": tool_name,
+                            "arguments": {"job_id": bad_id, **extra_args},
+                        },
+                    },
+                    client=spy,  # type: ignore[arg-type]
+                    base_url="",
+                    headers=auth_headers,
+                )
+                rpc_id += 1
+                assert res is not None
+                assert res["result"]["isError"] is True, f"{tool_name} accepted {bad_id!r}"
+                err_body = json.loads(res["result"]["content"][0]["text"])
+                assert err_body == {"error": "Invalid job_id."}
+
+        # No HTTP requests should have been dispatched for any invalid job_id
+        assert spy.calls == []
+
+        # Valid job_<hex> ID still routes to /api/actions/jobs/{job_id}
+        updated = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 100,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_update_job",
+                    "arguments": {"job_id": valid_job_id, "enabled": False},
+                },
+            },
+            client=spy,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert updated is not None
+        assert updated["result"]["isError"] is False
+        assert json.loads(updated["result"]["content"][0]["text"])["enabled"] is False
+        assert spy.calls == [("PATCH", f"/api/actions/jobs/{valid_job_id}")]
+
+        # Valid nonexistent job_<hex> ID routes to /api/actions/jobs/{job_id} and returns 404 (not traversal)
+        not_found = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 101,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_update_job",
+                    "arguments": {"job_id": "job_000000000000", "enabled": False},
+                },
+            },
+            client=spy,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert not_found is not None
+        assert not_found["result"]["isError"] is True
+        assert spy.calls[-1] == ("PATCH", "/api/actions/jobs/job_000000000000")
+

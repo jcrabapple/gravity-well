@@ -51,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -81,6 +80,7 @@ import us.snakepit.gravitywell.theme.GravityWellColors
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
 
@@ -306,14 +306,7 @@ fun AgentStudioSheet(
         )
     }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumWell,
-        unfocusedContainerColor = colors.stratumWell,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-    )
+    val fieldColors = gravityWellOutlinedTextFieldColors()
 
     val modelFamilies = remember(availableModels) {
         val base = availableModels.map { it.family.ifBlank { it.modelId }.trim() }

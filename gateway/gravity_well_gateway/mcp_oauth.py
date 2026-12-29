@@ -6,11 +6,14 @@ import base64
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
+import ipaddress
 import secrets
+import socket
 import time
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
+import httpcore
 import httpx
 
 from .config import (
@@ -26,6 +29,8 @@ ANTIGRAVITY_CIMD_CLIENT_ID = "https://antigravity.google/oauth/client-metadata.j
 ANTIGRAVITY_OAUTH_REDIRECT_URI = "https://antigravity.google/oauth-callback"
 PENDING_FLOW_TTL_SECONDS = 900.0  # 15 minutes
 OAUTH_HTTP_TIMEOUT_SECONDS = 15.0
+MAX_OAUTH_REDIRECTS = 5
+_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 
 
 @dataclass
@@ -55,12 +60,170 @@ def _generate_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def _validate_http_url(raw: str, label: str) -> str:
+def _is_globally_routable_ip(ip_raw: str) -> bool:
+    """Return True iff ip_raw parses as a globally routable unicast IP address."""
+    try:
+        ip = ipaddress.ip_address(ip_raw.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+        or not ip.is_global
+    ):
+        return False
+    return True
+
+
+def _resolve_and_validate_host(
+    hostname: str,
+    port: int,
+    *,
+    label: str,
+    allow_unresolvable: bool = False,
+) -> list[str]:
+    """Resolve hostname and ensure every resulting IP address is globally routable."""
+    clean_host = (hostname or "").strip()
+    if not clean_host:
+        raise GatewayError(422, "validation_error", f"Invalid {label} URL: missing hostname.")
+
+    host_lower = clean_host.rstrip(".").lower()
+    if host_lower == "localhost" or host_lower.endswith(".localhost"):
+        raise GatewayError(
+            422,
+            "validation_error",
+            f"Blocked {label} URL: local hostnames are not allowed.",
+        )
+
+    # Check IP literal directly without DNS resolution.
+    try:
+        ipaddress.ip_address(clean_host.split("%", 1)[0])
+    except ValueError:
+        pass
+    else:
+        if not _is_globally_routable_ip(clean_host):
+            raise GatewayError(
+                422,
+                "validation_error",
+                f"Blocked {label} URL: target address is not globally routable.",
+            )
+        return [clean_host.split("%", 1)[0]]
+
+    try:
+        infos = socket.getaddrinfo(clean_host, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        if allow_unresolvable:
+            return []
+        raise GatewayError(
+            422,
+            "validation_error",
+            f"Could not resolve host for {label} URL.",
+        ) from exc
+
+    resolved_ips: list[str] = []
+    for _family, _socktype, _proto, _canonname, sockaddr in infos:
+        ip_str = str(sockaddr[0])
+        if not _is_globally_routable_ip(ip_str):
+            raise GatewayError(
+                422,
+                "validation_error",
+                f"Blocked {label} URL: resolved address is not globally routable.",
+            )
+        if ip_str not in resolved_ips:
+            resolved_ips.append(ip_str)
+
+    if not resolved_ips:
+        if allow_unresolvable:
+            return []
+        raise GatewayError(
+            422,
+            "validation_error",
+            f"Could not resolve host for {label} URL.",
+        )
+
+    return resolved_ips
+
+
+def _validate_outbound_url(
+    raw: str,
+    label: str,
+    *,
+    allow_insecure_http: bool = False,
+    allow_unresolvable: bool = False,
+) -> str:
+    """Validate an outbound MCP OAuth URL for scheme, structure, and globally routable target IPs."""
     cleaned = (raw or "").strip()
     parsed = urlparse(cleaned)
-    if parsed.scheme not in ("https", "http") or not parsed.netloc:
-        raise GatewayError(422, "validation_error", f"Invalid {label} URL.")
+    allowed_schemes = ("https", "http") if allow_insecure_http else ("https",)
+    if parsed.scheme not in allowed_schemes or not parsed.netloc or not parsed.hostname:
+        raise GatewayError(
+            422,
+            "validation_error",
+            f"Invalid {label} URL: must be a valid HTTPS URL.",
+        )
+    if parsed.username is not None or parsed.password is not None:
+        raise GatewayError(
+            422,
+            "validation_error",
+            f"Invalid {label} URL: embedded credentials are not allowed.",
+        )
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise GatewayError(422, "validation_error", f"Invalid {label} URL: invalid port.") from exc
+
+    _resolve_and_validate_host(
+        parsed.hostname,
+        port,
+        label=label,
+        allow_unresolvable=allow_unresolvable,
+    )
     return cleaned
+
+
+class _ValidatedNetworkBackend(httpcore.AnyIOBackend):
+    """AnyIO network backend that resolves and validates target IPs immediately before connecting."""
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        resolved_ips = _resolve_and_validate_host(host, port, label="outbound OAuth connection")
+        last_exc: Exception | None = None
+        for ip_str in resolved_ips:
+            try:
+                return await super().connect_tcp(
+                    host=ip_str,
+                    port=port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as exc:
+                last_exc = exc
+                continue
+        if last_exc is not None:
+            raise last_exc
+        raise httpcore.ConnectError(f"Failed to connect to {host}:{port}")
+
+
+class _SafeAsyncHTTPTransport(httpx.AsyncHTTPTransport):
+    """httpx AsyncHTTPTransport backed by _ValidatedNetworkBackend to prevent DNS rebinding."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs.setdefault("trust_env", False)
+        super().__init__(**kwargs)
+        self._pool._network_backend = _ValidatedNetworkBackend()
 
 
 def _extract_www_authenticate_resource_metadata(header_val: str) -> str | None:
@@ -139,8 +302,63 @@ class McpOAuthManager:
             return self._http_client_factory()
         return httpx.AsyncClient(
             timeout=OAUTH_HTTP_TIMEOUT_SECONDS,
-            follow_redirects=True,
+            follow_redirects=False,
+            trust_env=False,
+            transport=_SafeAsyncHTTPTransport(),
             headers={"Accept": "application/json"},
+        )
+
+    @staticmethod
+    def _is_mock_client(client: httpx.AsyncClient) -> bool:
+        return isinstance(getattr(client, "_transport", None), httpx.MockTransport)
+
+    async def _request(
+        self,
+        client: httpx.AsyncClient,
+        method: str,
+        url: str,
+        *,
+        label: str,
+        allow_redirects: bool,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        """Issue an outbound OAuth HTTP request with URL/IP validation and safe redirect handling."""
+        allow_unresolvable = self._is_mock_client(client)
+        current_url = _validate_outbound_url(url, label, allow_unresolvable=allow_unresolvable)
+
+        for hop in range(MAX_OAUTH_REDIRECTS + 1):
+            resp = await client.request(method, current_url, follow_redirects=False, **kwargs)
+            if resp.status_code not in _REDIRECT_STATUS_CODES:
+                return resp
+
+            location = resp.headers.get("location")
+            if not location:
+                return resp
+
+            await resp.aclose()
+            if not allow_redirects:
+                raise GatewayError(
+                    422,
+                    "validation_error",
+                    f"Redirects are not allowed for {label} requests.",
+                )
+            if hop >= MAX_OAUTH_REDIRECTS:
+                raise GatewayError(
+                    502,
+                    "acp_upstream_error",
+                    f"Too many redirects while fetching {label}.",
+                )
+            next_url = urljoin(current_url, location.strip())
+            current_url = _validate_outbound_url(
+                next_url,
+                f"{label} redirect",
+                allow_unresolvable=allow_unresolvable,
+            )
+
+        raise GatewayError(
+            502,
+            "acp_upstream_error",
+            f"Too many redirects while fetching {label}.",
         )
 
     def _prune_pending(self) -> None:
@@ -234,20 +452,38 @@ class McpOAuthManager:
         server_url: str,
     ) -> tuple[dict[str, Any], list[str], str]:
         """Discover Protected Resource Metadata (RFC 9728) and Authorization Server Metadata (RFC 8414 / OIDC)."""
+        allow_unresolvable = self._is_mock_client(client)
         parsed = urlparse(server_url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
         path_suffix = parsed.path.rstrip("/")
 
         prm_candidates: list[str] = []
         # Optional quick probe to catch WWW-Authenticate: Bearer resource_metadata="..."
+        probe: httpx.Response | None = None
         try:
-            probe = await client.get(server_url, headers={"Accept": "application/json, text/event-stream"})
+            probe = await self._request(
+                client,
+                "GET",
+                server_url,
+                label="MCP server",
+                allow_redirects=True,
+                headers={"Accept": "application/json, text/event-stream"},
+            )
+        except httpx.HTTPError:
+            probe = None
+
+        if probe is not None:
             www_auth = probe.headers.get("www-authenticate", "")
             hinted = _extract_www_authenticate_resource_metadata(www_auth)
             if hinted:
-                prm_candidates.append(urljoin(server_url, hinted))
-        except httpx.HTTPError:
-            pass
+                hinted_url = urljoin(str(probe.url), hinted)
+                prm_candidates.append(
+                    _validate_outbound_url(
+                        hinted_url,
+                        "resource_metadata",
+                        allow_unresolvable=allow_unresolvable,
+                    )
+                )
 
         if path_suffix:
             prm_candidates.append(f"{origin}/.well-known/oauth-protected-resource{path_suffix}")
@@ -263,7 +499,13 @@ class McpOAuthManager:
                 continue
             seen_prm.add(url)
             try:
-                resp = await client.get(url)
+                resp = await self._request(
+                    client,
+                    "GET",
+                    url,
+                    label="resource_metadata",
+                    allow_redirects=True,
+                )
             except httpx.HTTPError:
                 continue
             if resp.status_code == 200:
@@ -276,7 +518,15 @@ class McpOAuthManager:
                         resource_url = data["resource"].strip()
                     raw_servers = data.get("authorization_servers")
                     if isinstance(raw_servers, list):
-                        auth_server_urls.extend(str(s).strip() for s in raw_servers if isinstance(s, str) and s.strip())
+                        for s in raw_servers:
+                            if isinstance(s, str) and s.strip():
+                                auth_server_urls.append(
+                                    _validate_outbound_url(
+                                        s.strip(),
+                                        "authorization_servers",
+                                        allow_unresolvable=allow_unresolvable,
+                                    )
+                                )
                     raw_scopes = data.get("scopes_supported")
                     if isinstance(raw_scopes, list):
                         discovered_scopes = [str(s).strip() for s in raw_scopes if isinstance(s, str) and s.strip()]
@@ -305,7 +555,13 @@ class McpOAuthManager:
                     continue
                 seen_as.add(cand)
                 try:
-                    resp = await client.get(cand)
+                    resp = await self._request(
+                        client,
+                        "GET",
+                        cand,
+                        label="authorization_server metadata",
+                        allow_redirects=True,
+                    )
                 except httpx.HTTPError:
                     continue
                 if resp.status_code == 200:
@@ -345,23 +601,37 @@ class McpOAuthManager:
     ) -> dict[str, Any]:
         self._prune_pending()
         _root, entry = self._get_http_server_entry(server_name)
-        server_url = _validate_http_url(str(entry.get("serverUrl") or entry.get("url")), "MCP server")
 
         manual_block = entry.get("oauth") if isinstance(entry.get("oauth"), dict) else {}
         eff_client_id = (client_id or "").strip() or str(manual_block.get("clientId") or "").strip() or None
         eff_client_secret = (client_secret or "").strip() or str(manual_block.get("clientSecret") or "").strip() or None
 
-        if client_id and client_id.strip():
-            self.save_manual_oauth_credentials(
-                server_name,
-                client_id=eff_client_id,
-                client_secret=eff_client_secret,
+        async with self._new_client() as client:
+            allow_unresolvable = self._is_mock_client(client)
+            server_url = _validate_outbound_url(
+                str(entry.get("serverUrl") or entry.get("url")),
+                "MCP server",
+                allow_unresolvable=allow_unresolvable,
             )
 
-        async with self._new_client() as client:
+            if client_id and client_id.strip():
+                self.save_manual_oauth_credentials(
+                    server_name,
+                    client_id=eff_client_id,
+                    client_secret=eff_client_secret,
+                )
+
             as_meta, discovered_scopes, resource_url = await self._discover_oauth_metadata(client, server_url)
-            auth_endpoint = _validate_http_url(str(as_meta["authorization_endpoint"]), "authorization_endpoint")
-            token_endpoint = _validate_http_url(str(as_meta["token_endpoint"]), "token_endpoint")
+            auth_endpoint = _validate_outbound_url(
+                str(as_meta["authorization_endpoint"]),
+                "authorization_endpoint",
+                allow_unresolvable=allow_unresolvable,
+            )
+            token_endpoint = _validate_outbound_url(
+                str(as_meta["token_endpoint"]),
+                "token_endpoint",
+                allow_unresolvable=allow_unresolvable,
+            )
 
             registration_method = "manual"
             if not eff_client_id:
@@ -369,7 +639,11 @@ class McpOAuthManager:
                     eff_client_id = ANTIGRAVITY_CIMD_CLIENT_ID
                     registration_method = "cimd"
                 elif isinstance(as_meta.get("registration_endpoint"), str) and as_meta["registration_endpoint"].strip():
-                    reg_url = _validate_http_url(str(as_meta["registration_endpoint"]), "registration_endpoint")
+                    reg_url = _validate_outbound_url(
+                        str(as_meta["registration_endpoint"]),
+                        "registration_endpoint",
+                        allow_unresolvable=allow_unresolvable,
+                    )
                     reg_payload = {
                         "client_name": "Gravity Well (Antigravity)",
                         "client_uri": "https://antigravity.google",
@@ -379,7 +653,14 @@ class McpOAuthManager:
                         "token_endpoint_auth_method": "none",
                     }
                     try:
-                        reg_resp = await client.post(reg_url, json=reg_payload)
+                        reg_resp = await self._request(
+                            client,
+                            "POST",
+                            reg_url,
+                            label="registration_endpoint",
+                            allow_redirects=False,
+                            json=reg_payload,
+                        )
                     except httpx.HTTPError as exc:
                         raise GatewayError(
                             502,
@@ -516,8 +797,12 @@ class McpOAuthManager:
 
         async with self._new_client() as client:
             try:
-                resp = await client.post(
+                resp = await self._request(
+                    client,
+                    "POST",
                     flow.token_endpoint,
+                    label="token_endpoint",
+                    allow_redirects=False,
                     data=form_data,
                     headers={"Accept": "application/json"},
                 )
@@ -611,8 +896,12 @@ class McpOAuthManager:
 
         async with self._new_client() as client:
             try:
-                resp = await client.post(
+                resp = await self._request(
+                    client,
+                    "POST",
                     str(rec["token_endpoint"]),
+                    label="token_endpoint",
+                    allow_redirects=False,
                     data=form_data,
                     headers={"Accept": "application/json"},
                 )

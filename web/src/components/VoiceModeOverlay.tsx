@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { PendingPermission } from '../api/types';
+import { IconButton } from './IconButton';
 import {
   getSpeechRecognitionCtor,
   isDestructivePermission,
@@ -365,12 +366,12 @@ export function VoiceModeOverlay({
       {/* Compact Header Strip (always visible; non-blocking so user can read chat & approvals) */}
       <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-stratum-raised/70 border-b border-hairline">
         <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
+          <IconButton
+            size="sm"
             onClick={handleOrbTap}
             disabled={voiceState === 'unsupported'}
-            title="Tap to speak or interrupt"
-            className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 transition-all ${
+            label="Tap to speak or interrupt"
+            className={`w-8 h-8 rounded-full border shrink-0 transition-all ${
               voiceState === 'listening'
                 ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan animate-pulse'
                 : voiceState === 'speaking'
@@ -387,7 +388,7 @@ export function VoiceModeOverlay({
             ) : (
               <Mic className="w-4 h-4" />
             )}
-          </button>
+          </IconButton>
 
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -428,42 +429,45 @@ export function VoiceModeOverlay({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
+          <IconButton
+            size="sm"
             onClick={handleToggleMicMute}
-            title={micMuted ? 'Unmute microphone' : 'Mute microphone'}
-            className={`w-8 h-8 rounded-full border flex items-center justify-center ${
+            label={micMuted ? 'Unmute microphone' : 'Mute microphone'}
+            aria-pressed={micMuted}
+            className={`w-8 h-8 rounded-full border ${
               micMuted
                 ? 'bg-signal-amber-dim border-signal-amber/50 text-signal-amber'
                 : 'bg-stratum-base border-hairline text-ink-secondary hover:text-ink-primary'
             }`}
           >
             {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-          </button>
+          </IconButton>
 
           {isSpeechSynthesisSupported() && (
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               onClick={handleToggleAgentMute}
-              title={agentMuted ? 'Unmute agent voice' : 'Mute agent voice'}
-              className={`w-8 h-8 rounded-full border flex items-center justify-center ${
+              label={agentMuted ? 'Unmute agent voice' : 'Mute agent voice'}
+              aria-pressed={agentMuted}
+              className={`w-8 h-8 rounded-full border ${
                 agentMuted
                   ? 'bg-signal-amber-dim border-signal-amber/50 text-signal-amber'
                   : 'bg-stratum-base border-hairline text-ink-secondary hover:text-ink-primary'
               }`}
             >
               {agentMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
+            </IconButton>
           )}
 
-          <button
-            type="button"
+          <IconButton
+            size="sm"
             onClick={() => setMinimized((m) => !m)}
-            aria-label={minimized ? 'Expand voice panel' : 'Minimize voice panel'}
-            className="w-8 h-8 rounded-full bg-stratum-base border border-hairline flex items-center justify-center text-ink-secondary hover:text-ink-primary"
+            label={minimized ? 'Expand voice panel' : 'Minimize voice panel'}
+            aria-expanded={!minimized}
+            className="w-8 h-8 rounded-full bg-stratum-base border border-hairline text-ink-secondary hover:text-ink-primary"
           >
             {minimized ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
+          </IconButton>
 
           <button
             type="button"

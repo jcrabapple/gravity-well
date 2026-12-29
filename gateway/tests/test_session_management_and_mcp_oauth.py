@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import json
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+import pytest
 from starlette.testclient import TestClient
 
 from conftest import SandboxEnv, seed_summaries_db
-from gravity_well_gateway.config import GatewayConfig
+from gravity_well_gateway.config import GatewayConfig, GatewayError
 from gravity_well_gateway.main import create_app
+from gravity_well_gateway.mcp_oauth import (
+    _ValidatedNetworkBackend,
+    _validate_outbound_url,
+)
 from test_ecosystem import _install_ecosystem_agy_shim
 
 
@@ -293,3 +301,449 @@ def test_mcp_oauth_cimd_pkce_refresh_and_sign_out(
         assert so_r.json()["authenticated"] is False
         on_disk3 = json.loads((sandbox.gemini_dir / "config" / "mcp_config.json").read_text(encoding="utf-8"))
         assert "Authorization" not in on_disk3["mcpServers"]["linear-mcp"].get("headers", {})
+
+
+def _write_mcp_server_entry(sandbox: SandboxEnv, name: str, url: str) -> None:
+    cfg_path = sandbox.gemini_dir / "config" / "mcp_config.json"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    root = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+    servers = dict(root.get("mcpServers") or {})
+    servers[name] = {"serverUrl": url}
+    root["mcpServers"] = servers
+    cfg_path.write_text(json.dumps(root), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "blocked_url",
+    [
+        "https://127.0.0.1/prm",
+        "https://[::1]/prm",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://10.0.0.1/prm",
+        "https://172.16.0.1/prm",
+        "https://192.168.1.1/prm",
+        "https://[::ffff:127.0.0.1]/prm",
+        "https://[::ffff:169.254.169.254]/prm",
+        "https://localhost/prm",
+        "http://93.184.216.34/prm",
+        "https://user:pass@93.184.216.34/prm",
+    ],
+)
+def test_validate_outbound_url_blocks_non_global_and_insecure_targets(blocked_url: str) -> None:
+    with pytest.raises(GatewayError) as exc_info:
+        _validate_outbound_url(blocked_url, "test_target")
+    assert exc_info.value.status == 422
+    assert exc_info.value.code == "validation_error"
+
+
+def test_mcp_oauth_ssrf_local_loopback_servers_blocked_with_real_httpx(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+) -> None:
+    """End-to-end verification with real loopback listeners and real httpx.AsyncClient."""
+    internal_hits: list[str] = []
+    mcp_hits: list[str] = []
+
+    class InternalHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def do_GET(self) -> None:
+            internal_hits.append(f"GET {self.path}")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            body = json.dumps(
+                {
+                    "authorization_servers": [f"http://127.0.0.1:{self.server.server_port}"],
+                    "authorization_endpoint": f"http://127.0.0.1:{self.server.server_port}/authorize",
+                    "token_endpoint": f"http://127.0.0.1:{self.server.server_port}/token",
+                    "registration_endpoint": f"http://127.0.0.1:{self.server.server_port}/ssrf-dcr-canary",
+                }
+            ).encode("utf-8")
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            internal_hits.append(f"POST {self.path}")
+            self.send_response(201)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"client_id":"ssrf-client"}')
+
+    internal_srv = ThreadingHTTPServer(("127.0.0.1", 0), InternalHandler)
+    internal_port = internal_srv.server_port
+
+    class McpHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def do_GET(self) -> None:
+            mcp_hits.append(f"GET {self.path}")
+            self.send_response(401)
+            self.send_header(
+                "WWW-Authenticate",
+                f'Bearer resource_metadata="http://127.0.0.1:{internal_port}/ssrf-prm-canary"',
+            )
+            self.end_headers()
+
+    mcp_srv = ThreadingHTTPServer(("127.0.0.1", 0), McpHandler)
+    mcp_port = mcp_srv.server_port
+
+    t_internal = threading.Thread(target=internal_srv.serve_forever, daemon=True)
+    t_mcp = threading.Thread(target=mcp_srv.serve_forever, daemon=True)
+    t_internal.start()
+    t_mcp.start()
+    try:
+        _write_mcp_server_entry(sandbox, "ssrf-test", f"http://127.0.0.1:{mcp_port}/mcp")
+        app = create_app(config=GatewayConfig.from_env())
+        with TestClient(app) as tc:
+            resp = tc.post("/api/ecosystem/mcp/ssrf-test/oauth/start", headers=auth_headers, json={})
+        assert resp.status_code == 422
+        assert internal_hits == []
+        assert mcp_hits == []
+    finally:
+        mcp_srv.shutdown()
+        internal_srv.shutdown()
+        mcp_srv.server_close()
+        internal_srv.server_close()
+
+
+@pytest.mark.parametrize(
+    "ssrf_target",
+    [
+        "https://127.0.0.1/ssrf-prm",
+        "https://[::1]/ssrf-prm",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://10.0.0.1/ssrf-prm",
+        "https://192.168.1.50/ssrf-prm",
+        "https://[::ffff:127.0.0.1]/ssrf-prm",
+        "http://127.0.0.1:8080/ssrf-prm",
+    ],
+)
+def test_mcp_oauth_blocks_ssrf_in_www_authenticate_resource_metadata(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+    ssrf_target: str,
+) -> None:
+    requested_urls: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested_urls.append(url)
+        if url == "https://mcp.example.test/api/mcp":
+            return httpx.Response(
+                401,
+                headers={"WWW-Authenticate": f'Bearer resource_metadata="{ssrf_target}"'},
+            )
+        return httpx.Response(500)
+
+    _write_mcp_server_entry(sandbox, "ssrf-prm", "https://mcp.example.test/api/mcp")
+    app = create_app(config=GatewayConfig.from_env())
+    with TestClient(app) as tc:
+        app.state.ecosystem.oauth._http_client_factory = lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(_handler)
+        )
+        resp = tc.post("/api/ecosystem/mcp/ssrf-prm/oauth/start", headers=auth_headers, json={})
+
+    assert resp.status_code == 422
+    assert requested_urls == ["https://mcp.example.test/api/mcp"]
+
+
+@pytest.mark.parametrize(
+    "ssrf_issuer",
+    [
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://169.254.169.254",
+        "https://10.20.30.40",
+        "https://192.168.0.10",
+        "https://[::ffff:10.0.0.1]",
+    ],
+)
+def test_mcp_oauth_blocks_ssrf_in_authorization_servers(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+    ssrf_issuer: str,
+) -> None:
+    requested_urls: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested_urls.append(url)
+        if url == "https://mcp.example.test/api/mcp":
+            return httpx.Response(401)
+        if url == "https://mcp.example.test/.well-known/oauth-protected-resource/api/mcp":
+            return httpx.Response(
+                200,
+                json={
+                    "resource": "https://mcp.example.test/api/mcp",
+                    "authorization_servers": [ssrf_issuer],
+                },
+            )
+        return httpx.Response(500)
+
+    _write_mcp_server_entry(sandbox, "ssrf-as", "https://mcp.example.test/api/mcp")
+    app = create_app(config=GatewayConfig.from_env())
+    with TestClient(app) as tc:
+        app.state.ecosystem.oauth._http_client_factory = lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(_handler)
+        )
+        resp = tc.post("/api/ecosystem/mcp/ssrf-as/oauth/start", headers=auth_headers, json={})
+
+    assert resp.status_code == 422
+    assert all(ssrf_issuer not in u for u in requested_urls)
+
+
+@pytest.mark.parametrize(
+    "endpoint_field,ssrf_endpoint",
+    [
+        ("registration_endpoint", "https://127.0.0.1/register"),
+        ("registration_endpoint", "https://[::1]/register"),
+        ("registration_endpoint", "https://169.254.169.254/register"),
+        ("registration_endpoint", "https://10.0.0.5/register"),
+        ("token_endpoint", "https://127.0.0.1/token"),
+        ("token_endpoint", "https://[::1]/token"),
+        ("token_endpoint", "https://169.254.169.254/token"),
+        ("token_endpoint", "https://192.168.1.5/token"),
+    ],
+)
+def test_mcp_oauth_blocks_ssrf_in_registration_and_token_endpoints(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+    endpoint_field: str,
+    ssrf_endpoint: str,
+) -> None:
+    requested_urls: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested_urls.append(url)
+        if url == "https://mcp.example.test/api/mcp":
+            return httpx.Response(401)
+        if url == "https://mcp.example.test/.well-known/oauth-protected-resource/api/mcp":
+            return httpx.Response(
+                200,
+                json={"authorization_servers": ["https://auth.example.test"]},
+            )
+        if url == "https://auth.example.test/.well-known/oauth-authorization-server":
+            meta: dict[str, Any] = {
+                "issuer": "https://auth.example.test",
+                "authorization_endpoint": "https://auth.example.test/authorize",
+                "token_endpoint": "https://auth.example.test/token",
+                "registration_endpoint": "https://auth.example.test/register",
+            }
+            meta[endpoint_field] = ssrf_endpoint
+            return httpx.Response(200, json=meta)
+        return httpx.Response(500)
+
+    _write_mcp_server_entry(sandbox, "ssrf-ep", "https://mcp.example.test/api/mcp")
+    app = create_app(config=GatewayConfig.from_env())
+    with TestClient(app) as tc:
+        app.state.ecosystem.oauth._http_client_factory = lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(_handler)
+        )
+        resp = tc.post("/api/ecosystem/mcp/ssrf-ep/oauth/start", headers=auth_headers, json={})
+
+    assert resp.status_code == 422
+    assert ssrf_endpoint not in requested_urls
+
+
+@pytest.mark.parametrize(
+    "redirect_target",
+    [
+        "https://127.0.0.1/internal",
+        "https://[::1]/internal",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://10.0.0.1/internal",
+        "https://[::ffff:127.0.0.1]/internal",
+        "http://93.184.216.34/downgrade",
+    ],
+)
+def test_mcp_oauth_blocks_302_redirect_to_internal_or_insecure_target(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+    redirect_target: str,
+) -> None:
+    requested_urls: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested_urls.append(url)
+        if url == "https://mcp.example.test/api/mcp":
+            return httpx.Response(302, headers={"Location": redirect_target})
+        return httpx.Response(500)
+
+    _write_mcp_server_entry(sandbox, "ssrf-redir", "https://mcp.example.test/api/mcp")
+    app = create_app(config=GatewayConfig.from_env())
+    with TestClient(app) as tc:
+        app.state.ecosystem.oauth._http_client_factory = lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(_handler),
+            follow_redirects=True,  # Even if caller sets True, _request must force False
+        )
+        resp = tc.post("/api/ecosystem/mcp/ssrf-redir/oauth/start", headers=auth_headers, json={})
+
+    assert resp.status_code == 422
+    assert requested_urls == ["https://mcp.example.test/api/mcp"]
+
+
+def test_mcp_oauth_allows_valid_https_redirect_on_discovery_and_blocks_post_redirects(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+) -> None:
+    requested_urls: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested_urls.append(f"{request.method} {url}")
+        if url == "https://mcp.example.test/api/mcp":
+            return httpx.Response(
+                302,
+                headers={"Location": "https://mcp-cdn.example.test/api/mcp"},
+            )
+        if url == "https://mcp-cdn.example.test/api/mcp":
+            return httpx.Response(
+                401,
+                headers={
+                    "WWW-Authenticate": 'Bearer resource_metadata="https://mcp-cdn.example.test/.well-known/oauth-protected-resource"'
+                },
+            )
+        if url == "https://mcp-cdn.example.test/.well-known/oauth-protected-resource":
+            return httpx.Response(
+                200,
+                json={"authorization_servers": ["https://auth.example.test"]},
+            )
+        if url == "https://auth.example.test/.well-known/oauth-authorization-server":
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": "https://auth.example.test",
+                    "authorization_endpoint": "https://auth.example.test/authorize",
+                    "token_endpoint": "https://auth.example.test/token",
+                    "registration_endpoint": "https://auth.example.test/register",
+                },
+            )
+        if url == "https://auth.example.test/register":
+            # Redirect on DCR POST must be rejected even if target is HTTPS
+            return httpx.Response(302, headers={"Location": "https://evil.example.test/steal"})
+        return httpx.Response(404)
+
+    _write_mcp_server_entry(sandbox, "redir-post", "https://mcp.example.test/api/mcp")
+    app = create_app(config=GatewayConfig.from_env())
+    with TestClient(app) as tc:
+        app.state.ecosystem.oauth._http_client_factory = lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(_handler)
+        )
+        resp = tc.post("/api/ecosystem/mcp/redir-post/oauth/start", headers=auth_headers, json={})
+
+    assert resp.status_code == 422
+    assert "GET https://mcp-cdn.example.test/api/mcp" in requested_urls
+    assert "POST https://auth.example.test/register" in requested_urls
+    assert all("evil.example.test" not in u for u in requested_urls)
+
+
+def test_mcp_oauth_refresh_blocks_internal_token_endpoint_and_post_redirect(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+) -> None:
+    requested_urls: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        if str(request.url) == "https://auth.example.test/token":
+            return httpx.Response(302, headers={"Location": "https://127.0.0.1/token"})
+        return httpx.Response(500)
+
+    _write_mcp_server_entry(sandbox, "refresh-ssrf", "https://mcp.example.test/api/mcp")
+    state_path = sandbox.config_dir / "mcp_oauth_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Stored token_endpoint pointing directly to internal metadata IP
+    state_path.write_text(
+        json.dumps(
+            {
+                "refresh-ssrf": {
+                    "authenticated": True,
+                    "server_url": "https://mcp.example.test/api/mcp",
+                    "token_endpoint": "https://169.254.169.254/latest/meta-data/",
+                    "client_id": "cid",
+                    "refresh_token": "rtok",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    app = create_app(config=GatewayConfig.from_env())
+    with TestClient(app) as tc:
+        app.state.ecosystem.oauth._http_client_factory = lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(_handler)
+        )
+        resp1 = tc.post("/api/ecosystem/mcp/refresh-ssrf/oauth/refresh", headers=auth_headers)
+        assert resp1.status_code == 422
+        assert requested_urls == []
+
+        # 2. Stored token_endpoint returning 302 redirect to loopback
+        state_path.write_text(
+            json.dumps(
+                {
+                    "refresh-ssrf": {
+                        "authenticated": True,
+                        "server_url": "https://mcp.example.test/api/mcp",
+                        "token_endpoint": "https://auth.example.test/token",
+                        "client_id": "cid",
+                        "refresh_token": "rtok",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        resp2 = tc.post("/api/ecosystem/mcp/refresh-ssrf/oauth/refresh", headers=auth_headers)
+        assert resp2.status_code == 422
+        assert requested_urls == ["https://auth.example.test/token"]
+
+
+def test_mcp_oauth_blocks_hostname_resolving_to_private_ip_and_dns_rebinding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify DNS resolution checks and connection-time DNS rebinding protection."""
+    import asyncio
+
+    # 1. Hostname resolving to RFC1918 / loopback / link-local is rejected
+    for ip_addr, family in [
+        ("127.0.0.1", socket.AF_INET),
+        ("::1", socket.AF_INET6),
+        ("169.254.169.254", socket.AF_INET),
+        ("10.0.0.1", socket.AF_INET),
+        ("::ffff:127.0.0.1", socket.AF_INET6),
+    ]:
+        sockaddr = (ip_addr, 443) if family == socket.AF_INET else (ip_addr, 443, 0, 0)
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda host, port, type=0, _f=family, _s=sockaddr: [(_f, socket.SOCK_STREAM, 6, "", _s)],
+        )
+        with pytest.raises(GatewayError) as exc_info:
+            _validate_outbound_url("https://rebind.example.com/mcp", "MCP server")
+        assert exc_info.value.status == 422
+
+    # 2. DNS rebinding: first resolution returns public IP, connection-time resolution returns 127.0.0.1
+    call_count = 0
+
+    def _rebinding_getaddrinfo(host: str, port: int, type: int = 0) -> list[Any]:  # noqa: A002
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _rebinding_getaddrinfo)
+
+    # Pre-flight validation sees public IP and passes
+    assert _validate_outbound_url("https://rebind.example.com/mcp", "MCP server") == "https://rebind.example.com/mcp"
+
+    # Connection-time backend re-resolves and blocks the rebound loopback IP before opening any socket
+    backend = _ValidatedNetworkBackend()
+    with pytest.raises(GatewayError) as exc_info:
+        asyncio.run(backend.connect_tcp("rebind.example.com", 443))
+    assert exc_info.value.status == 422
+    assert call_count == 2
+

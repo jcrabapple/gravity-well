@@ -149,7 +149,7 @@ class SleepInhibitor:
         if callable(wait_fn):
             try:
                 await asyncio.wait_for(wait_fn(), timeout=2.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 try:
                     proc.kill()
                 except Exception:

@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.ui.console
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -11,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -119,6 +121,7 @@ data class SessionConsoleUiState(
     val isLoadingSubagentTranscript: Boolean = false,
     val isSubmittingPrompt: Boolean = false,
     val errorBanner: String? = null,
+    val voiceRecoveryBanner: VoiceRecoveryBannerState? = null,
     val scrollToBottomToken: Long = 0L,
 )
 
@@ -136,6 +139,7 @@ class SessionConsoleController(
     private val draftPersistDebounceMs: Long = if (fileSearchDebounceMs == 0L) 0L else 250L,
     private val nowIso: () -> String = { Instant.now().toString() },
     private val onStaleApprovalsCleared: (sessionId: String, staleRequestIds: List<String>) -> Unit = { _, _ -> },
+    applicationContext: Context? = null,
 ) {
     private val _state = MutableStateFlow(
         SessionConsoleUiState(
@@ -144,6 +148,18 @@ class SessionConsoleController(
         ),
     )
     val state: StateFlow<SessionConsoleUiState> = _state.asStateFlow()
+
+    private val _voiceState = MutableStateFlow(VoiceModeUiState())
+    val voiceState: StateFlow<VoiceModeUiState> = _voiceState.asStateFlow()
+
+    private var appContext: Context? = applicationContext?.applicationContext
+    private var voiceEngine: AndroidVoiceEngine? = null
+    private var voiceStateJob: Job? = null
+    private var voiceAutoSpeakJob: Job? = null
+    private var dictationBaseDraft: String = ""
+    private var lastSpokenProseId: String? = null
+    private var lastSpokenPermId: String? = null
+    private var voiceNoticeEmittedForCall: Boolean = false
 
     private var atFileSearchJob: Job? = null
     private var codeSearchJob: Job? = null
@@ -924,6 +940,243 @@ class SessionConsoleController(
         }
     }
 
+    // ── Hoisted Voice Engine & Recovery Banner ───────────────────────────────
+
+    fun bindApplicationContext(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    fun dismissVoiceRecoveryBanner() {
+        _state.update { it.copy(voiceRecoveryBanner = null) }
+    }
+
+    fun onMicPermissionDenied(
+        mode: VoiceRecoveryMode,
+        shouldShowRationale: Boolean,
+    ) {
+        val banner = if (shouldShowRationale) {
+            VoiceRecoveryBannerState(
+                message = VoiceErrorMapper.PERMISSION_REQUIRED_MESSAGE,
+                action = VoiceRecoveryAction.RETRY,
+                mode = mode,
+                actionLabel = "Try again",
+            )
+        } else {
+            VoiceRecoveryBannerState(
+                message = VoiceErrorMapper.PERMISSION_REQUIRED_MESSAGE,
+                action = VoiceRecoveryAction.OPEN_SETTINGS,
+                mode = mode,
+                actionLabel = "Open Settings",
+            )
+        }
+        _state.update { it.copy(voiceRecoveryBanner = banner) }
+    }
+
+    private fun ensureVoiceEngine(): AndroidVoiceEngine? {
+        voiceEngine?.let { return it }
+        val ctx = appContext ?: return null
+        var engineRef: AndroidVoiceEngine? = null
+        val created = AndroidVoiceEngine(
+            context = ctx,
+            onDictationPartial = { partial ->
+                val merged = if (dictationBaseDraft.isBlank()) partial else "${dictationBaseDraft.trimEnd()} $partial"
+                updateDraft(merged, merged.length)
+            },
+            onDictationFinal = { spoken ->
+                val merged = if (dictationBaseDraft.isBlank()) spoken else "${dictationBaseDraft.trimEnd()} $spoken"
+                updateDraft(merged, merged.length)
+                dictationBaseDraft = ""
+            },
+            onVoiceModeUtterance = { spoken ->
+                val curSession = _state.value.session
+                val pendingPerm = curSession.pendingPermissions.firstOrNull()
+                val intent = VoiceCommandParser.parseUtterance(
+                    utterance = spoken,
+                    hasPendingPermission = pendingPerm != null,
+                    isTurnActive = curSession.isTurnActive,
+                )
+                when (intent) {
+                    VoiceIntent.EndCall -> {
+                        val secs = engineRef?.stopVoiceMode() ?: 0L
+                        voiceNoticeEmittedForCall = false
+                        appendVoiceNotice("VOICE MODE", "Stopped voice chat · ${formatVoiceElapsed(secs)}")
+                    }
+                    VoiceIntent.StopTurn -> {
+                        cancelActiveTurn()
+                        engineRef?.speak("Stopped.")
+                    }
+                    is VoiceIntent.PermissionDecision -> {
+                        if (pendingPerm != null) {
+                            val summary = pendingPerm.toolCall.toString()
+                            if (intent.decision != "deny" && VoiceCommandParser.isDestructiveCommand(summary)) {
+                                engineRef?.speak("That command looks destructive, so please tap Allow on screen or say deny.")
+                            } else {
+                                resolvePermission(pendingPerm.requestId, intent.decision, null)
+                                engineRef?.speak(if (intent.decision == "deny") "Denied." else "Allowed.")
+                            }
+                        }
+                    }
+                    is VoiceIntent.PromptText -> {
+                        engineRef?.setWorkingHint("Working on your request...")
+                        submitSpokenPrompt(intent.text) { errMsg ->
+                            engineRef?.onPromptSubmissionFailed(errMsg)
+                        }
+                    }
+                }
+            },
+            onVoiceError = { _ -> },
+            onVoiceModeStarted = {
+                dismissVoiceRecoveryBanner()
+                if (!voiceNoticeEmittedForCall) {
+                    voiceNoticeEmittedForCall = true
+                    appendVoiceNotice("VOICE MODE", "Started voice chat")
+                }
+            },
+            onDictationStarted = {
+                dismissVoiceRecoveryBanner()
+            },
+            onVoiceRecoveryError = { banner ->
+                _state.update { it.copy(voiceRecoveryBanner = banner) }
+            },
+        )
+        engineRef = created
+        voiceEngine = created
+        voiceStateJob?.cancel()
+        voiceStateJob = scope.launch {
+            created.state.collect { st ->
+                _voiceState.value = st
+            }
+        }
+        voiceAutoSpeakJob?.cancel()
+        voiceAutoSpeakJob = scope.launch {
+            combine(_state, _voiceState) { ui, voice -> ui to voice }.collect { (ui, voice) ->
+                val latestSettledProse = ui.session.ledger
+                    .lastOrNull { it is LedgerItem.AgentProse && !it.isStreaming && it.text.isNotBlank() }
+                    as? LedgerItem.AgentProse
+                if (!voice.isActive) {
+                    lastSpokenProseId = latestSettledProse?.id
+                    lastSpokenPermId = null
+                    return@collect
+                }
+                if (!ui.session.isTurnActive && latestSettledProse != null && latestSettledProse.id != lastSpokenProseId) {
+                    lastSpokenProseId = latestSettledProse.id
+                    created.speak(latestSettledProse.text)
+                }
+                val firstPendingPerm = ui.session.pendingPermissions.firstOrNull()
+                if (firstPendingPerm != null && firstPendingPerm.requestId != lastSpokenPermId) {
+                    lastSpokenPermId = firstPendingPerm.requestId
+                    val title = firstPendingPerm.toolCall["title"]?.toString()?.trim('"') ?: "a tool action"
+                    created.speak("Permission needed for $title. Say allow once, always allow, or deny.")
+                }
+            }
+        }
+        return created
+    }
+
+    fun startVoiceMode() {
+        val engine = ensureVoiceEngine()
+        if (engine == null) {
+            _state.update {
+                it.copy(
+                    voiceRecoveryBanner = VoiceRecoveryBannerState(
+                        message = VoiceErrorMapper.UNAVAILABLE_MESSAGE,
+                        action = VoiceRecoveryAction.RETRY,
+                        mode = VoiceRecoveryMode.VOICE,
+                    ),
+                )
+            }
+            return
+        }
+        engine.startVoiceMode()
+    }
+
+    fun stopVoiceMode() {
+        val engine = voiceEngine ?: return
+        if (!_voiceState.value.isActive) return
+        voiceNoticeEmittedForCall = false
+        val secs = engine.stopVoiceMode()
+        appendVoiceNotice("VOICE MODE", "Stopped voice chat · ${formatVoiceElapsed(secs)}")
+    }
+
+    fun toggleVoiceMode() {
+        if (_voiceState.value.isActive) {
+            stopVoiceMode()
+        } else {
+            startVoiceMode()
+        }
+    }
+
+    fun startDictation() {
+        val engine = ensureVoiceEngine()
+        if (engine == null) {
+            _state.update {
+                it.copy(
+                    voiceRecoveryBanner = VoiceRecoveryBannerState(
+                        message = VoiceErrorMapper.UNAVAILABLE_MESSAGE,
+                        action = VoiceRecoveryAction.RETRY,
+                        mode = VoiceRecoveryMode.DICTATE,
+                    ),
+                )
+            }
+            return
+        }
+        dictationBaseDraft = _state.value.draftText
+        engine.startDictation()
+    }
+
+    fun stopDictation() {
+        voiceEngine?.stopDictation()
+    }
+
+    fun toggleDictation() {
+        if (_voiceState.value.isDictating) {
+            stopDictation()
+        } else {
+            startDictation()
+        }
+    }
+
+    fun toggleVoiceMicMuted() {
+        voiceEngine?.toggleMicMuted()
+    }
+
+    fun toggleVoiceAgentMuted() {
+        voiceEngine?.toggleAgentMuted()
+    }
+
+    fun cycleVoiceSpeed() {
+        voiceEngine?.cycleSpeed()
+    }
+
+    fun setVoiceMinimized(minimized: Boolean) {
+        voiceEngine?.setMinimized(minimized)
+    }
+
+    fun setShowVoicePicker(show: Boolean) {
+        voiceEngine?.setShowVoicePicker(show)
+    }
+
+    fun selectVoice(voiceId: String, preview: Boolean = true) {
+        voiceEngine?.selectVoice(voiceId, preview = preview)
+    }
+
+    fun interruptVoiceSpeakingAndListen() {
+        voiceEngine?.interruptSpeakingAndListen()
+    }
+
+    internal fun voiceEngineForTest(): AndroidVoiceEngine? = voiceEngine
+
+    fun release() {
+        voiceStateJob?.cancel()
+        voiceStateJob = null
+        voiceAutoSpeakJob?.cancel()
+        voiceAutoSpeakJob = null
+        voiceEngine?.release()
+        voiceEngine = null
+        voiceNoticeEmittedForCall = false
+        _voiceState.value = VoiceModeUiState()
+    }
+
     fun togglePinSession(onChanged: () -> Unit = {}) {
         val nextPinned = !_state.value.session.isPinned
         scope.launch {
@@ -1214,6 +1467,7 @@ class SessionConsoleController(
     }
 
     fun closeSession(onClosed: () -> Unit = {}) {
+        release()
         scope.launch {
             try {
                 gatewayApi.closeSession(sessionId)

@@ -6,10 +6,12 @@ import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
 import android.os.Looper
 import android.speech.RecognitionService
+import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -151,5 +153,167 @@ class VoiceModeEngineTest {
             engine.release()
             shadowOf(Looper.getMainLooper()).idle()
         }
+    }
+
+    @Test
+    fun voiceErrorMapperProducesPlainLanguageWithoutRawErrorCodes() {
+        val codes = listOf(
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_AUDIO,
+            SpeechRecognizer.ERROR_SERVER,
+            SpeechRecognizer.ERROR_CLIENT,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+            SpeechRecognizer.ERROR_TOO_MANY_REQUESTS,
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED,
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+            999,
+        )
+        for (code in codes) {
+            val msg = VoiceErrorMapper.toUserMessage(code)
+            assertTrue("Message for code $code must not be blank", msg.isNotBlank())
+            assertFalse("Message must not leak raw code syntax: $msg", msg.contains("code", ignoreCase = true))
+            assertFalse("Message must not contain raw digits: $msg", msg.any { it.isDigit() })
+
+            val banner = VoiceErrorMapper.toRecoveryBanner(code, VoiceRecoveryMode.DICTATE)
+            val expectedAction = if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                VoiceRecoveryAction.OPEN_SETTINGS
+            } else {
+                VoiceRecoveryAction.RETRY
+            }
+            assertEquals(expectedAction, banner.action)
+            assertEquals(VoiceRecoveryMode.DICTATE, banner.mode)
+        }
+    }
+
+    @Test
+    fun unavailableSpeechRecognitionReportsRecoveryBannerAndNeverStarts() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        assertFalse(SpeechRecognizer.isRecognitionAvailable(ctx))
+
+        var voiceStartedCount = 0
+        var dictationStartedCount = 0
+        val errors = mutableListOf<VoiceRecoveryBannerState>()
+        val engine = AndroidVoiceEngine(
+            context = ctx,
+            onDictationPartial = {},
+            onDictationFinal = {},
+            onVoiceModeUtterance = {},
+            onVoiceError = {},
+            onVoiceModeStarted = { voiceStartedCount++ },
+            onDictationStarted = { dictationStartedCount++ },
+            onVoiceRecoveryError = { errors.add(it) },
+        )
+        try {
+            engine.startVoiceMode()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(engine.state.value.isActive)
+            assertEquals(0, voiceStartedCount)
+            assertEquals(1, errors.size)
+            assertEquals(VoiceRecoveryAction.RETRY, errors[0].action)
+            assertEquals(VoiceRecoveryMode.VOICE, errors[0].mode)
+            assertEquals(VoiceErrorMapper.UNAVAILABLE_MESSAGE, errors[0].message)
+
+            engine.startDictation()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(engine.state.value.isDictating)
+            assertEquals(0, dictationStartedCount)
+            assertEquals(2, errors.size)
+            assertEquals(VoiceRecoveryAction.RETRY, errors[1].action)
+            assertEquals(VoiceRecoveryMode.DICTATE, errors[1].mode)
+        } finally {
+            engine.release()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun insufficientPermissionsDuringVoiceCallReportsOpenSettingsBeforeStop() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        registerFakeRecognitionService(ctx)
+
+        var startedCount = 0
+        val recoveryBanners = mutableListOf<VoiceRecoveryBannerState>()
+        val engine = AndroidVoiceEngine(
+            context = ctx,
+            onDictationPartial = {},
+            onDictationFinal = {},
+            onVoiceModeUtterance = {},
+            onVoiceError = {},
+            onVoiceModeStarted = { startedCount++ },
+            onVoiceRecoveryError = { recoveryBanners.add(it) },
+        )
+        try {
+            engine.startVoiceMode()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(engine.state.value.isActive)
+            assertEquals(1, startedCount)
+
+            engine.handleRecognitionError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertFalse("Voice mode must stop after permission revocation", engine.state.value.isActive)
+            val banner = recoveryBanners.lastOrNull()
+            assertNotNull("Permission recovery banner must be reported before stopVoiceMode()", banner)
+            assertEquals(VoiceRecoveryAction.OPEN_SETTINGS, banner!!.action)
+            assertEquals("Open Settings", banner.actionLabel)
+            assertEquals(VoiceRecoveryMode.VOICE, banner.mode)
+            assertEquals(VoiceErrorMapper.PERMISSION_REQUIRED_MESSAGE, banner.message)
+        } finally {
+            engine.release()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun dictationErrorEmitsPlainLanguageRecoveryBanner() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        registerFakeRecognitionService(ctx)
+
+        val recoveryBanners = mutableListOf<VoiceRecoveryBannerState>()
+        val engine = AndroidVoiceEngine(
+            context = ctx,
+            onDictationPartial = {},
+            onDictationFinal = {},
+            onVoiceModeUtterance = {},
+            onVoiceError = {},
+            onVoiceRecoveryError = { recoveryBanners.add(it) },
+        )
+        try {
+            engine.startDictation()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(engine.state.value.isDictating)
+
+            engine.handleRecognitionError(SpeechRecognizer.ERROR_AUDIO)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertFalse(engine.state.value.isDictating)
+            val banner = recoveryBanners.single()
+            assertEquals(VoiceRecoveryAction.RETRY, banner.action)
+            assertEquals(VoiceRecoveryMode.DICTATE, banner.mode)
+            assertFalse(banner.message.contains("code", ignoreCase = true))
+            assertTrue(banner.message.contains("microphone", ignoreCase = true))
+        } finally {
+            engine.release()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    private fun registerFakeRecognitionService(ctx: Context) {
+        val resolveInfo = ResolveInfo().apply {
+            serviceInfo = ServiceInfo().apply {
+                packageName = ctx.packageName
+                name = "FakeRecognitionService"
+            }
+        }
+        @Suppress("DEPRECATION")
+        shadowOf(ctx.packageManager).addResolveInfoForIntent(
+            Intent(RecognitionService.SERVICE_INTERFACE),
+            resolveInfo,
+        )
     }
 }

@@ -38,6 +38,7 @@ import type {
 import { GatewayWsManager } from './api/ws';
 import { ChatConsole } from './components/ChatConsole';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { IconButton } from './components/IconButton';
 import { NewSessionModal, type NewSessionCreatedMeta } from './components/NewSessionModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import {
@@ -1042,34 +1043,35 @@ export function App() {
         </div>
 
         <div className="flex flex-col items-center gap-2">
-          <button
-            type="button"
+          <IconButton
+            size="lg"
             onClick={cycleAppTheme}
-            title={`Theme: ${getAppThemeOption(appTheme).label} (click to switch)`}
-            aria-label={`Switch theme (current: ${getAppThemeOption(appTheme).label})`}
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-ink-secondary hover:text-signal-cyan hover:bg-stratum-raised"
+            label={`Switch theme (current: ${getAppThemeOption(appTheme).label})`}
+            tooltip={`Theme: ${getAppThemeOption(appTheme).label} (click to switch)`}
+            className="w-10 h-10 rounded-xl text-ink-secondary hover:text-signal-cyan hover:bg-stratum-raised"
           >
             <Palette className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
+            size="lg"
             onClick={() => setQuickNotesOpen(true)}
-            title="Quick Notes & Reminders (Ctrl+J)"
-            className="relative w-10 h-10 rounded-xl flex items-center justify-center text-signal-amber hover:bg-stratum-raised"
+            label="Quick Notes & Reminders"
+            tooltip="Quick Notes & Reminders (Ctrl+J)"
+            className="relative w-10 h-10 rounded-xl text-signal-amber hover:bg-stratum-raised"
           >
             <Zap className="w-4 h-4" />
             {quickNotes.length > 0 && (
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-signal-amber" />
             )}
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
+            size="lg"
             onClick={handleDisconnect}
-            title="Disconnect & clear token"
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-ink-muted hover:text-signal-crimson hover:bg-signal-crimson-dim/50"
+            label="Disconnect & clear token"
+            className="w-10 h-10 rounded-xl text-ink-muted hover:text-signal-crimson hover:bg-signal-crimson-dim/50"
           >
             <LogOut className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
       </aside>
 

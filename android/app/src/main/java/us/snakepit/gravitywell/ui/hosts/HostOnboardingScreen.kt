@@ -41,7 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +68,7 @@ import us.snakepit.gravitywell.net.VerificationLegStatus
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.components.groupedItemShape
 
 @Composable
@@ -94,14 +94,9 @@ fun HostOnboardingScreen(
     var showPastePairingDialog by remember { mutableStateOf(false) }
     var pairingUriDraft by remember { mutableStateOf("") }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.stratumBase,
-        unfocusedContainerColor = colors.stratumBase,
-        focusedBorderColor = colors.signalCyan,
-        unfocusedBorderColor = colors.hairline,
+    val fieldColors = gravityWellOutlinedTextFieldColors(
+        containerColor = colors.stratumBase,
         errorBorderColor = colors.signalCrimson,
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
         cursorColor = colors.signalCyan,
         focusedLabelColor = colors.signalCyan,
         unfocusedLabelColor = colors.inkSecondary,

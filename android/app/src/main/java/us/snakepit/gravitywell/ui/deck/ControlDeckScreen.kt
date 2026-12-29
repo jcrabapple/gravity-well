@@ -53,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -88,6 +87,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.components.groupedItemShape
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.ChatListDensity
@@ -1285,14 +1285,7 @@ private fun PluginInstallValidateCard(
                 )
             },
             shape = shapes.sm,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.stratumWell,
-                unfocusedContainerColor = colors.stratumWell,
-                focusedBorderColor = colors.signalCyan,
-                unfocusedBorderColor = colors.hairline,
-                focusedTextColor = colors.inkPrimary,
-                unfocusedTextColor = colors.inkPrimary,
-            ),
+            colors = gravityWellOutlinedTextFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
 

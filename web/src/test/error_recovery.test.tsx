@@ -287,7 +287,7 @@ describe('Auth-safe bootstrap and console error recovery (App)', () => {
       expect(screen.getAllByText('Original Chat').length).toBeGreaterThan(0);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Session actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Session actions for Original Chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
     const input = screen.getByPlaceholderText('Session title');

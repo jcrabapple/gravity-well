@@ -54,6 +54,81 @@ data class VoiceModeUiState(
     val errorMessage: String? = null,
 )
 
+enum class VoiceRecoveryAction {
+    RETRY,
+    OPEN_SETTINGS,
+}
+
+enum class VoiceRecoveryMode {
+    VOICE,
+    DICTATE,
+}
+
+@Immutable
+data class VoiceRecoveryBannerState(
+    val message: String,
+    val action: VoiceRecoveryAction,
+    val mode: VoiceRecoveryMode,
+    val actionLabel: String = when (action) {
+        VoiceRecoveryAction.RETRY -> "Retry"
+        VoiceRecoveryAction.OPEN_SETTINGS -> "Open Settings"
+    },
+)
+
+object VoiceErrorMapper {
+    const val UNAVAILABLE_MESSAGE = "Speech recognition service is unavailable on this device."
+    const val INIT_FAILED_MESSAGE = "Unable to initialize speech recognition on this device."
+    const val START_FAILED_MESSAGE = "Couldn't start microphone listening. Please try again."
+    const val PERMISSION_REQUIRED_MESSAGE = "Microphone access is needed for voice chat and dictation."
+
+    fun toUserMessage(errorCode: Int): String = when (errorCode) {
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            "Speech recognition timed out. Check your connection and try again."
+        SpeechRecognizer.ERROR_NETWORK ->
+            "Network error during speech recognition. Check your connection and try again."
+        SpeechRecognizer.ERROR_AUDIO ->
+            "Couldn't record audio from the microphone. Check that no other app is using it and try again."
+        SpeechRecognizer.ERROR_SERVER ->
+            "Speech recognition service returned an error. Try again in a moment."
+        SpeechRecognizer.ERROR_CLIENT ->
+            "Speech recognition was interrupted. Try again."
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+            "No speech was heard. Tap to try again."
+        SpeechRecognizer.ERROR_NO_MATCH ->
+            "Didn't catch that. Tap to try again."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+            "Speech recognition is busy right now. Try again in a moment."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+            PERMISSION_REQUIRED_MESSAGE
+        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS ->
+            "Too many speech requests right now. Please wait a moment and try again."
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+            "Lost connection to the speech recognition service. Try again."
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+            "This language isn't supported for speech recognition on your device."
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+            "Speech recognition language pack is unavailable on this device."
+        else ->
+            "Speech recognition couldn't complete. Please try again."
+    }
+
+    fun toRecoveryBanner(
+        errorCode: Int,
+        mode: VoiceRecoveryMode,
+    ): VoiceRecoveryBannerState {
+        val action = if (errorCode == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+            VoiceRecoveryAction.OPEN_SETTINGS
+        } else {
+            VoiceRecoveryAction.RETRY
+        }
+        return VoiceRecoveryBannerState(
+            message = toUserMessage(errorCode),
+            action = action,
+            mode = mode,
+        )
+    }
+}
+
 sealed interface VoiceIntent {
     data object EndCall : VoiceIntent
     data object StopTurn : VoiceIntent
@@ -160,6 +235,9 @@ class AndroidVoiceEngine(
     private val onDictationFinal: (String) -> Unit,
     private val onVoiceModeUtterance: (String) -> Unit,
     private val onVoiceError: (String) -> Unit,
+    private val onVoiceModeStarted: () -> Unit = {},
+    private val onDictationStarted: () -> Unit = {},
+    private val onVoiceRecoveryError: (VoiceRecoveryBannerState) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -174,6 +252,8 @@ class AndroidVoiceEngine(
     private var elapsedTicker: Runnable? = null
     private var voiceStartedAtMs: Long = 0L
     private var isRestartScheduled = false
+    @Volatile
+    private var isReleased = false
 
     fun initializeTtsIfNeeded() {
         if (tts != null) return
@@ -274,10 +354,37 @@ class AndroidVoiceEngine(
 
     fun startVoiceMode() {
         mainHandler.post {
+            if (isReleased) return@post
             if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-                val msg = "Speech recognition service is unavailable on this device."
+                val msg = VoiceErrorMapper.UNAVAILABLE_MESSAGE
                 _state.update { it.copy(errorMessage = msg) }
-                onVoiceError(msg)
+                reportError(
+                    VoiceRecoveryBannerState(
+                        message = msg,
+                        action = VoiceRecoveryAction.RETRY,
+                        mode = VoiceRecoveryMode.VOICE,
+                    ),
+                )
+                return@post
+            }
+            if (_state.value.isActive) {
+                initializeTtsIfNeeded()
+                _state.update {
+                    it.copy(
+                        isDictating = false,
+                        micMuted = false,
+                        phase = VoiceModePhase.CONNECTING,
+                        statusHint = "Connecting...",
+                        errorMessage = null,
+                    )
+                }
+                if (startListeningInternal()) {
+                    if (voiceStartedAtMs == 0L) {
+                        voiceStartedAtMs = System.currentTimeMillis()
+                    }
+                    startElapsedTimer()
+                    onVoiceModeStarted()
+                }
                 return@post
             }
             stopDictationInternal()
@@ -297,8 +404,19 @@ class AndroidVoiceEngine(
                     errorMessage = null,
                 )
             }
-            startElapsedTimer()
-            startListeningInternal()
+            if (startListeningInternal()) {
+                startElapsedTimer()
+                onVoiceModeStarted()
+            } else {
+                voiceStartedAtMs = 0L
+                _state.update {
+                    it.copy(
+                        isActive = false,
+                        phase = VoiceModePhase.IDLE,
+                        statusHint = "Listening. Ask anything.",
+                    )
+                }
+            }
         }
     }
 
@@ -330,10 +448,17 @@ class AndroidVoiceEngine(
 
     fun startDictation() {
         mainHandler.post {
+            if (isReleased) return@post
             if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-                val msg = "Speech recognition service is unavailable on this device."
+                val msg = VoiceErrorMapper.UNAVAILABLE_MESSAGE
                 _state.update { it.copy(errorMessage = msg) }
-                onVoiceError(msg)
+                reportError(
+                    VoiceRecoveryBannerState(
+                        message = msg,
+                        action = VoiceRecoveryAction.RETRY,
+                        mode = VoiceRecoveryMode.DICTATE,
+                    ),
+                )
                 return@post
             }
             if (_state.value.isActive) {
@@ -346,7 +471,17 @@ class AndroidVoiceEngine(
                     errorMessage = null,
                 )
             }
-            startListeningInternal()
+            if (startListeningInternal()) {
+                onDictationStarted()
+            } else {
+                _state.update {
+                    it.copy(
+                        isDictating = false,
+                        rmsLevel = 0f,
+                        partialTranscript = "",
+                    )
+                }
+            }
         }
     }
 
@@ -535,17 +670,64 @@ class AndroidVoiceEngine(
         }
     }
 
-    private fun startListeningInternal() {
+    private fun reportError(banner: VoiceRecoveryBannerState) {
+        onVoiceError(banner.message)
+        onVoiceRecoveryError(banner)
+    }
+
+    internal fun handleRecognitionError(error: Int) {
+        _state.update { it.copy(rmsLevel = 0f) }
+        val cur = _state.value
+        if (cur.isDictating) {
+            _state.update { it.copy(isDictating = false) }
+            if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                val banner = VoiceErrorMapper.toRecoveryBanner(error, VoiceRecoveryMode.DICTATE)
+                _state.update { it.copy(errorMessage = banner.message) }
+                reportError(banner)
+            }
+            return
+        }
+        if (cur.isActive && !cur.micMuted && cur.phase != VoiceModePhase.SPEAKING) {
+            val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+            if (recoverable) {
+                scheduleListenRestart(350L)
+            } else if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                val banner = VoiceErrorMapper.toRecoveryBanner(error, VoiceRecoveryMode.VOICE)
+                _state.update { it.copy(errorMessage = banner.message) }
+                reportError(banner)
+                stopVoiceMode()
+            } else {
+                val banner = VoiceErrorMapper.toRecoveryBanner(error, VoiceRecoveryMode.VOICE)
+                _state.update { it.copy(errorMessage = banner.message) }
+                reportError(banner)
+                scheduleListenRestart(900L)
+            }
+        }
+    }
+
+    private fun startListeningInternal(): Boolean {
+        if (isReleased) return false
         isRestartScheduled = false
         val st = _state.value
-        if (!st.isActive && !st.isDictating) return
-        if (st.isActive && st.micMuted) return
+        if (!st.isActive && !st.isDictating) return false
+        if (st.isActive && st.micMuted) return false
+        val mode = if (st.isDictating) VoiceRecoveryMode.DICTATE else VoiceRecoveryMode.VOICE
 
         stopListeningInternal()
         val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(appContext) }.getOrNull()
         if (recognizer == null) {
-            onVoiceError("Unable to initialize Android speech recognizer.")
-            return
+            val msg = VoiceErrorMapper.INIT_FAILED_MESSAGE
+            _state.update { it.copy(errorMessage = msg) }
+            reportError(
+                VoiceRecoveryBannerState(
+                    message = msg,
+                    action = VoiceRecoveryAction.RETRY,
+                    mode = mode,
+                ),
+            )
+            return false
         }
         speechRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
@@ -572,29 +754,7 @@ class AndroidVoiceEngine(
             }
 
             override fun onError(error: Int) {
-                _state.update { it.copy(rmsLevel = 0f) }
-                val cur = _state.value
-                if (cur.isDictating) {
-                    _state.update { it.copy(isDictating = false) }
-                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        onVoiceError("Dictation error (code $error)")
-                    }
-                    return
-                }
-                if (cur.isActive && !cur.micMuted && cur.phase != VoiceModePhase.SPEAKING) {
-                    val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
-                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
-                    if (recoverable) {
-                        scheduleListenRestart(350L)
-                    } else if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                        val msg = "Microphone permission is required for Voice mode."
-                        _state.update { it.copy(errorMessage = msg) }
-                        stopVoiceMode()
-                    } else {
-                        scheduleListenRestart(900L)
-                    }
-                }
+                handleRecognitionError(error)
             }
 
             override fun onResults(results: Bundle?) {
@@ -647,17 +807,31 @@ class AndroidVoiceEngine(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
         }
-        runCatching { recognizer.startListening(intent) }.onFailure { err ->
-            onVoiceError(err.message ?: "Failed to start microphone listening.")
+        val started = runCatching { recognizer.startListening(intent) }
+        if (started.isFailure) {
+            stopListeningInternal()
+            val err = started.exceptionOrNull()
+            val msg = err?.message?.takeIf { it.isNotBlank() } ?: VoiceErrorMapper.START_FAILED_MESSAGE
+            _state.update { it.copy(errorMessage = msg) }
+            reportError(
+                VoiceRecoveryBannerState(
+                    message = msg,
+                    action = VoiceRecoveryAction.RETRY,
+                    mode = mode,
+                ),
+            )
+            return false
         }
+        return true
     }
 
     private fun scheduleListenRestart(delayMs: Long) {
-        if (isRestartScheduled) return
+        if (isReleased || isRestartScheduled) return
         isRestartScheduled = true
         mainHandler.postDelayed(
             {
                 isRestartScheduled = false
+                if (isReleased) return@postDelayed
                 val cur = _state.value
                 if (cur.isActive && !cur.micMuted && cur.phase != VoiceModePhase.SPEAKING) {
                     startListeningInternal()
@@ -697,6 +871,8 @@ class AndroidVoiceEngine(
     }
 
     fun release() {
+        isReleased = true
+        mainHandler.removeCallbacksAndMessages(null)
         mainHandler.post {
             stopElapsedTimer()
             stopListeningInternal()
@@ -704,6 +880,8 @@ class AndroidVoiceEngine(
             runCatching { tts?.shutdown() }
             tts = null
             ttsReady = false
+            voiceStartedAtMs = 0L
+            _state.value = VoiceModeUiState()
         }
     }
 }
