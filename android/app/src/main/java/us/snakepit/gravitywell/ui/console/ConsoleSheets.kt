@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.ui.console
 
+import android.content.ClipData
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -50,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,10 +59,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.groupedItemShape
@@ -400,8 +403,8 @@ fun BrainArtifactViewerSheet(
     val type = GravityWellTheme.typography
     val shapes = GravityWellTheme.shapes
     val spacing = GravityWellTheme.spacing
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var copiedArtifact by remember(selectedArtifact?.item?.path) { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -656,8 +659,15 @@ fun BrainArtifactViewerSheet(
                         Spacer(modifier = Modifier.weight(1f))
                         IconButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(selectedArtifact.textContent.orEmpty()))
-                                copiedArtifact = true
+                                coroutineScope.launch {
+                                    clipboard.setClipEntry(
+                                        ClipData.newPlainText(
+                                            "Artifact",
+                                            selectedArtifact.textContent.orEmpty(),
+                                        ).toClipEntry(),
+                                    )
+                                    copiedArtifact = true
+                                }
                             },
                             modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
                         ) {
