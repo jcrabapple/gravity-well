@@ -1247,6 +1247,39 @@ class SessionSupervisor:
             raise GatewayError(400, "git_error", detail or "git worktree add failed.")
         return validate_workspace_dir(str(wt_path), self._config)
 
+    def _build_acp_client(
+        self,
+        *,
+        cwd: str,
+        add_dirs: Sequence[str],
+        sandbox: bool,
+        agent: str | None = None,
+    ) -> tuple[AcpClient, dict[str, LiveSession]]:
+        holder: dict[str, LiveSession] = {}
+
+        async def _notif(method: str, params: dict[str, Any]) -> None:
+            if "session" in holder:
+                await self._on_session_notification(holder["session"], method, params)
+
+        async def _sreq(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            return await self._on_session_server_request(holder["session"], method, params)
+
+        async def _exit(rc: int | None, reason: str) -> None:
+            if "session" in holder:
+                await self._on_session_exit(holder["session"], rc, reason)
+
+        acp = AcpClient(
+            config=self._config,
+            cwd=cwd,
+            add_dirs=add_dirs,
+            agent=agent,
+            sandbox=sandbox,
+            on_notification=_notif,
+            on_server_request=_sreq,
+            on_exit=_exit,
+        )
+        return acp, holder
+
     async def create_session(
         self,
         cwd: str | None = None,
@@ -1279,28 +1312,11 @@ class SessionSupervisor:
         else:
             trimmed_title = None
 
-        holder: dict[str, LiveSession] = {}
-
-        async def _notif(method: str, params: dict[str, Any]) -> None:
-            if "session" in holder:
-                await self._on_session_notification(holder["session"], method, params)
-
-        async def _sreq(method: str, params: dict[str, Any]) -> dict[str, Any]:
-            return await self._on_session_server_request(holder["session"], method, params)
-
-        async def _exit(rc: int | None, reason: str) -> None:
-            if "session" in holder:
-                await self._on_session_exit(holder["session"], rc, reason)
-
-        acp = AcpClient(
-            config=self._config,
+        acp, holder = self._build_acp_client(
             cwd=real_cwd,
             add_dirs=real_add_dirs,
             agent=safe_agent,
             sandbox=sandbox,
-            on_notification=_notif,
-            on_server_request=_sreq,
-            on_exit=_exit,
         )
         live = LiveSession(
             session_id="",
@@ -1413,27 +1429,11 @@ class SessionSupervisor:
         real_cwd = validate_workspace_dir(str(resolved_cwd_input), self._config)
         real_add_dirs = [validate_workspace_dir(d, self._config) for d in add_dirs]
 
-        holder: dict[str, LiveSession] = {}
-
-        async def _notif(method: str, params: dict[str, Any]) -> None:
-            if "session" in holder:
-                await self._on_session_notification(holder["session"], method, params)
-
-        async def _sreq(method: str, params: dict[str, Any]) -> dict[str, Any]:
-            return await self._on_session_server_request(holder["session"], method, params)
-
-        async def _exit(rc: int | None, reason: str) -> None:
-            if "session" in holder:
-                await self._on_session_exit(holder["session"], rc, reason)
-
-        acp = AcpClient(
-            config=self._config,
+        acp, holder = self._build_acp_client(
             cwd=real_cwd,
             add_dirs=real_add_dirs,
+            agent=None,
             sandbox=sandbox,
-            on_notification=_notif,
-            on_server_request=_sreq,
-            on_exit=_exit,
         )
         initial_title = (
             (str(meta["title"]) if meta and meta.get("title") else None)
@@ -1509,6 +1509,41 @@ class SessionSupervisor:
                 raise self._map_acp_error(exc, acp_method) from exc
             raise
 
+    async def _handle_fork_rpc_error(
+        self,
+        exc: AcpRpcError,
+        *,
+        fallback: bool,
+        cwd: str,
+        base_title: str,
+        add_dirs: Sequence[str] = (),
+        sandbox: bool = False,
+        temp_acp: AcpClient | None = None,
+    ) -> dict[str, Any]:
+        if exc.code == -32601:
+            if fallback:
+                if temp_acp is not None:
+                    await temp_acp.close()
+                snap = await self.create_session(
+                    cwd=cwd,
+                    add_dirs=add_dirs,
+                    title=f"{base_title} (new session)"[:120],
+                    sandbox=sandbox,
+                )
+                snap["fork_fallback"] = True
+                return snap
+            raise GatewayError(
+                501,
+                "acp_method_unsupported",
+                f"Antigravity CLI {self.get_agy_version()} does not support session/fork (-32601).",
+                details={
+                    "acp_method": "session/fork",
+                    "acp_code": -32601,
+                    "fallback": "Create a new session in the same cwd or resume with load_history=true.",
+                },
+            ) from exc
+        raise self._map_acp_error(exc, "session/fork") from exc
+
     async def fork_session(
         self,
         session_id: str,
@@ -1530,27 +1565,14 @@ class SessionSupervisor:
                     return await self.resume_session(new_id, cwd=live.cwd)
                 raise AcpUpstreamError("session/fork returned invalid response.")
             except AcpRpcError as exc:
-                if exc.code == -32601:
-                    if fallback:
-                        snap = await self.create_session(
-                            cwd=cwd or live.cwd,
-                            add_dirs=live.add_dirs,
-                            title=f"{live.title} (new session)"[:120],
-                            sandbox=live.sandbox,
-                        )
-                        snap["fork_fallback"] = True
-                        return snap
-                    raise GatewayError(
-                        501,
-                        "acp_method_unsupported",
-                        f"Antigravity CLI {self.get_agy_version()} does not support session/fork (-32601).",
-                        details={
-                            "acp_method": "session/fork",
-                            "acp_code": -32601,
-                            "fallback": "Create a new session in the same cwd or resume with load_history=true.",
-                        },
-                    ) from exc
-                raise self._map_acp_error(exc, "session/fork") from exc
+                return await self._handle_fork_rpc_error(
+                    exc,
+                    fallback=fallback,
+                    cwd=cwd or live.cwd,
+                    base_title=live.title,
+                    add_dirs=live.add_dirs,
+                    sandbox=live.sandbox,
+                )
 
         archived = self._storage.get_archived_conversation(session_id)
         if archived is None and self._storage.get_session_meta(session_id) is None:
@@ -1575,27 +1597,13 @@ class SessionSupervisor:
                 return await self.resume_session(new_id, cwd=target_cwd)
             raise AcpUpstreamError("session/fork returned invalid response.")
         except AcpRpcError as exc:
-            if exc.code == -32601:
-                if fallback:
-                    await temp_acp.close()
-                    base_title = (archived["title"] if archived else "Chat")
-                    snap = await self.create_session(
-                        cwd=target_cwd,
-                        title=f"{base_title} (new session)"[:120],
-                    )
-                    snap["fork_fallback"] = True
-                    return snap
-                raise GatewayError(
-                    501,
-                    "acp_method_unsupported",
-                    f"Antigravity CLI {self.get_agy_version()} does not support session/fork (-32601).",
-                    details={
-                        "acp_method": "session/fork",
-                        "acp_code": -32601,
-                        "fallback": "Create a new session in the same cwd or resume with load_history=true.",
-                    },
-                ) from exc
-            raise self._map_acp_error(exc, "session/fork") from exc
+            return await self._handle_fork_rpc_error(
+                exc,
+                fallback=fallback,
+                cwd=target_cwd,
+                base_title=archived["title"] if archived else "Chat",
+                temp_acp=temp_acp,
+            )
         finally:
             await temp_acp.close()
 
@@ -2259,41 +2267,11 @@ class SessionSupervisor:
                 self._emit_session_event(live, "turn_completed", turn_completed_payload)
 
                 # Priority 1: `send-now` item explicitly marked `dispatch_on_settle`
-                if live.queue and live.queue[0].dispatch_on_settle:
-                    next_item = live.queue.pop(0)
-                    live.renumber_queue()
-                    self._emit_session_event(
-                        live,
-                        "queue_updated",
-                        {
-                            "items": [i.to_dict() for i in live.queue],
-                            "paused": live.queue_paused,
-                        },
-                    )
-                    try:
-                        blocks, display_text = self._build_prompt_blocks(
-                            live.session_id,
-                            next_item.text,
-                            None,
-                            next_item.attachment_ids,
-                        )
-                    except GatewayError as exc:
-                        live.queue_paused = True
-                        live.active_turn_id = None
-                        live.status = "error"
-                        self._emit_session_event(
-                            live,
-                            "session_status",
-                            {"status": "error", "reason": exc.message},
-                        )
-                        return
-                    parts = None
-                    current_attachment_ids = list(next_item.attachment_ids)
-                    turn_id = f"turn_{secrets.token_hex(8)}"
-                    continue
-
                 # Priority 2: Clean `end_turn` auto-drain when queue is unpaused
-                if stop_reason == "end_turn" and not live.queue_paused and live.queue:
+                if live.queue and (
+                    live.queue[0].dispatch_on_settle
+                    or (stop_reason == "end_turn" and not live.queue_paused)
+                ):
                     next_item = live.queue.pop(0)
                     live.renumber_queue()
                     self._emit_session_event(
