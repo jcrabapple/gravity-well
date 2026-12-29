@@ -124,7 +124,7 @@ export function ActionJobEditorModal({
     return () => window.clearTimeout(timer);
   }, [client, triggerType, cronExpr, timezone]);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!name.trim() || !prompt.trim() || submitting) return;
     setSubmitting(true);

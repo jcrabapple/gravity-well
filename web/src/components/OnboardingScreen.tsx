@@ -43,7 +43,7 @@ export function OnboardingScreen({ onConnected }: OnboardingScreenProps) {
     hello: WsHelloFrame;
   } | null>(null);
 
-  async function runPreflight(e: React.FormEvent) {
+  async function runPreflight(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     const cleaned = token.trim();
     if (!cleaned || running) return;

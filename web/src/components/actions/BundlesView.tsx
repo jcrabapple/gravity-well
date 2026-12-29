@@ -137,7 +137,7 @@ function PackSetupModal({
     selAgents.length + selSkills.length + selRules.length + selPlugins.length + selJobs.length;
   const idValid = SLUG_RE.test(finalId);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!name.trim() || !idValid || totalSelected === 0 || saving) {
       if (!idValid) setError('Bundle ID must match ^[a-z0-9][a-z0-9_-]{0,63}$');
