@@ -105,14 +105,6 @@ export class GatewayClient {
     this.onUnauthorized = onUnauthorized;
   }
 
-  setToken(token: string | null): void {
-    this.token = token;
-  }
-
-  getToken(): string | null {
-    return this.token;
-  }
-
   private async request<T>(
     path: string,
     options: RequestInit & { skipAuth?: boolean } = {}
@@ -296,20 +288,6 @@ export class GatewayClient {
   }
 
   // ── Queue, Permissions, Questions ─────────────────────────────────────────
-
-  getQueue(sessionId: string): Promise<{ items: QueueItem[]; paused: boolean }> {
-    return this.request(`/api/sessions/${encodeURIComponent(sessionId)}/queue`);
-  }
-
-  enqueueItem(
-    sessionId: string,
-    body: { text: string; attachment_ids?: string[] }
-  ): Promise<QueueItem> {
-    return this.request<QueueItem>(`/api/sessions/${encodeURIComponent(sessionId)}/queue`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-  }
 
   editQueueItem(sessionId: string, itemId: string, text: string): Promise<QueueItem> {
     return this.request(`/api/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(itemId)}`, {
@@ -574,10 +552,6 @@ export class GatewayClient {
 
   getObservatoryStatus(): Promise<ObservatoryStatusResponse> {
     return this.request<ObservatoryStatusResponse>('/api/observatory/status');
-  }
-
-  getRemoteControl(): Promise<{ active?: boolean; status_text?: string; instance_name?: string | null }> {
-    return this.request('/api/observatory/remote-control');
   }
 
   startRemoteControl(name?: string, sessionScoped = false): Promise<Record<string, unknown>> {
@@ -884,10 +858,6 @@ export class GatewayClient {
       method: 'POST',
       body: JSON.stringify(body),
     });
-  }
-
-  getActionJob(jobId: string, limit = 20): Promise<{ job: ActionJob; runs: ActionRun[]; next_runs?: string[] }> {
-    return this.request(`/api/actions/jobs/${encodeURIComponent(jobId)}?limit=${limit}`);
   }
 
   updateActionJob(jobId: string, patch: Record<string, unknown>): Promise<ActionJob> {
