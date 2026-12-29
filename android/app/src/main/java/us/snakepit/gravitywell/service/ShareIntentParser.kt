@@ -3,6 +3,8 @@ package us.snakepit.gravitywell.service
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import java.util.Locale
+import us.snakepit.gravitywell.BuildConfig
 
 /**
  * Normalized payload extracted from an incoming Android `ACTION_SEND` or `ACTION_SEND_MULTIPLE`
@@ -34,21 +36,55 @@ object ShareIntentParser {
     private val DEFAULT_OWN_AUTHORITIES: Set<String> = setOf(
         "us.snakepit.gravitywell.fileprovider",
         "us.snakepit.gravitywell.debug.fileprovider",
+        normalizeAuthority("${BuildConfig.APPLICATION_ID}.fileprovider"),
     )
+
+    private fun normalizeAuthority(authority: String?): String =
+        authority
+            ?.substringAfterLast('@')
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            .orEmpty()
 
     /**
      * Only accept `content://` URIs from external providers, rejecting `file://` URIs
-     * (which could point at app-private files) and Gravity Well's own FileProvider authority.
+     * (which could point at app-private files), URIs carrying userInfo or port components,
+     * and Gravity Well's own FileProvider authority.
      */
     fun isAllowedSharedUri(
         uri: Uri,
         ownAuthority: String? = null,
     ): Boolean {
         if (!uri.scheme.equals("content", ignoreCase = true)) return false
-        val authority = uri.authority?.trim()?.lowercase().orEmpty()
+        if (uri.userInfo != null || uri.encodedUserInfo != null) return false
+        if (uri.port != -1) return false
+
+        val encodedAuthority = uri.encodedAuthority
+        if (encodedAuthority.isNullOrBlank()) return false
+        if (
+            encodedAuthority.contains('@') ||
+            encodedAuthority.contains(':') ||
+            encodedAuthority.contains("%40", ignoreCase = true) ||
+            encodedAuthority.contains("%3a", ignoreCase = true) ||
+            encodedAuthority.any { it.isWhitespace() }
+        ) {
+            return false
+        }
+
+        val rawAuthority = uri.authority
+        if (rawAuthority.isNullOrBlank()) return false
+        if (
+            rawAuthority.contains('@') ||
+            rawAuthority.contains(':') ||
+            rawAuthority.any { it.isWhitespace() }
+        ) {
+            return false
+        }
+
+        val authority = normalizeAuthority(rawAuthority)
         if (authority.isEmpty()) return false
         if (authority in DEFAULT_OWN_AUTHORITIES) return false
-        val customOwn = ownAuthority?.trim()?.lowercase().orEmpty()
+        val customOwn = normalizeAuthority(ownAuthority)
         if (customOwn.isNotEmpty() && authority == customOwn) return false
         return true
     }
