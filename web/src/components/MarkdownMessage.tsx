@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type ComponentPropsWithoutRef,
   type ReactNode,
@@ -73,6 +74,115 @@ export function _resetMermaidCacheForTest(): void {
   lastMermaidThemeId = null;
 }
 
+function FencedBlockShell({
+  label,
+  code,
+  isStreaming,
+  accentHeader = false,
+  actions,
+  children,
+}: {
+  label: string;
+  code: string;
+  isStreaming?: boolean;
+  accentHeader?: boolean;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 1800);
+    } catch {
+      // ignore clipboard denial
+    }
+  }
+
+  return (
+    <div className="my-2.5 rounded-[10px] bg-stratum-well border border-hairline overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-stratum-base border-b border-hairline">
+        <span
+          className={`text-[10.5px] font-mono uppercase tracking-wider ${
+            accentHeader ? 'text-signal-cyan' : 'text-ink-muted'
+          }`}
+        >
+          {label}
+          {isStreaming && (
+            <span className={`${accentHeader ? 'text-ink-muted' : 'text-signal-cyan'} ml-1.5`}>
+              · streaming
+            </span>
+          )}
+        </span>
+        <div className="flex items-center gap-2.5">
+          {actions}
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3 h-3 text-signal-emerald" /> Copied
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3" /> Copy
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function SourcePreviewToggle({
+  showSource,
+  previewLabel,
+  onToggle,
+}: {
+  showSource: boolean;
+  previewLabel: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
+    >
+      {showSource ? (
+        <>
+          <Eye className="w-3 h-3" /> {previewLabel}
+        </>
+      ) : (
+        <>
+          <Code2 className="w-3 h-3" /> Source
+        </>
+      )}
+    </button>
+  );
+}
+
 function MermaidDiagramBlock({
   code,
   isStreaming,
@@ -85,7 +195,6 @@ function MermaidDiagramBlock({
   const [showSource, setShowSource] = useState(false);
   const [svg, setSvg] = useState<string | null>(() => getCachedMermaidSvg(themeId, code));
   const [renderError, setRenderError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => subscribeThemeChange((next) => setThemeId(next)), []);
 
@@ -143,61 +252,24 @@ function MermaidDiagramBlock({
     };
   }, [code, isStreaming, showSource, reactId, themeId]);
 
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore clipboard denial
-    }
-  }
-
   const displayingSource = isStreaming || showSource || !svg;
 
   return (
-    <div className="my-2.5 rounded-[10px] bg-stratum-well border border-hairline overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-stratum-base border-b border-hairline">
-        <span className="text-[10.5px] font-mono uppercase tracking-wider text-signal-cyan">
-          mermaid
-          {isStreaming && <span className="text-ink-muted ml-1.5">· streaming</span>}
-        </span>
-        <div className="flex items-center gap-2.5">
-          {!isStreaming && svg && (
-            <button
-              type="button"
-              onClick={() => setShowSource((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
-            >
-              {showSource ? (
-                <>
-                  <Eye className="w-3 h-3" /> Diagram
-                </>
-              ) : (
-                <>
-                  <Code2 className="w-3 h-3" /> Source
-                </>
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
-          >
-            {copied ? (
-              <>
-                <Check className="w-3 h-3 text-signal-emerald" /> Copied
-              </>
-            ) : (
-              <>
-                <Copy className="w-3 h-3" /> Copy
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
+    <FencedBlockShell
+      label="mermaid"
+      code={code}
+      isStreaming={isStreaming}
+      accentHeader
+      actions={
+        !isStreaming && svg ? (
+          <SourcePreviewToggle
+            showSource={showSource}
+            previewLabel="Diagram"
+            onToggle={() => setShowSource((v) => !v)}
+          />
+        ) : undefined
+      }
+    >
       {displayingSource ? (
         <div className="p-3 space-y-2">
           {renderError && !showSource && !isStreaming && (
@@ -215,7 +287,7 @@ function MermaidDiagramBlock({
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       )}
-    </div>
+    </FencedBlockShell>
   );
 }
 
@@ -228,53 +300,25 @@ function CodeBlock({
   code: string;
   isStreaming?: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
   const [wrapped, setWrapped] = useState(false);
 
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore clipboard denial
-    }
-  }
-
   return (
-    <div className="my-2.5 rounded-[10px] bg-stratum-well border border-hairline overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-stratum-base border-b border-hairline">
-        <span className="text-[10.5px] font-mono uppercase tracking-wider text-ink-muted">
-          {language || 'code'}
-          {isStreaming && <span className="text-signal-cyan ml-1.5">· streaming</span>}
-        </span>
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setWrapped((v) => !v)}
-            className={`inline-flex items-center gap-1 text-[11px] font-mono ${
-              wrapped ? 'text-signal-cyan' : 'text-ink-secondary hover:text-ink-primary'
-            }`}
-          >
-            <WrapText className="w-3 h-3" /> {wrapped ? 'Unwrap' : 'Wrap'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
-          >
-            {copied ? (
-              <>
-                <Check className="w-3 h-3 text-signal-emerald" /> Copied
-              </>
-            ) : (
-              <>
-                <Copy className="w-3 h-3" /> Copy
-              </>
-            )}
-          </button>
-        </div>
-      </div>
+    <FencedBlockShell
+      label={language || 'code'}
+      code={code}
+      isStreaming={isStreaming}
+      actions={
+        <button
+          type="button"
+          onClick={() => setWrapped((v) => !v)}
+          className={`inline-flex items-center gap-1 text-[11px] font-mono ${
+            wrapped ? 'text-signal-cyan' : 'text-ink-secondary hover:text-ink-primary'
+          }`}
+        >
+          <WrapText className="w-3 h-3" /> {wrapped ? 'Unwrap' : 'Wrap'}
+        </button>
+      }
+    >
       <pre
         className={`p-3 font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 ${
           wrapped ? 'whitespace-pre-wrap break-words' : 'overflow-x-auto'
@@ -282,7 +326,7 @@ function CodeBlock({
       >
         <code>{code}</code>
       </pre>
-    </div>
+    </FencedBlockShell>
   );
 }
 
@@ -294,7 +338,6 @@ function KatexMathBlock({
   isStreaming?: boolean;
 }) {
   const [showSource, setShowSource] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const renderedHtml = useMemo(() => {
     if (isStreaming || !code.trim()) return null;
@@ -309,61 +352,24 @@ function KatexMathBlock({
     }
   }, [code, isStreaming]);
 
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore clipboard denial
-    }
-  }
-
   const displayingSource = isStreaming || showSource || !renderedHtml;
 
   return (
-    <div className="my-2.5 rounded-[10px] bg-stratum-well border border-hairline overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-stratum-base border-b border-hairline">
-        <span className="text-[10.5px] font-mono uppercase tracking-wider text-signal-cyan">
-          math
-          {isStreaming && <span className="text-ink-muted ml-1.5">· streaming</span>}
-        </span>
-        <div className="flex items-center gap-2.5">
-          {!isStreaming && renderedHtml && (
-            <button
-              type="button"
-              onClick={() => setShowSource((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
-            >
-              {showSource ? (
-                <>
-                  <Eye className="w-3 h-3" /> Rendered
-                </>
-              ) : (
-                <>
-                  <Code2 className="w-3 h-3" /> Source
-                </>
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
-          >
-            {copied ? (
-              <>
-                <Check className="w-3 h-3 text-signal-emerald" /> Copied
-              </>
-            ) : (
-              <>
-                <Copy className="w-3 h-3" /> Copy
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
+    <FencedBlockShell
+      label="math"
+      code={code}
+      isStreaming={isStreaming}
+      accentHeader
+      actions={
+        !isStreaming && renderedHtml ? (
+          <SourcePreviewToggle
+            showSource={showSource}
+            previewLabel="Rendered"
+            onToggle={() => setShowSource((v) => !v)}
+          />
+        ) : undefined
+      }
+    >
       {displayingSource ? (
         <pre className="p-3 font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 overflow-x-auto">
           <code>{code}</code>
@@ -374,7 +380,7 @@ function KatexMathBlock({
           dangerouslySetInnerHTML={{ __html: renderedHtml }}
         />
       )}
-    </div>
+    </FencedBlockShell>
   );
 }
 

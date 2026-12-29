@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MarkdownMessage, normalizeLatexDelimiters } from '../components/MarkdownMessage';
 import { buildPromptSuggestions } from '../utils/promptSuggestions';
 import { ChatConsole } from '../components/ChatConsole';
@@ -88,6 +88,38 @@ describe('Offline KaTeX math rendering', () => {
     );
     expect(container.textContent).toContain('$10');
     expect(container.textContent).toContain('$100');
+  });
+
+  it('copies fenced ```latex source and hides Source/Rendered toggle while streaming', async () => {
+    const originalClipboard = navigator.clipboard;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const { rerender } = render(
+        <MarkdownMessage content={'```latex\nx^2 + y^2 = z^2'} streaming />,
+      );
+      expect(screen.getByText(/streaming/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Source|Rendered/i })).toBeNull();
+
+      rerender(<MarkdownMessage content={'```latex\nx^2 + y^2 = z^2\n```'} streaming={false} />);
+      expect(screen.getByRole('button', { name: /Source/i })).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Copy/i }));
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith('x^2 + y^2 = z^2');
+      expect(screen.getByRole('button', { name: /Copied/i })).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
   });
 });
 
