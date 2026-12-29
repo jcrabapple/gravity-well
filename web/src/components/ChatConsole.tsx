@@ -1927,7 +1927,7 @@ export function ChatConsole({
                 <select
                   value={modelOpt?.currentValue || ''}
                   onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2 text-xs font-mono text-ink-primary"
+                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
                 >
                   {modelChoices.map((ch) => (
                     <option key={ch.value} value={ch.value}>
@@ -1943,7 +1943,7 @@ export function ChatConsole({
                     const v = e.target.value.trim();
                     if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
                   }}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
                 />
               )}
             </div>
@@ -1955,7 +1955,7 @@ export function ChatConsole({
               <select
                 value={thoughtOpt?.currentValue || 'high'}
                 onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
-                className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2 text-xs font-mono text-ink-primary"
+                className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
               >
                 {thoughtChoices.map((ch) => (
                   <option key={ch.value} value={ch.value}>
@@ -1973,7 +1973,7 @@ export function ChatConsole({
                 className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2 text-xs font-mono ${
                   currentMode === 'auto'
                     ? 'border-signal-amber text-signal-amber'
-                    : 'border-hairline text-ink-primary'
+                    : 'border-control-border text-ink-primary'
                 }`}
               >
                 {modeChoices.map((ch) => (
@@ -2384,7 +2384,7 @@ export function ChatConsole({
                       if (e.key === 'Enter') void handleSaveQueueEdit(item.item_id);
                       if (e.key === 'Escape') setEditingQueueId(null);
                     }}
-                    className="flex-1 h-7 rounded bg-stratum-well border border-hairline px-2 text-xs text-ink-primary"
+                    className="flex-1 h-7 rounded bg-stratum-well border border-control-border px-2 text-xs text-ink-primary"
                   />
                 ) : (
                   <span className="flex-1 text-ink-primary truncate">
@@ -2858,7 +2858,7 @@ export function ChatConsole({
                 ? 'Queue a follow-up prompt… (Enter to queue)'
                 : 'Message Antigravity… (@file, /command, Shift+Enter for newline)'
             }
-            className="flex-1 min-h-[64px] max-h-48 rounded-2xl bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 py-2.5 text-sm leading-5 text-ink-primary placeholder:text-ink-muted resize-y"
+            className="flex-1 min-h-[64px] max-h-48 rounded-2xl bg-stratum-well border border-control-border focus:border-signal-cyan px-3.5 py-2.5 text-sm leading-5 text-ink-primary placeholder:text-ink-muted resize-y"
           />
 
           <IconButton
@@ -3005,7 +3005,7 @@ export function ChatConsole({
                     value={turnOutlineFilter}
                     onChange={(e) => setTurnOutlineFilter(e.target.value)}
                     placeholder="Filter prompts…"
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none text-xs text-ink-primary placeholder:text-ink-muted"
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-control-border focus:border-signal-cyan text-xs text-ink-primary placeholder:text-ink-muted"
                   />
                 </div>
               </div>
@@ -3120,7 +3120,7 @@ export function ChatConsole({
                 }
               }}
               placeholder="Write a detailed prompt, paste logs, use @file or /command…"
-              className="flex-1 w-full rounded-2xl bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
+              className="flex-1 w-full rounded-2xl bg-stratum-well border border-control-border focus:border-signal-cyan p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
             />
           </div>
 

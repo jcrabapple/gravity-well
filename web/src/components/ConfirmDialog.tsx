@@ -65,7 +65,7 @@ export function ConfirmDialog({
             value={val}
             onChange={(e) => setVal(e.target.value)}
             placeholder={inputPlaceholder}
-            className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+            className="w-full h-10 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan px-3 text-sm text-ink-primary placeholder:text-ink-muted"
           />
         )}
 

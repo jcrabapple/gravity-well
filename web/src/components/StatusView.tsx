@@ -56,7 +56,7 @@ function renderHighlightedLogLine(line: string, lineNumber: number) {
 
   return (
     <div key={lineNumber} className={`flex gap-3 px-3 py-0.5 hover:bg-stratum-raised/40 ${tone}`}>
-      <span className="select-none text-ink-muted/60 tnum shrink-0 w-10 text-right">
+      <span className="select-none text-ink-muted tnum shrink-0 w-10 text-right">
         {String(lineNumber).padStart(4, '0')}
       </span>
       <span className="whitespace-pre-wrap break-all flex-1">

@@ -320,7 +320,7 @@ export function DiffView({ diffText, compact = false, filename }: DiffViewProps)
           }
 
           const gutter = (
-            <span className="inline-flex select-none shrink-0 text-[10.5px] text-ink-muted/70 tnum mr-2 border-r border-hairline pr-2">
+            <span className="inline-flex select-none shrink-0 text-[10.5px] text-ink-muted tnum mr-2 border-r border-hairline pr-2">
               <span className="w-8 text-right pr-1">{row.oldLine ?? ''}</span>
               <span className="w-8 text-right">{row.newLine ?? ''}</span>
             </span>

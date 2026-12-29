@@ -216,7 +216,7 @@ export function SessionsPanel({
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search chats & archived history… (⌘K)"
-            className="w-full h-9 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
+            className="w-full h-9 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
           />
         </div>
 

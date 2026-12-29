@@ -178,7 +178,7 @@ export function OnboardingScreen({ onConnected }: OnboardingScreenProps) {
                 placeholder="Paste GRAVITY_WELL_TOKEN from ~/.config/gravity-well/gateway.env"
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full h-12 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 pr-12 font-mono text-sm text-ink-primary placeholder:text-ink-muted"
+                className="w-full h-12 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan px-3.5 pr-12 font-mono text-sm text-ink-primary placeholder:text-ink-muted"
               />
               <IconButton
                 size="lg"
