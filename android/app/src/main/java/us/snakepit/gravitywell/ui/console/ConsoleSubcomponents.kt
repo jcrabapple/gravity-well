@@ -69,6 +69,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PushPin
@@ -2886,6 +2887,88 @@ internal fun formatTokenCompact(tokens: Long): String = when {
 }
 
 // ── Group 1 Ergonomics: Context Rescue Card, Prompt Stepper & Fullscreen Composer ──
+
+@Composable
+fun VoiceRecoveryBanner(
+    banner: VoiceRecoveryBannerState,
+    onAction: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.md, vertical = spacing.xs)
+            .clip(shapes.cardRow)
+            .background(colors.signalCrimsonDim)
+            .border(spacing.hairlineWidth, colors.signalCrimson.copy(alpha = 0.35f), shapes.cardRow)
+            .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.MicOff,
+            contentDescription = null,
+            tint = colors.signalCrimson,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = banner.message,
+            style = type.bodyCompact,
+            color = colors.inkPrimary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = spacing.touchFloor)
+                    .clickable(onClick = onAction),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .clip(shapes.pill)
+                        .background(colors.signalCrimson)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = banner.actionLabel,
+                        style = type.labelSmallUi,
+                        color = colors.inkInverse,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(
+                    minWidth = spacing.touchFloor,
+                    minHeight = spacing.touchFloor,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss voice notice",
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun TurnStalledBanner(

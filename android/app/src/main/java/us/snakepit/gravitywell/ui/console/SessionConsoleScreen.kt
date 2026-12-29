@@ -1,13 +1,21 @@
 package us.snakepit.gravitywell.ui.console
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -162,6 +170,21 @@ fun SessionConsoleScreen(
     onCommentArtifact: (String, String) -> Unit = { _, _ -> },
     onSubmitSpokenPrompt: (spokenText: String, onError: (String) -> Unit) -> Unit = { _, _ -> },
     onAppendVoiceNotice: (label: String, message: String) -> Unit = { _, _ -> },
+    voiceState: VoiceModeUiState = VoiceModeUiState(),
+    onStartVoiceMode: () -> Unit = {},
+    onToggleVoiceMode: () -> Unit = {},
+    onStopVoiceMode: () -> Unit = {},
+    onStartDictation: () -> Unit = {},
+    onToggleDictation: () -> Unit = {},
+    onToggleVoiceMicMuted: () -> Unit = {},
+    onToggleVoiceAgentMuted: () -> Unit = {},
+    onCycleVoiceSpeed: () -> Unit = {},
+    onSetVoiceMinimized: (Boolean) -> Unit = {},
+    onSetShowVoicePicker: (Boolean) -> Unit = {},
+    onSelectVoice: (String) -> Unit = {},
+    onInterruptVoiceSpeaking: () -> Unit = {},
+    onMicPermissionDenied: (VoiceRecoveryMode, Boolean) -> Unit = { _, _ -> },
+    onDismissVoiceRecoveryBanner: () -> Unit = {},
     onSelectAtMention: (AtMentionCandidate) -> Unit = {},
     hostLabel: String = "",
 ) {
@@ -196,121 +219,57 @@ fun SessionConsoleScreen(
             dismissedStallMessage = null
         }
     }
-    var pendingMicAction by remember { mutableStateOf<String?>(null) }
-    var dictationBaseDraft by remember { mutableStateOf("") }
-    var lastSpokenProseId by remember { mutableStateOf<String?>(null) }
-    var lastSpokenPermId by remember { mutableStateOf<String?>(null) }
+    var pendingMicAction by remember { mutableStateOf<VoiceRecoveryMode?>(null) }
 
-    val latestState by rememberUpdatedState(state)
-    val latestOnDraftChange by rememberUpdatedState(onDraftChange)
-    val latestOnSubmitSpoken by rememberUpdatedState(onSubmitSpokenPrompt)
-    val latestOnResolvePerm by rememberUpdatedState(onResolvePermission)
-    val latestOnCancelTurn by rememberUpdatedState(onCancelTurn)
-    val latestOnAppendVoiceNotice by rememberUpdatedState(onAppendVoiceNotice)
-
-    val voiceEngine = remember(context) {
-        var engineRef: AndroidVoiceEngine? = null
-        val created = AndroidVoiceEngine(
-            context = context,
-            onDictationPartial = { partial ->
-                val merged = if (dictationBaseDraft.isBlank()) partial else "${dictationBaseDraft.trimEnd()} $partial"
-                latestOnDraftChange(merged, merged.length)
-            },
-            onDictationFinal = { spoken ->
-                val merged = if (dictationBaseDraft.isBlank()) spoken else "${dictationBaseDraft.trimEnd()} $spoken"
-                latestOnDraftChange(merged, merged.length)
-                dictationBaseDraft = ""
-            },
-            onVoiceModeUtterance = { spoken ->
-                val curSession = latestState.session
-                val pendingPerm = curSession.pendingPermissions.firstOrNull()
-                val intent = VoiceCommandParser.parseUtterance(
-                    utterance = spoken,
-                    hasPendingPermission = pendingPerm != null,
-                    isTurnActive = curSession.isTurnActive,
-                )
-                when (intent) {
-                    VoiceIntent.EndCall -> {
-                        val secs = engineRef?.stopVoiceMode() ?: 0L
-                        latestOnAppendVoiceNotice("VOICE MODE", "Stopped voice chat · ${formatVoiceElapsed(secs)}")
-                    }
-                    VoiceIntent.StopTurn -> {
-                        latestOnCancelTurn()
-                        engineRef?.speak("Stopped.")
-                    }
-                    is VoiceIntent.PermissionDecision -> {
-                        if (pendingPerm != null) {
-                            val summary = pendingPerm.toolCall.toString()
-                            if (intent.decision != "deny" && VoiceCommandParser.isDestructiveCommand(summary)) {
-                                engineRef?.speak("That command looks destructive, so please tap Allow on screen or say deny.")
-                            } else {
-                                latestOnResolvePerm(pendingPerm.requestId, intent.decision, null)
-                                engineRef?.speak(if (intent.decision == "deny") "Denied." else "Allowed.")
-                            }
-                        }
-                    }
-                    is VoiceIntent.PromptText -> {
-                        engineRef?.setWorkingHint("Working on your request...")
-                        latestOnSubmitSpoken(intent.text) { errMsg ->
-                            engineRef?.onPromptSubmissionFailed(errMsg)
-                        }
-                    }
-                }
-            },
-            onVoiceError = { _ -> },
-        )
-        engineRef = created
-        created
-    }
-    val voiceState by voiceEngine.state.collectAsState()
-
-    DisposableEffect(voiceEngine) {
-        onDispose { voiceEngine.release() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestRecoveryBanner by rememberUpdatedState(state.voiceRecoveryBanner)
+    val latestOnDismissVoiceRecoveryBanner by rememberUpdatedState(onDismissVoiceRecoveryBanner)
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                latestRecoveryBanner?.action == VoiceRecoveryAction.OPEN_SETTINGS &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                latestOnDismissVoiceRecoveryBanner()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        val action = pendingMicAction
+        val action = pendingMicAction ?: VoiceRecoveryMode.VOICE
         pendingMicAction = null
         if (granted) {
+            onDismissVoiceRecoveryBanner()
             when (action) {
-                "voice" -> {
-                    onAppendVoiceNotice("VOICE MODE", "Started voice chat")
-                    voiceEngine.startVoiceMode()
-                }
-                "dictate" -> {
-                    dictationBaseDraft = state.draftText
-                    voiceEngine.startDictation()
-                }
+                VoiceRecoveryMode.VOICE -> onStartVoiceMode()
+                VoiceRecoveryMode.DICTATE -> onStartDictation()
             }
+        } else {
+            val activity = context.findActivity()
+            val shouldShowRationale = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.RECORD_AUDIO,
+                )
+            onMicPermissionDenied(action, shouldShowRationale)
         }
     }
 
-    fun requestOrRunMicAction(action: String) {
+    fun requestOrRunMicAction(action: VoiceRecoveryMode) {
         val hasPerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (hasPerm) {
+            onDismissVoiceRecoveryBanner()
             when (action) {
-                "voice" -> {
-                    if (voiceState.isActive) {
-                        val secs = voiceEngine.stopVoiceMode()
-                        onAppendVoiceNotice("VOICE MODE", "Stopped voice chat · ${formatVoiceElapsed(secs)}")
-                    } else {
-                        onAppendVoiceNotice("VOICE MODE", "Started voice chat")
-                        voiceEngine.startVoiceMode()
-                    }
-                }
-                "dictate" -> {
-                    if (voiceState.isDictating) {
-                        voiceEngine.stopDictation()
-                    } else {
-                        dictationBaseDraft = state.draftText
-                        voiceEngine.startDictation()
-                    }
-                }
+                VoiceRecoveryMode.VOICE -> onToggleVoiceMode()
+                VoiceRecoveryMode.DICTATE -> onToggleDictation()
             }
         } else {
             pendingMicAction = action
@@ -318,33 +277,14 @@ fun SessionConsoleScreen(
         }
     }
 
-    // Speak settled Antigravity replies aloud automatically while Voice Mode is active
-    val latestSettledProse = remember(state.session.ledger) {
-        state.session.ledger
-            .lastOrNull { it is LedgerItem.AgentProse && !it.isStreaming && it.text.isNotBlank() }
-            as? LedgerItem.AgentProse
-    }
-    LaunchedEffect(voiceState.isActive, latestSettledProse?.id, state.session.isTurnActive) {
-        if (!voiceState.isActive) {
-            lastSpokenProseId = latestSettledProse?.id
-            return@LaunchedEffect
+    fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val prose = latestSettledProse ?: return@LaunchedEffect
-        if (!state.session.isTurnActive && prose.id != lastSpokenProseId) {
-            lastSpokenProseId = prose.id
-            voiceEngine.speak(prose.text)
-        }
-    }
-
-    // Read pending permission prompts aloud in Voice Mode
-    val firstPendingPerm = state.session.pendingPermissions.firstOrNull()
-    LaunchedEffect(voiceState.isActive, firstPendingPerm?.requestId) {
-        if (!voiceState.isActive || firstPendingPerm == null) return@LaunchedEffect
-        if (firstPendingPerm.requestId != lastSpokenPermId) {
-            lastSpokenPermId = firstPendingPerm.requestId
-            val title = firstPendingPerm.toolCall["title"]?.toString()?.trim('"') ?: "a tool action"
-            voiceEngine.speak("Permission needed for $title. Say allow once, always allow, or deny.")
-        }
+        runCatching { context.startActivity(intent) }
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -573,7 +513,7 @@ fun SessionConsoleScreen(
             onRequestDelete = { showDeleteConfirm = true },
             onOpenConfigSheet = onOpenConfigSheet,
             onQuickSwitchMode = onQuickSwitchMode,
-            onToggleVoiceMode = { requestOrRunMicAction("voice") },
+            onToggleVoiceMode = { requestOrRunMicAction(VoiceRecoveryMode.VOICE) },
             onCancelTurn = onCancelTurn,
             onOpenChanges = onOpenChanges,
             onOpenCodeSearch = onOpenCodeSearch,
@@ -862,16 +802,13 @@ fun SessionConsoleScreen(
         if (voiceState.isActive) {
             VoiceModeCallPanel(
                 voiceState = voiceState,
-                onToggleMicMuted = voiceEngine::toggleMicMuted,
-                onToggleAgentMuted = voiceEngine::toggleAgentMuted,
-                onCycleSpeed = voiceEngine::cycleSpeed,
-                onOpenVoicePicker = { voiceEngine.setShowVoicePicker(true) },
-                onToggleMinimized = { voiceEngine.setMinimized(!voiceState.minimized) },
-                onInterruptSpeaking = voiceEngine::interruptSpeakingAndListen,
-                onEndCall = {
-                    val secs = voiceEngine.stopVoiceMode()
-                    onAppendVoiceNotice("VOICE MODE", "Stopped voice chat · ${formatVoiceElapsed(secs)}")
-                },
+                onToggleMicMuted = onToggleVoiceMicMuted,
+                onToggleAgentMuted = onToggleVoiceAgentMuted,
+                onCycleSpeed = onCycleVoiceSpeed,
+                onOpenVoicePicker = { onSetShowVoicePicker(true) },
+                onToggleMinimized = { onSetVoiceMinimized(!voiceState.minimized) },
+                onInterruptSpeaking = onInterruptVoiceSpeaking,
+                onEndCall = onStopVoiceMode,
             )
         }
 
@@ -942,6 +879,20 @@ fun SessionConsoleScreen(
             )
         }
 
+        // 5f. Inline Voice & Dictation Recovery Banner
+        state.voiceRecoveryBanner?.let { recoveryBanner ->
+            VoiceRecoveryBanner(
+                banner = recoveryBanner,
+                onAction = {
+                    when (recoveryBanner.action) {
+                        VoiceRecoveryAction.RETRY -> requestOrRunMicAction(recoveryBanner.mode)
+                        VoiceRecoveryAction.OPEN_SETTINGS -> openAppSettings()
+                    }
+                },
+                onDismiss = onDismissVoiceRecoveryBanner,
+            )
+        }
+
         // 6. Unified Expressive Bottom Dock (Steps + Queue + Composer)
         ThumbZoneComposerDock(
             draftText = state.draftText,
@@ -962,8 +913,8 @@ fun SessionConsoleScreen(
             onSelectSlashCommand = onSelectSlashCommand,
             onSelectAtFile = onSelectAtFile,
             onSelectAtMention = onSelectAtMention,
-            onToggleDictation = { requestOrRunMicAction("dictate") },
-            onToggleVoiceMode = { requestOrRunMicAction("voice") },
+            onToggleDictation = { requestOrRunMicAction(VoiceRecoveryMode.DICTATE) },
+            onToggleVoiceMode = { requestOrRunMicAction(VoiceRecoveryMode.VOICE) },
             onOpenFullscreenComposer = { showFullscreenComposer = true },
             onSubmit = onSubmitPrompt,
             planSteps = state.session.planSteps,
@@ -1015,7 +966,7 @@ fun SessionConsoleScreen(
             onSelectSlashCommand = onSelectSlashCommand,
             onSelectAtFile = onSelectAtFile,
             onSelectAtMention = onSelectAtMention,
-            onToggleDictation = { requestOrRunMicAction("dictate") },
+            onToggleDictation = { requestOrRunMicAction(VoiceRecoveryMode.DICTATE) },
             onSubmitAndClose = {
                 showFullscreenComposer = false
                 onSubmitPrompt()
@@ -1028,8 +979,8 @@ fun SessionConsoleScreen(
         VoicePickerSheet(
             voices = voiceState.availableVoices,
             selectedVoiceId = voiceState.selectedVoiceId,
-            onSelectVoice = { id -> voiceEngine.selectVoice(id, preview = true) },
-            onDismiss = { voiceEngine.setShowVoicePicker(false) },
+            onSelectVoice = onSelectVoice,
+            onDismiss = { onSetShowVoicePicker(false) },
         )
     }
 
@@ -1396,6 +1347,12 @@ internal suspend fun readPickedUriBounded(
     } else {
         onValidRead(name, mime, readResult)
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 internal const val LEDGER_BOTTOM_ANCHOR_KEY = "__ledger_bottom_anchor__"

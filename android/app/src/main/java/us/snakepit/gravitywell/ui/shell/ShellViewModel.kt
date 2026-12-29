@@ -204,6 +204,7 @@ class ShellController(
             return
         }
         boundAppContext = appCtx
+        _sessionConsoleController.value?.bindApplicationContext(appCtx)
         keepalivePrefs = KeepalivePreferences.get(appCtx)
         chatListPrefs = ChatListPreferences.get(appCtx)
         themePrefs = ThemePreferences.get(appCtx)
@@ -668,10 +669,19 @@ class ShellController(
                     staleRequestIds = staleIds,
                 )
             },
+            applicationContext = boundAppContext,
         )
         controller.onWsConnectionStateChanged(_state.value.wsState)
-        _sessionConsoleController.value = controller
+        replaceConsoleController(controller)
         controller.syncWithGateway()
+    }
+
+    private fun replaceConsoleController(next: SessionConsoleController?) {
+        val previous = _sessionConsoleController.value
+        if (previous != null && previous !== next) {
+            previous.release()
+        }
+        _sessionConsoleController.value = next
     }
 
     fun selectDestination(destination: TopLevelDestination) {
@@ -826,7 +836,7 @@ class ShellController(
     }
 
     fun detachActiveConsoleSession() {
-        _sessionConsoleController.value = null
+        replaceConsoleController(null)
         _state.update {
             it.copy(
                 attachedSessionId = null,
@@ -882,7 +892,7 @@ class ShellController(
             return
         }
         cacheStore.setActiveHost(hostId)
-        _sessionConsoleController.value = null
+        replaceConsoleController(null)
         _state.update {
             it.copy(
                 showHostSwitcherSheet = false,
@@ -958,7 +968,7 @@ class ShellController(
         cacheStore.deleteHost(hostId)
         tokenVault.removeToken(hostId)
         if (wasActive) {
-            _sessionConsoleController.value = null
+            replaceConsoleController(null)
             _state.update { it.copy(attachedSessionId = null, showHostSwitcherSheet = false) }
         }
         reloadHostsAndBindActive()
@@ -993,7 +1003,7 @@ class ShellController(
         boundLastVerifiedAt = null
         boundTokenDigest = null
         _sessionBrowserController.value = null
-        _sessionConsoleController.value = null
+        replaceConsoleController(null)
         _observatoryController.value = null
         _actionsController.value = null
         _controlDeckController.value = null

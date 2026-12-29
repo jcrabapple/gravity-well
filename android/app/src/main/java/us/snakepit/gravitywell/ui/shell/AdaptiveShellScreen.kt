@@ -776,6 +776,7 @@ private fun BoundConsoleOrQuickAttachPane(
     }
 
     val st by consoleCtrl.state.collectAsState()
+    val voiceState by consoleCtrl.voiceState.collectAsState()
     key(st.session.sessionId) {
         SessionConsoleScreen(
             state = st,
@@ -863,6 +864,21 @@ private fun BoundConsoleOrQuickAttachPane(
             onDraftChange = consoleCtrl::updateDraft,
             onSubmitSpokenPrompt = consoleCtrl::submitSpokenPrompt,
             onAppendVoiceNotice = consoleCtrl::appendVoiceNotice,
+            voiceState = voiceState,
+            onStartVoiceMode = consoleCtrl::startVoiceMode,
+            onToggleVoiceMode = consoleCtrl::toggleVoiceMode,
+            onStopVoiceMode = consoleCtrl::stopVoiceMode,
+            onStartDictation = consoleCtrl::startDictation,
+            onToggleDictation = consoleCtrl::toggleDictation,
+            onToggleVoiceMicMuted = consoleCtrl::toggleVoiceMicMuted,
+            onToggleVoiceAgentMuted = consoleCtrl::toggleVoiceAgentMuted,
+            onCycleVoiceSpeed = consoleCtrl::cycleVoiceSpeed,
+            onSetVoiceMinimized = consoleCtrl::setVoiceMinimized,
+            onSetShowVoicePicker = consoleCtrl::setShowVoicePicker,
+            onSelectVoice = { id -> consoleCtrl.selectVoice(id, preview = true) },
+            onInterruptVoiceSpeaking = consoleCtrl::interruptVoiceSpeakingAndListen,
+            onMicPermissionDenied = consoleCtrl::onMicPermissionDenied,
+            onDismissVoiceRecoveryBanner = consoleCtrl::dismissVoiceRecoveryBanner,
             onAttachBytes = consoleCtrl::attachFileBytes,
             onRejectOversizedAttachment = consoleCtrl::rejectOversizedAttachment,
             onRemoveAttachment = consoleCtrl::removeAttachment,
