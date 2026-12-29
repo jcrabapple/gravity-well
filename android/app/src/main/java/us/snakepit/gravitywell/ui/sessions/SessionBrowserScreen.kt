@@ -60,7 +60,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -94,6 +93,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.deck.AgentItemDto
 
@@ -554,14 +554,7 @@ fun SessionBrowserScreen(
                     singleLine = true,
                     textStyle = type.bodyProse,
                     shape = shapes.sm,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.stratumWell,
-                        unfocusedContainerColor = colors.stratumWell,
-                        focusedBorderColor = colors.signalCyan,
-                        unfocusedBorderColor = colors.hairline,
-                        focusedTextColor = colors.inkPrimary,
-                        unfocusedTextColor = colors.inkPrimary,
-                    ),
+                    colors = gravityWellOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },

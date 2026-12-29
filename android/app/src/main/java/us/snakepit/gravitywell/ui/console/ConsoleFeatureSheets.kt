@@ -50,7 +50,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.sessions.CodeSearchHitDto
 import us.snakepit.gravitywell.ui.sessions.GitChangesResponseDto
 import us.snakepit.gravitywell.ui.sessions.GitFileChangeDto
@@ -462,14 +462,7 @@ fun GitChangesReviewSheet(
                         singleLine = true,
                         textStyle = type.bodyCompact,
                         shape = shapes.sm,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.stratumWell,
-                            unfocusedContainerColor = colors.stratumWell,
-                            focusedBorderColor = colors.signalCyan,
-                            unfocusedBorderColor = colors.hairline,
-                            focusedTextColor = colors.inkPrimary,
-                            unfocusedTextColor = colors.inkPrimary,
-                        ),
+                        colors = gravityWellOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(
@@ -586,14 +579,7 @@ fun WorkspaceCodeSearchSheet(
                 },
                 textStyle = type.bodyCompact,
                 shape = shapes.md,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.stratumWell,
-                    unfocusedContainerColor = colors.stratumWell,
-                    focusedBorderColor = colors.signalCyan,
-                    unfocusedBorderColor = colors.hairline,
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
-                ),
+                colors = gravityWellOutlinedTextFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -1130,14 +1116,7 @@ fun TurnOutlineSheet(
                     singleLine = true,
                     textStyle = type.bodyCompact,
                     shape = shapes.sm,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.stratumWell,
-                        unfocusedContainerColor = colors.stratumWell,
-                        focusedBorderColor = colors.signalCyan,
-                        unfocusedBorderColor = colors.hairline,
-                        focusedTextColor = colors.inkPrimary,
-                        unfocusedTextColor = colors.inkPrimary,
-                    ),
+                    colors = gravityWellOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

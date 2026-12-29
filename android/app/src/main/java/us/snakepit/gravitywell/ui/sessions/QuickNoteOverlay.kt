@@ -37,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +64,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import us.snakepit.gravitywell.cache.CachedQuickNote
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 
 val QUICK_NOTE_DELAY_OPTIONS: List<Int> = listOf(24, 12, 8, 4, 2, 1)
 
@@ -288,13 +288,8 @@ fun QuickNoteOverlayDialog(
                 maxLines = 7,
                 textStyle = type.bodyProse,
                 shape = shapes.md,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.stratumWell,
-                    unfocusedContainerColor = colors.stratumWell,
+                colors = gravityWellOutlinedTextFieldColors(
                     focusedBorderColor = colors.signalAmber,
-                    unfocusedBorderColor = colors.hairline,
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
                     cursorColor = colors.signalAmber,
                 ),
                 modifier = Modifier.fillMaxWidth(),

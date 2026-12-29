@@ -89,7 +89,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -143,6 +142,7 @@ import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.sessions.GitChangesResponseDto
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
@@ -1850,14 +1850,7 @@ fun DockedQuestionBrokerBar(
                                 keyboardType = if (field.numericOnly) KeyboardType.Number else KeyboardType.Text,
                             ),
                             shape = shapes.sm,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = colors.stratumWell,
-                                unfocusedContainerColor = colors.stratumWell,
-                                focusedBorderColor = colors.signalCyan,
-                                unfocusedBorderColor = colors.hairline,
-                                focusedTextColor = colors.inkPrimary,
-                                unfocusedTextColor = colors.inkPrimary,
-                            ),
+                            colors = gravityWellOutlinedTextFieldColors(),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

@@ -49,7 +49,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -74,6 +73,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.components.groupedItemShape
 import us.snakepit.gravitywell.ui.sessions.ExternalSessionPresenceDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
@@ -997,14 +997,7 @@ private fun RemoteControlDaemonPanel(
                         Text("Optional instance name", style = type.bodyCompact, color = colors.inkMuted)
                     },
                     shape = shapes.sm,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.stratumWell,
-                        unfocusedContainerColor = colors.stratumWell,
-                        focusedBorderColor = colors.signalCyan,
-                        unfocusedBorderColor = colors.hairline,
-                        focusedTextColor = colors.inkPrimary,
-                        unfocusedTextColor = colors.inkPrimary,
-                    ),
+                    colors = gravityWellOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -1650,14 +1643,7 @@ private fun LogFilterToolbar(
                     }
                 },
                 shape = shapes.pill,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.stratumWell,
-                    unfocusedContainerColor = colors.stratumWell,
-                    focusedBorderColor = colors.signalCyan,
-                    unfocusedBorderColor = colors.hairline,
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary,
-                ),
+                colors = gravityWellOutlinedTextFieldColors(),
                 modifier = Modifier.weight(1f),
             )
             IconButton(

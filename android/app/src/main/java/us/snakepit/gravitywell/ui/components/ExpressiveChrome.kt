@@ -19,7 +19,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -329,3 +331,29 @@ fun ExpressiveLoadingSpinner(
         color = color,
     )
 }
+
+/**
+ * Shared GravityWell color mapping for Material 3 [androidx.compose.material3.OutlinedTextField].
+ */
+@Composable
+fun gravityWellOutlinedTextFieldColors(
+    containerColor: Color = GravityWellTheme.colors.stratumWell,
+    focusedBorderColor: Color = GravityWellTheme.colors.signalCyan,
+    unfocusedBorderColor: Color = GravityWellTheme.colors.hairline,
+    textColor: Color = GravityWellTheme.colors.inkPrimary,
+    errorBorderColor: Color = Color.Unspecified,
+    cursorColor: Color = Color.Unspecified,
+    focusedLabelColor: Color = Color.Unspecified,
+    unfocusedLabelColor: Color = Color.Unspecified,
+): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = containerColor,
+    unfocusedContainerColor = containerColor,
+    focusedBorderColor = focusedBorderColor,
+    unfocusedBorderColor = unfocusedBorderColor,
+    errorBorderColor = errorBorderColor,
+    focusedTextColor = textColor,
+    unfocusedTextColor = textColor,
+    cursorColor = cursorColor,
+    focusedLabelColor = focusedLabelColor,
+    unfocusedLabelColor = unfocusedLabelColor,
+)
