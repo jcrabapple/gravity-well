@@ -29,9 +29,9 @@ function createMockClient(overrides: Partial<GatewayClient> = {}): GatewayClient
       items: [{ name: 'src', path: '/home/dev/project/src', is_git_repo: false }],
       shortcuts: [],
     }),
-    listAgents: vi.fn().mockResolvedValue({ agents: [] }),
-    listModels: vi.fn().mockResolvedValue({ models: [] }),
-    listEcosystemModels: vi.fn().mockResolvedValue({ models: [] }),
+    listAgents: vi.fn().mockResolvedValue({ items: [] }),
+    listModels: vi.fn().mockResolvedValue({ items: [] }),
+    listEcosystemModels: vi.fn().mockResolvedValue({ items: [] }),
     getUsage: vi.fn().mockResolvedValue({ buckets: [] }),
     getCredits: vi.fn().mockResolvedValue({
       remaining_credits: 1000,
@@ -43,13 +43,13 @@ function createMockClient(overrides: Partial<GatewayClient> = {}): GatewayClient
       lines: ['2026-12-29 INFO gateway ready'],
       total_matched: 1,
     }),
-    listSkills: vi.fn().mockResolvedValue({ skills: [] }),
-    listRules: vi.fn().mockResolvedValue({ rules: [] }),
-    listMcpServers: vi.fn().mockResolvedValue({ servers: [] }),
-    listProjects: vi.fn().mockResolvedValue({ projects: [] }),
-    listPlugins: vi.fn().mockResolvedValue({ plugins: [] }),
-    listActionJobs: vi.fn().mockResolvedValue({ jobs: [] }),
-    listBundles: vi.fn().mockResolvedValue({ bundles: [] }),
+    listSkills: vi.fn().mockResolvedValue({ items: [] }),
+    listRules: vi.fn().mockResolvedValue({ items: [] }),
+    listMcpServers: vi.fn().mockResolvedValue({ items: [] }),
+    listProjects: vi.fn().mockResolvedValue({ items: [] }),
+    listPlugins: vi.fn().mockResolvedValue({ items: [] }),
+    listActionJobs: vi.fn().mockResolvedValue({ items: [] }),
+    listBundles: vi.fn().mockResolvedValue({ items: [] }),
     getActionRun: vi.fn().mockResolvedValue({
       id: 'run-1',
       job_id: 'job-1',
@@ -73,13 +73,13 @@ function createMockClient(overrides: Partial<GatewayClient> = {}): GatewayClient
       lines: ['2026-12-29 INFO gateway ready'],
       total_matched: 1,
     }),
-    listExternalSessions: vi.fn().mockResolvedValue({ sessions: [] }),
-    getSessionGitChanges: vi.fn().mockResolvedValue({ branch: 'main', files: [] }),
-    getSessionArtifacts: vi.fn().mockResolvedValue({ artifacts: [] }),
-    listSessionSubagents: vi.fn().mockResolvedValue({ subagents: [] }),
-    listPermissionRules: vi.fn().mockResolvedValue({ rules: [] }),
-    listSlashCommands: vi.fn().mockResolvedValue({ commands: [] }),
-    listWorkspaceFiles: vi.fn().mockResolvedValue({ files: [] }),
+    listExternalSessions: vi.fn().mockResolvedValue({ items: [] }),
+    getGitChanges: vi.fn().mockResolvedValue({ branch: 'main', files: [] }),
+    listArtifacts: vi.fn().mockResolvedValue({ items: [] }),
+    listSubagents: vi.fn().mockResolvedValue({ items: [] }),
+    listPermissionRules: vi.fn().mockResolvedValue({ items: [] }),
+    listSlashCommands: vi.fn().mockResolvedValue({ items: [] }),
+    listWorkspaceFiles: vi.fn().mockResolvedValue({ items: [] }),
     ...overrides,
   } as unknown as GatewayClient;
 }
@@ -570,5 +570,115 @@ describe('Migrated overlays accessibility & keyboard behavior', () => {
     expect(screen.getByRole('button', { name: 'Close permission rules' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('restores focus to trigger when prompt ConfirmDialog closes (no autoFocus race)', () => {
+    function PromptHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Rename Trigger
+          </button>
+          {open && (
+            <ConfirmDialog
+              title="Rename Session"
+              inputDefaultValue="Old Name"
+              inputPlaceholder="Enter new name"
+              onConfirm={() => setOpen(false)}
+              onCancel={() => setOpen(false)}
+            />
+          )}
+        </div>
+      );
+    }
+
+    render(<PromptHarness />);
+    const trigger = screen.getByRole('button', { name: 'Rename Trigger' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('Enter new name'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('toggling closeOnEscape does not tear down the dialog stack or steal focus', () => {
+    function EscapeToggleHarness() {
+      const [open, setOpen] = useState(true);
+      const [busy, setBusy] = useState(false);
+      return (
+        <div>
+          <button type="button">Outside Button</button>
+          {open && (
+            <AccessibleDialog
+              onClose={() => setOpen(false)}
+              closeOnEscape={!busy}
+              ariaLabel="Busy Dialog"
+            >
+              <button type="button" onClick={() => setBusy((b) => !b)}>
+                Toggle Busy
+              </button>
+              <input aria-label="Dialog Field" />
+            </AccessibleDialog>
+          )}
+        </div>
+      );
+    }
+
+    render(<EscapeToggleHarness />);
+    const field = screen.getByLabelText('Dialog Field');
+    field.focus();
+    expect(document.activeElement).toBe(field);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Busy' }));
+    field.focus();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Busy Dialog' })).toBeInTheDocument();
+    expect(document.activeElement).toBe(field);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Busy' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('focuses parent dialog panel when nested dialog closes after its trigger unmounted', () => {
+    function NestedRemovedTriggerHarness() {
+      const [showChildTrigger, setShowChildTrigger] = useState(true);
+      const [childOpen, setChildOpen] = useState(false);
+      return (
+        <AccessibleDialog onClose={() => {}} ariaLabel="Parent Drawer">
+          {showChildTrigger && (
+            <button
+              type="button"
+              onClick={() => {
+                setChildOpen(true);
+                setShowChildTrigger(false);
+              }}
+            >
+              Discard Row
+            </button>
+          )}
+          {childOpen && (
+            <AccessibleDialog onClose={() => setChildOpen(false)} ariaLabel="Confirm Discard">
+              <button type="button" onClick={() => setChildOpen(false)}>
+                Confirm
+              </button>
+            </AccessibleDialog>
+          )}
+        </AccessibleDialog>
+      );
+    }
+
+    render(<NestedRemovedTriggerHarness />);
+    const trigger = screen.getByRole('button', { name: 'Discard Row' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'Confirm Discard' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Confirm Discard' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Parent Drawer' }));
   });
 });

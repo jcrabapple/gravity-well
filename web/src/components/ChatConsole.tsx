@@ -872,6 +872,7 @@ export function ChatConsole({
     };
   }, [headerMenuOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fullscreenFileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fullscreenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const userTurnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -1221,6 +1222,7 @@ export function ChatConsole({
       }
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (fullscreenFileInputRef.current) fullscreenFileInputRef.current.value = '';
   }
 
   async function handleResume(loadHistory: boolean) {
@@ -3134,10 +3136,17 @@ export function ChatConsole({
 
               <div className="shrink-0 px-4 py-2.5 bg-stratum-base border-t border-hairline flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
+                  <input
+                    ref={fullscreenFileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => void handleFileSelect(e.target.files)}
+                  />
                   <IconButton
                     size="md"
                     disabled={!session.is_live || uploadingAny}
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => fullscreenFileInputRef.current?.click()}
                     label="Attach file"
                     tooltip="Attach file (<= 10 MiB)"
                     className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary disabled:opacity-40"

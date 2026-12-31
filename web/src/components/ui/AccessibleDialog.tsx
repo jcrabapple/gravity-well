@@ -120,11 +120,16 @@ function syncBackgroundInert(): void {
 export function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const candidates = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
   return candidates.filter((el) => {
-    if (el.hasAttribute('disabled')) return false;
+    if (el.hasAttribute('disabled') || el.matches(':disabled')) return false;
     if (el.getAttribute('aria-hidden') === 'true') return false;
     if (el.hidden || el.closest('[hidden], [inert]')) return false;
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    let node: HTMLElement | null = el;
+    while (node && node !== container.parentElement) {
+      const style = window.getComputedStyle(node);
+      if (style.display === 'none') return false;
+      if (node === el && style.visibility === 'hidden') return false;
+      node = node.parentElement;
+    }
     return true;
   });
 }
@@ -155,12 +160,23 @@ export function useDialogA11y({
   const dialogId = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const closeOnEscapeRef = useRef(closeOnEscape);
+  closeOnEscapeRef.current = closeOnEscape;
+  const initialFocusRefRef = useRef(initialFocusRef);
+  initialFocusRefRef.current = initialFocusRef;
 
   useEffect(() => {
     if (!open) return;
 
+    const panel = containerRef.current;
+    const activeEl = document.activeElement;
     const previousActive =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      activeEl instanceof HTMLElement &&
+      activeEl !== document.body &&
+      activeEl !== document.documentElement &&
+      (!panel || !panel.contains(activeEl))
+        ? activeEl
+        : null;
 
     const entry: DialogStackEntry = {
       id: dialogId,
@@ -172,9 +188,8 @@ export function useDialogA11y({
     dialogStack.push(entry);
     syncBackgroundInert();
 
-    const panel = containerRef.current;
     if (panel) {
-      const explicitTarget = initialFocusRef?.current;
+      const explicitTarget = initialFocusRefRef.current?.current;
       if (explicitTarget && panel.contains(explicitTarget)) {
         explicitTarget.focus();
       } else if (!document.activeElement || !panel.contains(document.activeElement)) {
@@ -188,9 +203,10 @@ export function useDialogA11y({
     }
 
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.isComposing || e.defaultPrevented) return;
       if (!isTopmostDialog(dialogId)) return;
 
-      if (e.key === 'Escape' && closeOnEscape) {
+      if (e.key === 'Escape' && closeOnEscapeRef.current) {
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();
@@ -244,13 +260,14 @@ export function useDialogA11y({
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keydown', handleKeyDown);
     document.addEventListener('focusin', handleFocusIn);
 
     return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('focusin', handleFocusIn);
 
+      const wasTopmost = isTopmostDialog(dialogId);
       const idx = dialogStack.findIndex((item) => item.id === dialogId);
       if (idx !== -1) {
         dialogStack.splice(idx, 1);
@@ -259,15 +276,23 @@ export function useDialogA11y({
       // Restore background/parent inert state BEFORE attempting to restore focus
       syncBackgroundInert();
 
+      if (!wasTopmost) return;
+
       if (
         previousActive &&
         previousActive.isConnected &&
+        !previousActive.closest('[inert]') &&
         typeof previousActive.focus === 'function'
       ) {
         previousActive.focus();
+      } else if (dialogStack.length > 0) {
+        const parentPanel = dialogStack[dialogStack.length - 1].getPanel();
+        if (parentPanel && typeof parentPanel.focus === 'function') {
+          parentPanel.focus();
+        }
       }
     };
-  }, [open, closeOnEscape, dialogId, containerRef, backdropRef, initialFocusRef]);
+  }, [open, dialogId, containerRef, backdropRef]);
 }
 
 export interface AccessibleDialogRenderIds {
@@ -294,6 +319,8 @@ export interface AccessibleDialogProps {
   hasDescription?: boolean;
   /** Optional ref to focus when the dialog opens. */
   initialFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Whether Escape closes the dialog. Defaults to true. */
+  closeOnEscape?: boolean;
   /** Whether clicking the backdrop outside the panel calls onClose. Defaults to false. */
   closeOnBackdropClick?: boolean;
   /** Override classes for the fixed backdrop wrapper. */
@@ -303,7 +330,7 @@ export interface AccessibleDialogProps {
   /** Element type for the dialog panel ('div' or 'form'). Defaults to 'div'. */
   as?: 'div' | 'form';
   /** Form submit handler when as="form". */
-  onSubmit?: React.FormEventHandler<HTMLFormElement>;
+  onSubmit?: (e: React.SyntheticEvent<HTMLFormElement>) => void;
   /** Children or render function receiving { titleId, descriptionId }. */
   children: React.ReactNode | ((ids: AccessibleDialogRenderIds) => React.ReactNode);
 }
@@ -324,6 +351,7 @@ export function AccessibleDialog({
   descriptionId: explicitDescriptionId,
   hasDescription = false,
   initialFocusRef,
+  closeOnEscape = true,
   closeOnBackdropClick = false,
   backdropClassName,
   panelClassName = '',
@@ -345,6 +373,7 @@ export function AccessibleDialog({
     containerRef: panelRef,
     backdropRef,
     initialFocusRef,
+    closeOnEscape,
   });
 
   if (!open) return null;

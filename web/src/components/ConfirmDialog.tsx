@@ -70,7 +70,6 @@ export function ConfirmDialog({
             <input
               ref={promptInputRef}
               type="text"
-              autoFocus
               value={val}
               onChange={(e) => setVal(e.target.value)}
               placeholder={inputPlaceholder}
