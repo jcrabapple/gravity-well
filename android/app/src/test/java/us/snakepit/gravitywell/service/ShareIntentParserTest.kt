@@ -3,6 +3,7 @@ package us.snakepit.gravitywell.service
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Parcelable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -55,5 +56,25 @@ class ShareIntentParserTest {
         assertNotNull(payload)
         assertEquals("Shared note", payload!!.text)
         assertTrue(payload.uris.isEmpty())
+    }
+
+    @Test
+    fun `extract handles ACTION_SEND_MULTIPLE with mixed valid URIs and non-Uri parcelables`() {
+        val validUri1 = Uri.parse("content://com.example.photos/item/1")
+        val validUri2 = Uri.parse("content://com.example.photos/item/2")
+        val mixedExtras = arrayListOf<Parcelable>(
+            validUri1,
+            ComponentName("com.example", "com.example.FakeActivity"),
+            validUri2,
+        )
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, mixedExtras)
+        }
+
+        val payload = ShareIntentParser.extract(intent)
+
+        assertNotNull(payload)
+        assertEquals(listOf(validUri1, validUri2), payload!!.uris)
     }
 }

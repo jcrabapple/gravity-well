@@ -113,7 +113,7 @@ object ShareIntentParser {
             addIfAllowed(streamUri)
         } else if (action == Intent.ACTION_SEND_MULTIPLE) {
             val streamUris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-            streamUris?.forEach { addIfAllowed(it) }
+            (streamUris as List<*>?)?.forEach { addIfAllowed(it as? Uri) }
         }
 
         val clip = intent.clipData
