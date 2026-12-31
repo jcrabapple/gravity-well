@@ -129,10 +129,6 @@ class HostOnboardingController(
         _state.update { it.copy(isTokenVisible = !it.isTokenVisible) }
     }
 
-    fun resetForHost(host: CachedHost? = null) {
-        _state.value = buildInitialState(host, tokenVault, isDebugBuild)
-    }
-
     fun setPairingError(message: String?) {
         _state.update {
             it.copy(
