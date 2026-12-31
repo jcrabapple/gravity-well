@@ -7,7 +7,6 @@ from collections.abc import MutableMapping
 from contextlib import asynccontextmanager
 import json
 import os
-from pathlib import Path
 import socket
 import time
 from typing import Any
@@ -147,7 +146,7 @@ def _init_runtime_state(fastapi_app: FastAPI, explicit_config: GatewayConfig | N
     storage = StorageManager(cfg)
     supervisor = SessionSupervisor(cfg, replay, storage)
     observatory = ObservatoryManager(cfg, storage, supervisor)
-    ecosystem = EcosystemManager(cfg, supervisor)
+    ecosystem = EcosystemManager(cfg)
     actions_store = ActionsStore(cfg)
     actions = ActionsManager(cfg, actions_store, supervisor, observatory, replay)
     bundles = BundlesManager(cfg, ecosystem, actions)

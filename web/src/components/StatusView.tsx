@@ -32,6 +32,7 @@ import {
   quotaTextClass,
 } from '../utils/format';
 import { ConfirmDialog } from './ConfirmDialog';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 
 interface StatusViewProps {
   client: GatewayClient;
@@ -751,30 +752,37 @@ export function StatusView({
 
       {/* Expanded Full-Screen Log Viewer Modal */}
       {expandedLogsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-6">
-          <div className="w-full h-full max-w-6xl rounded-2xl bg-stratum-base border border-hairline-strong flex flex-col overflow-hidden">
-            <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
-              <div className="text-xs font-mono text-ink-primary truncate">
-                {logs?.file || logSource} · {logLines.length} lines
+        <AccessibleDialog
+          onClose={() => setExpandedLogsOpen(false)}
+          variant="modal"
+          backdropClassName="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-6"
+          panelClassName="w-full h-full max-w-6xl rounded-2xl bg-stratum-base border border-hairline-strong flex flex-col overflow-hidden"
+        >
+          {({ titleId }) => (
+            <>
+              <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
+                <h2 id={titleId} className="text-xs font-mono text-ink-primary truncate">
+                  {logs?.file || logSource} · {logLines.length} lines
+                </h2>
+                <IconButton
+                  size="sm"
+                  onClick={() => setExpandedLogsOpen(false)}
+                  label="Close expanded log viewer"
+                  className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+                >
+                  <X className="w-4 h-4" />
+                </IconButton>
               </div>
-              <IconButton
-                size="sm"
-                onClick={() => setExpandedLogsOpen(false)}
-                label="Close expanded log viewer"
-                className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
-              >
-                <X className="w-4 h-4" />
-              </IconButton>
-            </div>
-            <div className="flex-1 overflow-auto py-2 bg-stratum-well font-mono text-[12px] leading-[18px]">
-              {logLines.length > 0 ? (
-                logLines.map((line, i) => renderHighlightedLogLine(line, i + 1))
-              ) : (
-                <div className="px-4 py-6 text-ink-muted">No log lines returned.</div>
-              )}
-            </div>
-          </div>
-        </div>
+              <div className="flex-1 overflow-auto py-2 bg-stratum-well font-mono text-[12px] leading-[18px]">
+                {logLines.length > 0 ? (
+                  logLines.map((line, i) => renderHighlightedLogLine(line, i + 1))
+                ) : (
+                  <div className="px-4 py-6 text-ink-muted">No log lines returned.</div>
+                )}
+              </div>
+            </>
+          )}
+        </AccessibleDialog>
       )}
 
       {confirmUpdateOpen && (

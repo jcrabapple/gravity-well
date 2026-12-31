@@ -38,10 +38,4 @@ object AppForegroundTracker {
     fun setShellStreamActive(active: Boolean) {
         _shellStreamActive.value = active
     }
-
-    /** Test-only deterministic override for unit tests. */
-    fun setForegroundForTest(inForeground: Boolean) {
-        startedActivities.set(if (inForeground) 1 else 0)
-        _isForeground.value = inForeground
-    }
 }

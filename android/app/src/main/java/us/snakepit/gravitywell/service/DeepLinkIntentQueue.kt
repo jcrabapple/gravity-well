@@ -53,14 +53,6 @@ class DeepLinkIntentQueue {
         }
     }
 
-    fun acknowledgeHead(): PendingDeepLink? {
-        synchronized(lock) {
-            val removed = if (queue.isEmpty()) null else queue.removeFirst()
-            _head.value = queue.firstOrNull()
-            return removed
-        }
-    }
-
     fun size(): Int = synchronized(lock) { queue.size }
 
     fun snapshot(): List<PendingDeepLink> = synchronized(lock) { queue.toList() }

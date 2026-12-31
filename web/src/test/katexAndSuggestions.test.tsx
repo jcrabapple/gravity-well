@@ -71,15 +71,19 @@ describe('Offline KaTeX math rendering', () => {
     expect(container.querySelector('.katex-display')).not.toBeNull();
   });
 
-  it('renders fenced ```latex blocks with Source/Rendered toggle', () => {
+  it('renders fenced ```latex blocks with Source toggle and aria-pressed state', () => {
     const { container } = render(
       <MarkdownMessage content={'```latex\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n```'} />,
     );
     expect(container.querySelector('.katex')).not.toBeNull();
-    const toggle = screen.getByText('Source').closest('button')!;
+    const toggle = screen.getByRole('button', { name: 'Source' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(toggle);
     expect(container.querySelector('code')?.textContent).toContain('\\int_0^1');
-    expect(screen.getByText('Rendered')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(container.querySelector('.katex')).not.toBeNull();
   });
 
   it('keeps currency text intact without crashing', () => {
