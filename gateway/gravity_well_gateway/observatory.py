@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import errno
 import fcntl
 import json
@@ -189,6 +190,36 @@ def _parse_usage_groups(raw_payload: Any) -> tuple[str, str, list[dict[str, Any]
     return status, str(cmd_data.get("description") or ""), groups
 
 
+def _parse_usage_payload(raw_payload: Any) -> dict[str, Any]:
+    """Parse `agy -p /usage --output-format json` payload into response fields."""
+    status, description, groups = _parse_usage_groups(raw_payload)
+    return {
+        "status": status,
+        "description": description,
+        "groups": groups,
+    }
+
+
+def _parse_credits_payload(raw_payload: Any) -> dict[str, Any]:
+    """Parse `agy -p /credits --output-format json` payload into response fields."""
+    cmd = raw_payload.get("command") if isinstance(raw_payload, dict) else None
+    cmd_data = cmd.get("data") if isinstance(cmd, dict) else None
+    remaining = 0
+    upgrade_uri = ""
+    if isinstance(cmd_data, dict):
+        raw_rem = cmd_data.get("remaining_credits")
+        try:
+            remaining = int(raw_rem) if raw_rem is not None else 0
+        except (TypeError, ValueError):
+            remaining = 0
+        upgrade_uri = str(cmd_data.get("upgrade_uri") or "")
+    return {
+        "status": str(raw_payload.get("status") or "SUCCESS") if isinstance(raw_payload, dict) else "SUCCESS",
+        "remaining_credits": max(0, remaining),
+        "upgrade_uri": upgrade_uri,
+    }
+
+
 class ObservatoryManager:
     """Manages host vitals, presence radar, TTL-cached usage, redacted logs, daemon & update."""
 
@@ -226,25 +257,36 @@ class ObservatoryManager:
             cleanup_process_group=cleanup_process_group,
         )
 
-    async def get_usage(self, *, refresh: bool = False) -> dict[str, Any]:
-        """Execute `agy -p /usage --output-format json` with 60s TTL cache."""
-        async with self._usage_lock:
+    async def _fetch_cached_cli_json(
+        self,
+        *,
+        slash_command: str,
+        refresh: bool,
+        lock: asyncio.Lock,
+        cache_attr: str,
+        mono_attr: str,
+        parser: Callable[[Any], dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Execute `agy -p <slash_command> --output-format json` with TTL caching and stale fallback."""
+        async with lock:
             now_mono = time.monotonic()
+            cached: dict[str, Any] | None = getattr(self, cache_attr)
+            cached_mono: float | None = getattr(self, mono_attr)
             if (
                 not refresh
-                and self._usage_cache is not None
-                and self._usage_cached_mono is not None
-                and (now_mono - self._usage_cached_mono) < self._usage_ttl
+                and cached is not None
+                and cached_mono is not None
+                and (now_mono - cached_mono) < self._usage_ttl
             ):
-                return dict(self._usage_cache, stale=False)
+                return dict(cached, stale=False)
 
             try:
-                rc, stdout, stderr = await self._run_agy(["-p", "/usage", "--output-format", "json"])
+                rc, stdout, stderr = await self._run_agy(["-p", slash_command, "--output-format", "json"])
                 if rc != 0:
                     raise GatewayError(
                         502,
                         "acp_upstream_error",
-                        redact_text((stderr or stdout or "agy /usage failed").strip()),
+                        redact_text((stderr or stdout or f"agy {slash_command} failed").strip()),
                     )
                 try:
                     raw_payload = json.loads(stdout)
@@ -252,79 +294,44 @@ class ObservatoryManager:
                     raise GatewayError(
                         502,
                         "acp_upstream_error",
-                        "Invalid JSON from `agy -p /usage --output-format json`.",
+                        f"Invalid JSON from `agy -p {slash_command} --output-format json`.",
                     ) from exc
 
-                status, description, groups = _parse_usage_groups(raw_payload)
                 result = {
-                    "status": status,
+                    **parser(raw_payload),
                     "cached_at": utc_now_iso(),
                     "stale": False,
-                    "description": description,
-                    "groups": groups,
                 }
-                self._usage_cache = result
-                self._usage_cached_mono = time.monotonic()
+                setattr(self, cache_attr, result)
+                setattr(self, mono_attr, time.monotonic())
                 return dict(result)
             except GatewayError:
-                if not refresh and self._usage_cache is not None:
-                    return dict(self._usage_cache, stale=True)
+                cached_fallback: dict[str, Any] | None = getattr(self, cache_attr)
+                if not refresh and cached_fallback is not None:
+                    return dict(cached_fallback, stale=True)
                 raise
+
+    async def get_usage(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Execute `agy -p /usage --output-format json` with 60s TTL cache."""
+        return await self._fetch_cached_cli_json(
+            slash_command="/usage",
+            refresh=refresh,
+            lock=self._usage_lock,
+            cache_attr="_usage_cache",
+            mono_attr="_usage_cached_mono",
+            parser=_parse_usage_payload,
+        )
 
     async def get_credits(self, *, refresh: bool = False) -> dict[str, Any]:
         """Execute `agy -p /credits --output-format json` with 60s TTL cache."""
-        async with self._credits_lock:
-            now_mono = time.monotonic()
-            if (
-                not refresh
-                and self._credits_cache is not None
-                and self._credits_cached_mono is not None
-                and (now_mono - self._credits_cached_mono) < self._usage_ttl
-            ):
-                return dict(self._credits_cache, stale=False)
-
-            try:
-                rc, stdout, stderr = await self._run_agy(["-p", "/credits", "--output-format", "json"])
-                if rc != 0:
-                    raise GatewayError(
-                        502,
-                        "acp_upstream_error",
-                        redact_text((stderr or stdout or "agy /credits failed").strip()),
-                    )
-                try:
-                    raw_payload = json.loads(stdout)
-                except json.JSONDecodeError as exc:
-                    raise GatewayError(
-                        502,
-                        "acp_upstream_error",
-                        "Invalid JSON from `agy -p /credits --output-format json`.",
-                    ) from exc
-
-                cmd = raw_payload.get("command") if isinstance(raw_payload, dict) else None
-                cmd_data = cmd.get("data") if isinstance(cmd, dict) else None
-                remaining = 0
-                upgrade_uri = ""
-                if isinstance(cmd_data, dict):
-                    raw_rem = cmd_data.get("remaining_credits")
-                    try:
-                        remaining = int(raw_rem) if raw_rem is not None else 0
-                    except (TypeError, ValueError):
-                        remaining = 0
-                    upgrade_uri = str(cmd_data.get("upgrade_uri") or "")
-                result = {
-                    "status": str(raw_payload.get("status") or "SUCCESS") if isinstance(raw_payload, dict) else "SUCCESS",
-                    "remaining_credits": max(0, remaining),
-                    "upgrade_uri": upgrade_uri,
-                    "cached_at": utc_now_iso(),
-                    "stale": False,
-                }
-                self._credits_cache = result
-                self._credits_cached_mono = time.monotonic()
-                return dict(result)
-            except GatewayError:
-                if not refresh and self._credits_cache is not None:
-                    return dict(self._credits_cache, stale=True)
-                raise
+        return await self._fetch_cached_cli_json(
+            slash_command="/credits",
+            refresh=refresh,
+            lock=self._credits_lock,
+            cache_attr="_credits_cache",
+            mono_attr="_credits_cached_mono",
+            parser=_parse_credits_payload,
+        )
 
     async def _sample_cpu_percent(self) -> float:
         first = self._prev_cpu_sample
