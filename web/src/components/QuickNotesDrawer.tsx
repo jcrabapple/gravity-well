@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
   Bell,
   BellRing,
@@ -157,13 +158,18 @@ export function QuickNotesDrawer({
         </div>
 
         <form onSubmit={handleAdd} className="p-4 border-b border-hairline space-y-2.5 bg-chassis-void">
-          <textarea
-            rows={3}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Capture a quick thought, bug idea, or reminder…"
-            className="w-full rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none p-3 text-sm text-ink-primary placeholder:text-ink-muted"
-          />
+          <FormField label="Quick note or reminder" hideLabel>
+            {(field) => (
+              <textarea
+                {...field}
+                rows={3}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Capture a quick thought, bug idea, or reminder…"
+                className="w-full rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1">
               {REMINDER_PRESETS.map((p) => (

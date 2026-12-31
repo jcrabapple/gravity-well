@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Radio, ShieldCheck, X,
 import { GatewayApiError, GatewayClient, storeToken } from '../api/client';
 import type { GatewayCapabilities, HealthResponse, InfoResponse } from '../api/types';
 import { verifyWsPreflight, type WsHelloFrame } from '../api/ws';
+import { FormField } from './ui/FormField';
 import { IconButton } from './IconButton';
 
 type LegState = 'idle' | 'running' | 'verified' | 'failed';
@@ -183,38 +184,40 @@ export function OnboardingScreen({ onConnected, authNotice, onDismissAuthNotice 
         )}
 
         <form onSubmit={runPreflight} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="gw-token" className="block text-xs font-mono uppercase tracking-wider text-ink-secondary">
-              Gateway Access Token
-            </label>
-            <div className="relative">
-              <input
-                id="gw-token"
-                type={showToken ? 'text' : 'password'}
-                value={token}
-                onChange={(e) => {
-                  setToken(e.target.value);
-                  setVerifiedData(null);
-                  setLeg1({ state: 'idle' });
-                  setLeg2({ state: 'idle' });
-                  setLeg3({ state: 'idle' });
-                }}
-                placeholder="Paste GRAVITY_WELL_TOKEN from ~/.config/gravity-well/gateway.env"
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full h-12 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 pr-12 font-mono text-sm text-ink-primary placeholder:text-ink-muted"
-              />
-              <IconButton
-                size="lg"
-                onClick={() => setShowToken((v) => !v)}
-                label={showToken ? 'Hide token' : 'Show token'}
-                aria-pressed={showToken}
-                className="absolute right-1 top-1 h-10 w-10 text-ink-secondary hover:text-ink-primary"
-              >
-                {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </IconButton>
-            </div>
-          </div>
+          <FormField
+            label="Gateway Access Token"
+            labelClassName="block text-xs font-mono uppercase tracking-wider text-ink-secondary"
+          >
+            {(field) => (
+              <div className="relative">
+                <input
+                  {...field}
+                  type={showToken ? 'text' : 'password'}
+                  value={token}
+                  onChange={(e) => {
+                    setToken(e.target.value);
+                    setVerifiedData(null);
+                    setLeg1({ state: 'idle' });
+                    setLeg2({ state: 'idle' });
+                    setLeg3({ state: 'idle' });
+                  }}
+                  placeholder="Paste GRAVITY_WELL_TOKEN from ~/.config/gravity-well/gateway.env"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full h-12 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3.5 pr-12 font-mono text-sm text-ink-primary placeholder:text-ink-muted"
+                />
+                <IconButton
+                  size="lg"
+                  onClick={() => setShowToken((v) => !v)}
+                  label={showToken ? 'Hide token' : 'Show token'}
+                  aria-pressed={showToken}
+                  className="absolute right-1 top-1 h-10 w-10 text-ink-secondary hover:text-ink-primary"
+                >
+                  {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </IconButton>
+              </div>
+            )}
+          </FormField>
 
           <label className="flex items-center gap-2.5 text-sm text-ink-secondary cursor-pointer select-none">
             <input

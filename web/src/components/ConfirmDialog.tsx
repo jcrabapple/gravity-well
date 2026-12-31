@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, X } from 'lucide-react';
 import { formatUserError } from '../utils/errors';
+import { FormField } from './ui/FormField';
 import { IconButton } from './IconButton';
 import { AccessibleDialog } from './ui/AccessibleDialog';
 
@@ -100,18 +101,23 @@ export function ConfirmDialog({
           )}
 
           {isPrompt && (
-            <input
-              ref={promptInputRef}
-              type="text"
-              disabled={submitting}
-              value={val}
-              onChange={(e) => {
-                setVal(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder={inputPlaceholder}
-              className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted disabled:opacity-50"
-            />
+            <FormField label={inputPlaceholder || title} hideLabel>
+              {(field) => (
+                <input
+                  {...field}
+                  ref={promptInputRef}
+                  type="text"
+                  disabled={submitting}
+                  value={val}
+                  onChange={(e) => {
+                    setVal(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder={inputPlaceholder}
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted disabled:opacity-50"
+                />
+              )}
+            </FormField>
           )}
 
           {error && (

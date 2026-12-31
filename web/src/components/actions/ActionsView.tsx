@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { FormField } from '../ui/FormField';
 import {
   AlertTriangle,
   Bot,
@@ -427,13 +428,18 @@ export function ActionsView({
                 <div className="flex items-center gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="search"
-                      value={inboxQuery}
-                      onChange={(e) => setInboxQuery(e.target.value)}
-                      placeholder="Search runs (FTS5)…"
-                      className="h-9 w-48 sm:w-60 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
-                    />
+                    <FormField label="Search runs" hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="search"
+                          value={inboxQuery}
+                          onChange={(e) => setInboxQuery(e.target.value)}
+                          placeholder="Search runs (FTS5)…"
+                          className="h-9 w-48 sm:w-60 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                        />
+                      )}
+                    </FormField>
                   </div>
                   <IconButton
                     size="md"
