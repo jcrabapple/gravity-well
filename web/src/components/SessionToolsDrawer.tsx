@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   AtSign,
   Bot,
   Check,
@@ -29,6 +30,7 @@ import type {
   SubagentTranscriptResponse,
   WorkspaceSearchHit,
 } from '../api/types';
+import { formatUserError } from '../utils/errors';
 import { formatBytes, formatRelativeTime } from '../utils/format';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
@@ -105,6 +107,8 @@ export function SessionToolsDrawer({
   const [searchHits, setSearchHits] = useState<WorkspaceSearchHit[]>([]);
   const [searchTruncated, setSearchTruncated] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
 
   // /btw state
   const [btwInput, setBtwInput] = useState(initialBtwQuestion);
@@ -116,11 +120,13 @@ export function SessionToolsDrawer({
   // Subagents state
   const [subagents, setSubagents] = useState<SubagentItem[]>([]);
   const [subagentsLoading, setSubagentsLoading] = useState(false);
+  const [subagentsError, setSubagentsError] = useState<string | null>(null);
   const [selectedSubagent, setSelectedSubagent] = useState<SubagentTranscriptResponse | null>(null);
 
   // Artifacts state
   const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
   const [artifactsLoading, setArtifactsLoading] = useState(false);
+  const [artifactsError, setArtifactsError] = useState<string | null>(null);
   const [imageZoomed, setImageZoomed] = useState(false);
   const [selectedArtifact, setSelectedArtifact] = useState<{
     path: string;
@@ -151,11 +157,13 @@ export function SessionToolsDrawer({
 
   async function loadSubagents() {
     setSubagentsLoading(true);
+    setSubagentsError(null);
     try {
       const res = await client.listSubagents(sessionId);
       setSubagents(res.items || []);
-    } catch {
+    } catch (err) {
       setSubagents([]);
+      setSubagentsError(formatUserError(err, 'Unable to load subagents for this session.'));
     } finally {
       setSubagentsLoading(false);
     }
@@ -163,11 +171,13 @@ export function SessionToolsDrawer({
 
   async function loadArtifacts() {
     setArtifactsLoading(true);
+    setArtifactsError(null);
     try {
       const res = await client.listArtifacts(sessionId);
       setArtifacts(res.items || []);
-    } catch {
+    } catch (err) {
       setArtifacts([]);
+      setArtifactsError(formatUserError(err, 'Unable to load session artifacts.'));
     } finally {
       setArtifactsLoading(false);
     }
@@ -184,8 +194,11 @@ export function SessionToolsDrawer({
     if (tab !== 'search') return;
     const q = searchQ.trim();
     if (!q) {
+      searchSeqRef.current += 1;
       setSearchHits([]);
       setSearchTruncated(false);
+      setSearchError(null);
+      setSearchLoading(false);
       return;
     }
     const timer = window.setTimeout(() => {
@@ -195,16 +208,23 @@ export function SessionToolsDrawer({
   }, [tab, searchQ, sessionId]);
 
   async function runSearch(q: string) {
+    const seq = ++searchSeqRef.current;
     setSearchLoading(true);
+    setSearchError(null);
     try {
       const res = await client.searchWorkspaceCode(sessionId, q, 100);
+      if (seq !== searchSeqRef.current) return;
       setSearchHits(res.items || res.matches || []);
       setSearchTruncated(Boolean(res.truncated));
-    } catch {
+    } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setSearchHits([]);
       setSearchTruncated(false);
+      setSearchError(formatUserError(err, 'Workspace search failed.'));
     } finally {
-      setSearchLoading(false);
+      if (seq === searchSeqRef.current) {
+        setSearchLoading(false);
+      }
     }
   }
 
@@ -668,35 +688,57 @@ export function SessionToolsDrawer({
                   {searchLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Search'}
                 </button>
               </form>
-              {searchQ.trim() && !searchLoading && (
+              {searchQ.trim() && !searchLoading && !searchError && (
                 <div className="text-[11px] font-mono text-ink-muted tnum">
                   {searchHits.length} {searchHits.length === 1 ? 'match' : 'matches'}
                   {searchTruncated ? ' (truncated)' : ''}
                   {onInsertToComposer && searchHits.length > 0 ? ' · Click a match to quote' : ''}
                 </div>
               )}
-              <div className="space-y-1.5">
-                {searchHits.map((hit, idx) => (
+              {searchQ.trim() && searchError && !searchLoading ? (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+                >
+                  <div className="w-9 h-9 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-primary">Workspace search failed</p>
+                    <p className="text-xs text-ink-secondary">{searchError}</p>
+                  </div>
                   <button
-                    key={`${hit.path}:${hit.line}:${idx}`}
                     type="button"
-                    onClick={() => {
-                      if (!onInsertToComposer) return;
-                      onInsertToComposer(`@${hit.path}:${hit.line}\n> ${hit.text.trim()}\n`);
-                      onClose();
-                    }}
-                    className="w-full text-left rounded-[10px] bg-stratum-well border border-hairline hover:border-signal-cyan/50 px-3 py-2 font-mono text-xs transition-colors"
+                    onClick={() => void runSearch(searchQ.trim())}
+                    className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
                   >
-                    <div className="text-signal-cyan text-[11px] tnum">
-                      {hit.path}:{hit.line}
-                    </div>
-                    <div className="text-ink-secondary truncate mt-0.5">{hit.text}</div>
+                    <RefreshCw className="w-3.5 h-3.5" /> Retry
                   </button>
-                ))}
-                {!searchLoading && searchQ && searchHits.length === 0 && (
-                  <p className="text-xs text-ink-muted text-center py-6">No matches found.</p>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {searchHits.map((hit, idx) => (
+                    <button
+                      key={`${hit.path}:${hit.line}:${idx}`}
+                      type="button"
+                      onClick={() => {
+                        if (!onInsertToComposer) return;
+                        onInsertToComposer(`@${hit.path}:${hit.line}\n> ${hit.text.trim()}\n`);
+                        onClose();
+                      }}
+                      className="w-full text-left rounded-[10px] bg-stratum-well border border-hairline hover:border-signal-cyan/50 px-3 py-2 font-mono text-xs transition-colors"
+                    >
+                      <div className="text-signal-cyan text-[11px] tnum">
+                        {hit.path}:{hit.line}
+                      </div>
+                      <div className="text-ink-secondary truncate mt-0.5">{hit.text}</div>
+                    </button>
+                  ))}
+                  {!searchLoading && searchQ.trim() && searchHits.length === 0 && (
+                    <p className="text-xs text-ink-muted text-center py-6">No matches found.</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -886,6 +928,26 @@ export function SessionToolsDrawer({
                 <div className="py-8 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
                 </div>
+              ) : subagentsError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+                >
+                  <div className="w-9 h-9 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-primary">Unable to load subagents</p>
+                    <p className="text-xs text-ink-secondary">{subagentsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadSubagents()}
+                    className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Retry
+                  </button>
+                </div>
               ) : subagents.length === 0 ? (
                 <p className="text-xs text-ink-muted text-center py-6">
                   No child subagents or swarm workers spawned in this session.
@@ -1050,6 +1112,26 @@ export function SessionToolsDrawer({
               ) : artifactsLoading ? (
                 <div className="py-8 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
+                </div>
+              ) : artifactsError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+                >
+                  <div className="w-9 h-9 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-primary">Unable to load artifacts</p>
+                    <p className="text-xs text-ink-secondary">{artifactsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadArtifacts()}
+                    className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Retry
+                  </button>
                 </div>
               ) : artifacts.length === 0 ? (
                 <p className="text-xs text-ink-muted text-center py-6">
