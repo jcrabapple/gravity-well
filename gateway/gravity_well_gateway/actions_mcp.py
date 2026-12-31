@@ -2,15 +2,15 @@
 
 Runs as `python -m gravity_well_gateway.actions_mcp` and talks exclusively to the local
 Gravity Well gateway over loopback HTTP using the bearer token from `gateway.env`.
-Enforces a strict privilege ceiling: MCP callers can never create or escalate a job to
-`unrestricted` permission policy.
+Enforces a strict privilege ceiling: MCP callers can only create, update, or run jobs
+within the sandboxed/interactive policy ceiling (`read_only`, `ask_with_timeout`,
+`auto_sandbox`) and cannot inject undeclared fields or touch privileged jobs.
 """
 
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import re
 import sys
 from typing import Any
@@ -29,8 +29,56 @@ JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}\Z")
 _FORBIDDEN_JOB_ID_TOKENS: tuple[str, ...] = ("..", "/", "\\", "?", "#", "%", "\x00")
 
 MCP_ALLOWED_POLICIES: frozenset[str] = frozenset(
-    {"read_only", "allowlist_only", "ask_with_timeout", "auto_sandbox"}
+    {"read_only", "ask_with_timeout", "auto_sandbox"}
 )
+
+MCP_CREATE_JOB_ALLOWED_FIELDS: frozenset[str] = frozenset(
+    {
+        "name",
+        "description",
+        "trigger_type",
+        "cron_expr",
+        "timezone",
+        "run_at",
+        "prompt",
+        "cwd",
+        "agent",
+        "model",
+        "thought_level",
+        "session_mode",
+        "permission_policy",
+        "notify_on",
+        "priority",
+        "enabled",
+    }
+)
+
+MCP_UPDATE_JOB_ALLOWED_FIELDS: frozenset[str] = frozenset(
+    {
+        "job_id",
+        "name",
+        "description",
+        "enabled",
+        "cron_expr",
+        "timezone",
+        "run_at",
+        "prompt",
+        "model",
+        "thought_level",
+        "permission_policy",
+        "notify_on",
+    }
+)
+
+MCP_RUN_JOB_ALLOWED_FIELDS: frozenset[str] = frozenset(
+    {"job_id", "payload", "bypass_gate"}
+)
+
+_TOOL_ALLOWED_FIELDS: dict[str, frozenset[str]] = {
+    "actions_create_job": MCP_CREATE_JOB_ALLOWED_FIELDS,
+    "actions_update_job": MCP_UPDATE_JOB_ALLOWED_FIELDS,
+    "actions_run_job": MCP_RUN_JOB_ALLOWED_FIELDS,
+}
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -45,10 +93,12 @@ TOOLS: list[dict[str, Any]] = [
         "name": "actions_create_job",
         "description": (
             "Create a new proactive Action job in Gravity Well. Defaults to model='gemini-helium', "
-            "thought_level='low', permission_policy='auto_sandbox'. Note: 'unrestricted' is forbidden via MCP."
+            "thought_level='low', permission_policy='auto_sandbox'. Note: 'unrestricted' and "
+            "'allowlist_only' are forbidden via MCP."
         ),
         "inputSchema": {
             "type": "object",
+            "additionalProperties": False,
             "required": ["name", "trigger_type", "prompt"],
             "properties": {
                 "name": {"type": "string", "description": "Short human-readable job name."},
@@ -86,7 +136,7 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "permission_policy": {
                     "type": "string",
-                    "enum": ["read_only", "allowlist_only", "ask_with_timeout", "auto_sandbox"],
+                    "enum": ["read_only", "ask_with_timeout", "auto_sandbox"],
                     "description": "Tool permission policy (default 'auto_sandbox').",
                 },
                 "notify_on": {
@@ -103,9 +153,13 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "actions_update_job",
-        "description": "Update an existing Action job (enable/pause, edit schedule, prompt, model, or policy). Cannot set permission_policy='unrestricted'.",
+        "description": (
+            "Update an existing Action job (enable/pause, edit schedule, prompt, model, or policy). "
+            "Cannot set 'unrestricted' or 'allowlist_only', and cannot modify jobs with those policies."
+        ),
         "inputSchema": {
             "type": "object",
+            "additionalProperties": False,
             "required": ["job_id"],
             "properties": {
                 "job_id": {"type": "string"},
@@ -120,7 +174,7 @@ TOOLS: list[dict[str, Any]] = [
                 "thought_level": {"type": "string", "enum": ["low", "medium", "high", "xhigh"]},
                 "permission_policy": {
                     "type": "string",
-                    "enum": ["read_only", "allowlist_only", "ask_with_timeout", "auto_sandbox"],
+                    "enum": ["read_only", "ask_with_timeout", "auto_sandbox"],
                 },
                 "notify_on": {"type": "string", "enum": ["never", "attention_and_errors", "always"]},
             },
@@ -128,9 +182,10 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "actions_run_job",
-        "description": "Trigger an Action job immediately.",
+        "description": "Trigger an Action job immediately (cannot run privileged jobs outside the MCP policy ceiling).",
         "inputSchema": {
             "type": "object",
+            "additionalProperties": False,
             "required": ["job_id"],
             "properties": {
                 "job_id": {"type": "string"},
@@ -189,6 +244,43 @@ def _resolve_gateway_endpoint() -> tuple[str, str]:
     return base_url, token
 
 
+def _parse_response_json(resp: httpx.Response) -> Any:
+    try:
+        return resp.json()
+    except Exception:
+        return {"text": resp.text}
+
+
+def _check_existing_job_policy(
+    *,
+    client: httpx.Client,
+    base_url: str,
+    headers: dict[str, str],
+    job_id: str,
+    encoded_job_id: str,
+    action: str,
+) -> tuple[bool, Any] | None:
+    """Fetch target job and ensure its current policy is within MCP_ALLOWED_POLICIES."""
+    resp = client.get(f"{base_url}/api/actions/jobs/{encoded_job_id}", headers=headers)
+    body_json = _parse_response_json(resp)
+    if resp.status_code >= 400:
+        return True, body_json
+    if not isinstance(body_json, dict):
+        return True, {"error": f"Unable to verify permission policy for job {job_id!r}."}
+    existing_policy = body_json.get("permission_policy")
+    if not isinstance(existing_policy, str) or existing_policy not in MCP_ALLOWED_POLICIES:
+        return (
+            True,
+            {
+                "error": (
+                    f"Cannot {action} job {job_id!r} with permission policy {existing_policy!r} via MCP. "
+                    f"Allowed policies: {sorted(MCP_ALLOWED_POLICIES)}."
+                )
+            },
+        )
+    return None
+
+
 def handle_tool_call(
     name: str,
     arguments: dict[str, Any] | None,
@@ -200,9 +292,22 @@ def handle_tool_call(
     """Execute one MCP tool call against the local gateway; returns `(is_error, data)`."""
     args = dict(arguments) if isinstance(arguments, dict) else {}
 
+    allowed_fields = _TOOL_ALLOWED_FIELDS.get(name)
+    if allowed_fields is not None:
+        disallowed = sorted(k for k in args if k not in allowed_fields)
+        if disallowed:
+            return (
+                True,
+                {
+                    "error": (
+                        f"Unsupported or disallowed field(s) for {name}: {', '.join(disallowed)}."
+                    )
+                },
+            )
+
     if name in ("actions_create_job", "actions_update_job"):
         pol = args.get("permission_policy")
-        if pol is not None and str(pol) not in MCP_ALLOWED_POLICIES:
+        if pol is not None and (not isinstance(pol, str) or pol not in MCP_ALLOWED_POLICIES):
             return (
                 True,
                 {
@@ -212,18 +317,14 @@ def handle_tool_call(
                     )
                 },
             )
-        if "gate_command" in args:
-            return (
-                True,
-                {"error": "Setting arbitrary gate_command binaries via MCP is forbidden; configure gates in Gravity Well UI."},
-            )
 
     try:
         if name == "actions_list_jobs":
             resp = client.get(f"{base_url}/api/actions/jobs", headers=headers)
         elif name == "actions_create_job":
-            payload = dict(args)
-            payload.setdefault("permission_policy", "auto_sandbox")
+            payload = {k: v for k, v in args.items() if k in MCP_CREATE_JOB_ALLOWED_FIELDS}
+            if payload.get("permission_policy") is None:
+                payload["permission_policy"] = "auto_sandbox"
             resp = client.post(f"{base_url}/api/actions/jobs", headers=headers, json=payload)
         elif name == "actions_update_job":
             raw_job_id = args.pop("job_id", None)
@@ -234,7 +335,24 @@ def handle_tool_call(
             except ValueError:
                 return True, {"error": "Invalid job_id."}
             encoded_job_id = urllib.parse.quote(job_id, safe="")
-            resp = client.patch(f"{base_url}/api/actions/jobs/{encoded_job_id}", headers=headers, json=args)
+            policy_err = _check_existing_job_policy(
+                client=client,
+                base_url=base_url,
+                headers=headers,
+                job_id=job_id,
+                encoded_job_id=encoded_job_id,
+                action="update",
+            )
+            if policy_err is not None:
+                return policy_err
+            patch_payload = {
+                k: v for k, v in args.items() if k in MCP_UPDATE_JOB_ALLOWED_FIELDS and k != "job_id"
+            }
+            resp = client.patch(
+                f"{base_url}/api/actions/jobs/{encoded_job_id}",
+                headers=headers,
+                json=patch_payload,
+            )
         elif name == "actions_run_job":
             raw_job_id = args.pop("job_id", None)
             if raw_job_id is None or (isinstance(raw_job_id, str) and not raw_job_id):
@@ -244,6 +362,16 @@ def handle_tool_call(
             except ValueError:
                 return True, {"error": "Invalid job_id."}
             encoded_job_id = urllib.parse.quote(job_id, safe="")
+            policy_err = _check_existing_job_policy(
+                client=client,
+                base_url=base_url,
+                headers=headers,
+                job_id=job_id,
+                encoded_job_id=encoded_job_id,
+                action="run",
+            )
+            if policy_err is not None:
+                return policy_err
             body = {
                 "trigger_source": "mcp",
                 "payload": args.get("payload"),
@@ -265,10 +393,7 @@ def handle_tool_call(
         else:
             return True, {"error": f"Unknown tool: {name}"}
 
-        try:
-            body_json = resp.json()
-        except Exception:
-            body_json = {"text": resp.text}
+        body_json = _parse_response_json(resp)
         if resp.status_code >= 400:
             return True, body_json
         return False, body_json

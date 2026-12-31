@@ -27,7 +27,6 @@ from .config import (
 )
 from .mcp_oauth import McpOAuthManager
 from .redaction import REDACTED, redact_text
-from .supervisor import SessionSupervisor
 
 AGENT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 AGENT_ICONS: frozenset[str] = frozenset(
@@ -459,9 +458,8 @@ def _parse_mcp_list_output(text: str) -> dict[str, dict[str, str]]:
 class EcosystemManager:
     """Manages models, agents, MCP servers, plugins, and allowlisted settings.json keys."""
 
-    def __init__(self, config: GatewayConfig, supervisor: SessionSupervisor) -> None:
+    def __init__(self, config: GatewayConfig) -> None:
         self._config = config
-        self._supervisor = supervisor
         self.oauth = McpOAuthManager(config)
 
     @property

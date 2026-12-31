@@ -80,6 +80,7 @@ import {
   type ToolTab,
 } from './SessionToolsDrawer';
 import { VoiceModeOverlay } from './VoiceModeOverlay';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 
 export interface TimelineEntry {
   id: string;
@@ -873,6 +874,7 @@ export function ChatConsole({
     };
   }, [headerMenuOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fullscreenFileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fullscreenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const userTurnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -923,13 +925,30 @@ export function ChatConsole({
 
   // Load project permission rules when modal opens
   useEffect(() => {
-    if (!rulesModalOpen) return;
+    if (!rulesModalOpen) {
+      setRulesError(null);
+      return;
+    }
+    let cancelled = false;
     setRulesLoading(true);
+    setRulesError(null);
     client
       .listPermissionRules(session.cwd)
-      .then((res) => setProjectRules(res.items || []))
-      .catch(() => setProjectRules([]))
-      .finally(() => setRulesLoading(false));
+      .then((res) => {
+        if (!cancelled) setProjectRules(res.items || []);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setProjectRules([]);
+          setRulesError(formatUserError(err, 'Failed to load permission rules.'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRulesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [rulesModalOpen, session.cwd, client]);
 
   // Abort active speech dictation on unmount or session switch
@@ -985,20 +1004,6 @@ export function ChatConsole({
       setActiveTurnIdx((prev) => Math.min(prev, userTurns.length - 1));
     }
   }, [userTurns.length]);
-
-  // Focus fullscreen editor & support Escape to collapse non-destructively
-  useEffect(() => {
-    if (!fullscreenComposerOpen) return;
-    window.setTimeout(() => fullscreenTextareaRef.current?.focus(), 0);
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setFullscreenComposerOpen(false);
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fullscreenComposerOpen]);
 
   function handleScroll() {
     const el = scrollRef.current;
@@ -1236,6 +1241,7 @@ export function ChatConsole({
       }
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (fullscreenFileInputRef.current) fullscreenFileInputRef.current.value = '';
   }
 
   async function handleResume(loadHistory: boolean) {
@@ -1308,15 +1314,18 @@ export function ChatConsole({
     }
   }
 
+  function closeRulesModal() {
+    setRulesModalOpen(false);
+    setRulesError(null);
+  }
+
   async function handleRevokePermissionRule(ruleId: string) {
     setRulesError(null);
     try {
       await client.revokePermissionRule(ruleId);
       setProjectRules((prev) => prev.filter((r) => r.rule_id !== ruleId));
     } catch (err) {
-      const msg = formatUserError(err, 'Failed to revoke permission rule');
-      setRulesError(msg);
-      setErrorBanner(msg);
+      setRulesError(formatUserError(err, 'Failed to revoke permission rule'));
     }
   }
 
@@ -2952,279 +2961,306 @@ export function ChatConsole({
 
       {/* Project Permission Rules Modal */}
       {rulesModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-md max-h-[80vh] flex flex-col rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
-            <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-ink-primary">Project Permission Rules</h3>
-                <p className="text-[11px] font-mono text-ink-muted truncate">{session.cwd}</p>
-              </div>
-              <IconButton
-                size="sm"
-                onClick={() => {
-                  setRulesModalOpen(false);
-                  setRulesError(null);
-                }}
-                label="Close permission rules"
-                className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
-              >
-                <X className="w-4 h-4" />
-              </IconButton>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              {rulesError && (
-                <div
-                  role="alert"
-                  className="rounded-xl bg-signal-crimson-dim border border-signal-crimson/40 px-3 py-2 text-xs text-signal-crimson flex items-center justify-between gap-2"
+        <AccessibleDialog
+          onClose={closeRulesModal}
+          variant="modal"
+          backdropClassName="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          panelClassName="w-full max-w-md max-h-[80vh] flex flex-col rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden"
+        >
+          {({ titleId }) => (
+            <>
+              <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
+                <div className="min-w-0">
+                  <h3 id={titleId} className="text-sm font-semibold text-ink-primary">
+                    Project Permission Rules
+                  </h3>
+                  <p className="text-[11px] font-mono text-ink-muted truncate">{session.cwd}</p>
+                </div>
+                <IconButton
+                  size="sm"
+                  onClick={closeRulesModal}
+                  label="Close permission rules"
+                  className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
                 >
-                  <span className="break-words">{rulesError}</span>
-                  <button
-                    type="button"
-                    onClick={() => setRulesError(null)}
-                    aria-label="Dismiss error"
-                    className="shrink-0 p-0.5 text-signal-crimson hover:bg-signal-crimson/15 rounded"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-              {rulesLoading ? (
-                <div className="py-6 flex justify-center">
-                  <Loader2 className="w-4 h-4 animate-spin text-signal-cyan" />
-                </div>
-              ) : projectRules.length === 0 ? (
-                <p className="text-xs text-ink-muted text-center py-6">
-                  No &ldquo;Always allow&rdquo; rules stored for this workspace.
-                </p>
-              ) : (
-                projectRules.map((rule) => (
+                  <X className="w-4 h-4" />
+                </IconButton>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                {rulesError && (
                   <div
-                    key={rule.rule_id}
-                    className="rounded-xl bg-chassis-void border border-hairline px-3 py-2.5 flex items-center justify-between gap-2"
+                    role="alert"
+                    className="rounded-xl bg-signal-crimson-dim border border-signal-crimson/40 px-3 py-2 text-xs text-signal-crimson flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-mono text-ink-primary truncate">
-                        {rule.tool_kind}
-                        {rule.command_prefix ? ` · ${rule.command_prefix}` : ''}
-                      </div>
-                      <div className="text-[10.5px] font-mono text-ink-muted truncate">
-                        {rule.workspace_root}
-                      </div>
-                    </div>
+                    <span className="break-words">{rulesError}</span>
                     <button
                       type="button"
-                      onClick={() => void handleRevokePermissionRule(rule.rule_id)}
-                      className="h-7 px-2.5 rounded-full bg-signal-crimson-dim text-signal-crimson text-[11px] font-mono shrink-0"
+                      onClick={() => setRulesError(null)}
+                      aria-label="Dismiss error"
+                      className="shrink-0 p-0.5 text-signal-crimson hover:bg-signal-crimson/15 rounded"
                     >
-                      Revoke
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+                )}
+                {rulesLoading ? (
+                  <div className="py-6 flex justify-center">
+                    <Loader2 className="w-4 h-4 animate-spin text-signal-cyan" />
+                  </div>
+                ) : projectRules.length === 0 ? (
+                  <p className="text-xs text-ink-muted text-center py-6">
+                    No &ldquo;Always allow&rdquo; rules stored for this workspace.
+                  </p>
+                ) : (
+                  projectRules.map((rule) => (
+                    <div
+                      key={rule.rule_id}
+                      className="rounded-xl bg-chassis-void border border-hairline px-3 py-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-mono text-ink-primary truncate">
+                          {rule.tool_kind}
+                          {rule.command_prefix ? ` · ${rule.command_prefix}` : ''}
+                        </div>
+                        <div className="text-[10.5px] font-mono text-ink-muted truncate">
+                          {rule.workspace_root}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokePermissionRule(rule.rule_id)}
+                        className="h-7 px-2.5 rounded-full bg-signal-crimson-dim text-signal-crimson text-[11px] font-mono shrink-0"
+                      >
+                        Revoke
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+        </AccessibleDialog>
       )}
 
       {/* Turn Outline Modal */}
       {turnOutlineOpen && userTurns.length > 0 && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setTurnOutlineOpen(false)}
+        <AccessibleDialog
+          onClose={() => setTurnOutlineOpen(false)}
+          variant="modal"
+          closeOnBackdropClick
+          backdropClassName="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          panelClassName="w-full sm:max-w-lg max-h-[80vh] rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong flex flex-col overflow-hidden"
         >
-          <div
-            className="w-full sm:max-w-lg max-h-[80vh] rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-ink-primary">Turn Outline</h3>
-                <p className="text-[11px] font-mono text-ink-muted">
-                  {userTurns.length} {userTurns.length === 1 ? 'prompt' : 'prompts'} in this chat
-                </p>
-              </div>
-              <IconButton
-                size="sm"
-                onClick={() => setTurnOutlineOpen(false)}
-                label="Close turn outline"
-                className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
-              >
-                <X className="w-4 h-4" />
-              </IconButton>
-            </div>
-            {userTurns.length >= 6 && (
-              <div className="px-4 pt-3">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={turnOutlineFilter}
-                    onChange={(e) => setTurnOutlineFilter(e.target.value)}
-                    placeholder="Filter prompts…"
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
+          {({ titleId }) => (
+            <>
+              <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
+                <div>
+                  <h3 id={titleId} className="text-sm font-semibold text-ink-primary">
+                    Turn Outline
+                  </h3>
+                  <p className="text-[11px] font-mono text-ink-muted">
+                    {userTurns.length} {userTurns.length === 1 ? 'prompt' : 'prompts'} in this chat
+                  </p>
                 </div>
+                <IconButton
+                  size="sm"
+                  onClick={() => setTurnOutlineOpen(false)}
+                  label="Close turn outline"
+                  className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
+                >
+                  <X className="w-4 h-4" />
+                </IconButton>
               </div>
-            )}
-            <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              {filteredOutlineTurns.length === 0 ? (
-                <p className="text-xs text-ink-muted text-center py-6">No matching prompts.</p>
-              ) : (
-                filteredOutlineTurns.map((turn) => {
-                  const idx = turn.turnNumber - 1;
-                  const isActive = idx === activeTurnIdx;
-                  return (
-                    <button
-                      key={turn.id}
-                      type="button"
-                      onClick={() => {
-                        setTurnOutlineOpen(false);
-                        jumpToTurn(idx);
-                      }}
-                      className={`w-full text-left rounded-xl px-3 py-2.5 border flex items-start gap-2.5 transition-colors ${
-                        isActive
-                          ? 'bg-signal-cyan-dim/40 border-signal-cyan/60'
-                          : 'bg-chassis-void border-hairline hover:border-hairline-strong'
-                      }`}
-                    >
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono shrink-0 ${
+              {userTurns.length >= 6 && (
+                <div className="px-4 pt-3">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={turnOutlineFilter}
+                      onChange={(e) => setTurnOutlineFilter(e.target.value)}
+                      placeholder="Filter prompts…"
+                      className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                {filteredOutlineTurns.length === 0 ? (
+                  <p className="text-xs text-ink-muted text-center py-6">No matching prompts.</p>
+                ) : (
+                  filteredOutlineTurns.map((turn) => {
+                    const idx = turn.turnNumber - 1;
+                    const isActive = idx === activeTurnIdx;
+                    return (
+                      <button
+                        key={turn.id}
+                        type="button"
+                        onClick={() => {
+                          setTurnOutlineOpen(false);
+                          jumpToTurn(idx);
+                        }}
+                        className={`w-full text-left rounded-xl px-3 py-2.5 border flex items-start gap-2.5 transition-colors ${
                           isActive
-                            ? 'bg-signal-cyan text-ink-inverse font-semibold'
-                            : 'bg-stratum-raised text-ink-secondary'
+                            ? 'bg-signal-cyan-dim/40 border-signal-cyan/60'
+                            : 'bg-chassis-void border-hairline hover:border-hairline-strong'
                         }`}
                       >
-                        #{turn.turnNumber}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-xs text-ink-primary line-clamp-2">{turn.preview}</div>
-                        <div className="flex items-center gap-2 text-[10.5px] font-mono text-ink-muted">
-                          {turn.ts && <span>{new Date(turn.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
-                          {turn.toolCount > 0 && (
-                            <span className="text-signal-cyan">
-                              {turn.toolCount} {turn.toolCount === 1 ? 'tool' : 'tools'}
-                            </span>
-                          )}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono shrink-0 ${
+                            isActive
+                              ? 'bg-signal-cyan text-ink-inverse font-semibold'
+                              : 'bg-stratum-raised text-ink-secondary'
+                          }`}
+                        >
+                          #{turn.turnNumber}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-xs text-ink-primary line-clamp-2">{turn.preview}</div>
+                          <div className="flex items-center gap-2 text-[10.5px] font-mono text-ink-muted">
+                            {turn.ts && <span>{new Date(turn.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+                            {turn.toolCount > 0 && (
+                              <span className="text-signal-cyan">
+                                {turn.toolCount} {turn.toolCount === 1 ? 'tool' : 'tools'}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
+        </AccessibleDialog>
       )}
 
       {/* Fullscreen Composer Modal */}
       {fullscreenComposerOpen && (
-        <div className="fixed inset-0 z-50 bg-chassis-void flex flex-col">
-          <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-stratum-base border-b border-hairline flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <IconButton
-                size="md"
-                onClick={() => setFullscreenComposerOpen(false)}
-                label="Collapse fullscreen composer"
-                tooltip="Collapse fullscreen composer (Esc)"
-                className="p-2 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
-              >
-                <Minimize2 className="w-4 h-4" />
-              </IconButton>
-              <div>
-                <h3 className="text-sm font-semibold text-ink-primary">
-                  {isRunning ? 'Compose follow-up' : 'Compose message'}
-                </h3>
-                <p className="text-[11px] font-mono text-ink-muted tnum">
-                  {draft.length} chars · {draft ? draft.split('\n').length : 0}{' '}
-                  {(draft ? draft.split('\n').length : 0) === 1 ? 'line' : 'lines'} · Ctrl+Enter to send
-                </p>
+        <AccessibleDialog
+          onClose={() => setFullscreenComposerOpen(false)}
+          variant="fullscreen"
+          initialFocusRef={fullscreenTextareaRef}
+          backdropClassName="fixed inset-0 z-50 bg-chassis-void flex flex-col"
+          panelClassName="w-full h-full flex flex-col"
+        >
+          {({ titleId }) => (
+            <>
+              <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-stratum-base border-b border-hairline flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <IconButton
+                    size="md"
+                    onClick={() => setFullscreenComposerOpen(false)}
+                    label="Collapse fullscreen composer"
+                    tooltip="Collapse fullscreen composer (Esc)"
+                    className="p-2 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised"
+                  >
+                    <Minimize2 className="w-4 h-4" />
+                  </IconButton>
+                  <div>
+                    <h3 id={titleId} className="text-sm font-semibold text-ink-primary">
+                      {isRunning ? 'Compose follow-up' : 'Compose message'}
+                    </h3>
+                    <p className="text-[11px] font-mono text-ink-muted tnum">
+                      {draft.length} chars · {draft ? draft.split('\n').length : 0}{' '}
+                      {(draft ? draft.split('\n').length : 0) === 1 ? 'line' : 'lines'} · Ctrl+Enter to send
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={sending || uploadingAny || (!draft.trim() && readyAttachmentCount === 0)}
+                  onClick={() => {
+                    setFullscreenComposerOpen(false);
+                    void handleSend();
+                  }}
+                  className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-mono font-semibold inline-flex items-center gap-1.5 disabled:opacity-35"
+                >
+                  {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  {isRunning ? 'Queue' : 'Send'}
+                </button>
               </div>
-            </div>
-            <button
-              type="button"
-              disabled={sending || uploadingAny || (!draft.trim() && readyAttachmentCount === 0)}
-              onClick={() => {
-                setFullscreenComposerOpen(false);
-                void handleSend();
-              }}
-              className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-mono font-semibold inline-flex items-center gap-1.5 disabled:opacity-35"
-            >
-              {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              {isRunning ? 'Queue' : 'Send'}
-            </button>
-          </div>
 
-          <div className="flex-1 min-h-0 p-4 flex flex-col relative">
-            <textarea
-              ref={fullscreenTextareaRef}
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setCursorPos(e.target.selectionStart ?? e.target.value.length);
-              }}
-              onClick={(e) =>
-                setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-              }
-              onKeyUp={(e) =>
-                setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-              }
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                  e.preventDefault();
-                  setFullscreenComposerOpen(false);
-                  void handleSend();
-                }
-              }}
-              placeholder="Write a detailed prompt, paste logs, use @file or /command…"
-              className="flex-1 w-full rounded-2xl bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
-            />
-          </div>
+              <div className="flex-1 min-h-0 p-4 flex flex-col relative">
+                <textarea
+                  ref={fullscreenTextareaRef}
+                  value={draft}
+                  onChange={(e) => {
+                    setDraft(e.target.value);
+                    setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                  }}
+                  onClick={(e) =>
+                    setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                  }
+                  onKeyUp={(e) =>
+                    setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                  }
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      setFullscreenComposerOpen(false);
+                      void handleSend();
+                    }
+                  }}
+                  placeholder="Write a detailed prompt, paste logs, use @file or /command…"
+                  className="flex-1 w-full rounded-2xl bg-stratum-well border border-hairline focus:border-signal-cyan focus:outline-none p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
+                />
+              </div>
 
-          <div className="shrink-0 px-4 py-2.5 bg-stratum-base border-t border-hairline flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <IconButton
-                size="md"
-                disabled={!session.is_live || uploadingAny}
-                onClick={() => fileInputRef.current?.click()}
-                label="Attach file"
-                tooltip="Attach file (<= 10 MiB)"
-                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary disabled:opacity-40"
-              >
-                <Paperclip className="w-4 h-4" />
-              </IconButton>
-              <IconButton
-                size="md"
-                onClick={() => {
-                  setDraft((prev) => (prev.startsWith('/') ? prev : `/${prev}`));
-                  fullscreenTextareaRef.current?.focus();
-                }}
-                label="Insert slash command"
-                tooltip="Insert / slash command"
-                className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary"
-              >
-                <Slash className="w-4 h-4" />
-              </IconButton>
-              {pendingAttachments.length > 0 && (
-                <span className="text-[11px] font-mono text-ink-muted">
-                  {pendingAttachments.length} attached
-                </span>
-              )}
-            </div>
-            <IconButton
-              size="md"
-              onClick={toggleDictation}
-              label={dictating ? 'Stop dictation' : 'Dictate prompt'}
-              aria-pressed={dictating}
-              className={`w-9 h-9 rounded-full border ${
-                dictating
-                  ? 'bg-signal-crimson-dim border-signal-crimson text-signal-crimson animate-pulse'
-                  : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-              }`}
-            >
-              {dictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </IconButton>
-          </div>
-        </div>
+              <div className="shrink-0 px-4 py-2.5 bg-stratum-base border-t border-hairline flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fullscreenFileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => void handleFileSelect(e.target.files)}
+                  />
+                  <IconButton
+                    size="md"
+                    disabled={!session.is_live || uploadingAny}
+                    onClick={() => fullscreenFileInputRef.current?.click()}
+                    label="Attach file"
+                    tooltip="Attach file (<= 10 MiB)"
+                    className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary disabled:opacity-40"
+                  >
+                    <Paperclip className="w-4 h-4" />
+                  </IconButton>
+                  <IconButton
+                    size="md"
+                    onClick={() => {
+                      setDraft((prev) => (prev.startsWith('/') ? prev : `/${prev}`));
+                      fullscreenTextareaRef.current?.focus();
+                    }}
+                    label="Insert slash command"
+                    tooltip="Insert / slash command"
+                    className="w-9 h-9 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary"
+                  >
+                    <Slash className="w-4 h-4" />
+                  </IconButton>
+                  {pendingAttachments.length > 0 && (
+                    <span className="text-[11px] font-mono text-ink-muted">
+                      {pendingAttachments.length} attached
+                    </span>
+                  )}
+                </div>
+                <IconButton
+                  size="md"
+                  onClick={toggleDictation}
+                  label={dictating ? 'Stop dictation' : 'Dictate prompt'}
+                  aria-pressed={dictating}
+                  className={`w-9 h-9 rounded-full border ${
+                    dictating
+                      ? 'bg-signal-crimson-dim border-signal-crimson text-signal-crimson animate-pulse'
+                      : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                  }`}
+                >
+                  {dictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </IconButton>
+              </div>
+            </>
+          )}
+        </AccessibleDialog>
       )}
 
       {renameDialogOpen && (
@@ -3234,14 +3270,13 @@ export function ChatConsole({
           inputPlaceholder="Session title"
           confirmLabel="Save"
           onConfirm={async (next) => {
-            setRenameDialogOpen(false);
-            if (!next || next === session.title) return;
-            try {
-              const updated = await client.updateSessionMeta(session.session_id, { title: next });
-              onSessionUpdated({ ...session, ...updated });
-            } catch (err) {
-              setErrorBanner(err instanceof Error ? err.message : 'Rename failed');
+            if (!next || next === session.title) {
+              setRenameDialogOpen(false);
+              return;
             }
+            const updated = await client.updateSessionMeta(session.session_id, { title: next });
+            onSessionUpdated({ ...session, ...updated });
+            setRenameDialogOpen(false);
           }}
           onCancel={() => setRenameDialogOpen(false)}
         />

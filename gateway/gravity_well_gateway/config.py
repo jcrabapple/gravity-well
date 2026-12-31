@@ -13,7 +13,7 @@ import shutil
 import tempfile
 from typing import Any
 
-GATEWAY_VERSION = "4.0.2"
+GATEWAY_VERSION = "4.1.0"
 SERVICE_NAME = "gravity-well-gateway"
 ACP_PROTOCOL_VERSION = 1
 

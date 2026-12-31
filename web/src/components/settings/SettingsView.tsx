@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -183,9 +183,11 @@ export function SettingsView({
   // Permission Rules
   const [permRules, setPermRules] = useState<PermissionRuleItem[]>([]);
   const [loadError, setLoadError] = useState<{ sections: string[]; detail?: string } | null>(null);
+  const loadTabSeqRef = useRef(0);
 
   const loadTab = useCallback(
     async (targetTab: DeckTab) => {
+      const seq = ++loadTabSeqRef.current;
       setLoading(true);
       setLoadError(null);
       const failedSections: string[] = [];
@@ -204,6 +206,7 @@ export function SettingsView({
             client.getCliSettings(),
             client.listModels(),
           ]);
+          if (seq !== loadTabSeqRef.current) return;
           if (es.status === 'fulfilled') {
             setEcoSettings(es.value);
             setDefaultModel(es.value.gateway_prefs?.model || '');
@@ -228,12 +231,14 @@ export function SettingsView({
           }
         } else if (targetTab === 'mcp') {
           const res = await client.listMcpServers();
+          if (seq !== loadTabSeqRef.current) return;
           setMcpServers(res.items || []);
         } else if (targetTab === 'plugins') {
           const [pl, disc] = await Promise.allSettled([
             client.listPlugins(),
             client.discoverPlugins(),
           ]);
+          if (seq !== loadTabSeqRef.current) return;
           if (pl.status === 'fulfilled') {
             setPlugins(
               (pl.value.items || [])
@@ -255,6 +260,7 @@ export function SettingsView({
           }
         } else if (targetTab === 'skills-rules') {
           const [sk, rl] = await Promise.allSettled([client.listSkills(), client.listRules()]);
+          if (seq !== loadTabSeqRef.current) return;
           if (sk.status === 'fulfilled') {
             setSkills(sk.value.items || []);
           } else {
@@ -267,6 +273,7 @@ export function SettingsView({
           }
         } else if (targetTab === 'hooks-projects') {
           const [hk, pr] = await Promise.allSettled([client.listHooks(), client.listProjects()]);
+          if (seq !== loadTabSeqRef.current) return;
           if (hk.status === 'fulfilled') {
             setHooks(hk.value.items || []);
           } else {
@@ -279,13 +286,15 @@ export function SettingsView({
           }
         } else if (targetTab === 'permissions') {
           const res = await client.listPermissionRules();
+          if (seq !== loadTabSeqRef.current) return;
           setPermRules(res.items || []);
         }
 
-        if (failedSections.length > 0) {
+        if (seq === loadTabSeqRef.current && failedSections.length > 0) {
           setLoadError({ sections: failedSections, detail: firstErrorDetail });
         }
       } catch (err) {
+        if (seq !== loadTabSeqRef.current) return;
         const sectionLabel =
           targetTab === 'mcp'
             ? 'MCP servers'
@@ -297,7 +306,9 @@ export function SettingsView({
           detail: formatUserError(err, 'Failed to load settings'),
         });
       } finally {
-        setLoading(false);
+        if (seq === loadTabSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [client]

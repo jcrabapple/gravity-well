@@ -60,7 +60,7 @@ export function formatUserError(err: unknown, fallback: string): string {
 
 function sanitizeErrorText(raw: string | undefined | null): string {
   if (!raw) return '';
-  const firstLine = raw.split(/\r?\n/)[0]?.trim() ?? '';
+  const firstLine = raw.trim().split(/\r?\n/)[0]?.trim() ?? '';
   // Strip common JS internal error class prefixes like "TypeError: " or "Error: "
   const stripped = firstLine.replace(
     /^(?:TypeError|RangeError|SyntaxError|ReferenceError|AbortError|Error):\s*/i,

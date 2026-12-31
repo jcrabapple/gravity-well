@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AtSign,
@@ -35,6 +35,7 @@ import { formatBytes, formatRelativeTime } from '../utils/format';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 import { MarkdownMessage } from './MarkdownMessage';
 
 export type ToolTab = 'git' | 'search' | 'btw' | 'subagents' | 'artifacts';
@@ -107,6 +108,7 @@ export function SessionToolsDrawer({
   const [searchTruncated, setSearchTruncated] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
 
   // /btw state
   const [btwInput, setBtwInput] = useState(initialBtwQuestion);
@@ -192,9 +194,11 @@ export function SessionToolsDrawer({
     if (tab !== 'search') return;
     const q = searchQ.trim();
     if (!q) {
+      searchSeqRef.current += 1;
       setSearchHits([]);
       setSearchTruncated(false);
       setSearchError(null);
+      setSearchLoading(false);
       return;
     }
     const timer = window.setTimeout(() => {
@@ -204,18 +208,23 @@ export function SessionToolsDrawer({
   }, [tab, searchQ, sessionId]);
 
   async function runSearch(q: string) {
+    const seq = ++searchSeqRef.current;
     setSearchLoading(true);
     setSearchError(null);
     try {
       const res = await client.searchWorkspaceCode(sessionId, q, 100);
+      if (seq !== searchSeqRef.current) return;
       setSearchHits(res.items || res.matches || []);
       setSearchTruncated(Boolean(res.truncated));
     } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setSearchHits([]);
       setSearchTruncated(false);
       setSearchError(formatUserError(err, 'Workspace search failed.'));
     } finally {
-      setSearchLoading(false);
+      if (seq === searchSeqRef.current) {
+        setSearchLoading(false);
+      }
     }
   }
 
@@ -325,8 +334,14 @@ export function SessionToolsDrawer({
   }, [artifacts]);
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/60 flex justify-end">
-      <div className="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col">
+    <>
+      <AccessibleDialog
+        onClose={onClose}
+        variant="drawer"
+        ariaLabel="Session Tools"
+        backdropClassName="fixed inset-0 z-40 bg-black/60 flex justify-end"
+        panelClassName="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-hairline">
           <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 overflow-x-auto">
@@ -680,7 +695,7 @@ export function SessionToolsDrawer({
                   {onInsertToComposer && searchHits.length > 0 ? ' · Click a match to quote' : ''}
                 </div>
               )}
-              {searchError && !searchLoading ? (
+              {searchQ.trim() && searchError && !searchLoading ? (
                 <div
                   role="alert"
                   className="rounded-xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
@@ -1158,7 +1173,7 @@ export function SessionToolsDrawer({
             </div>
           )}
         </div>
-      </div>
+      </AccessibleDialog>
 
       {gitConfirm && (
         <ConfirmDialog
@@ -1174,6 +1189,6 @@ export function SessionToolsDrawer({
           onCancel={() => setGitConfirm(null)}
         />
       )}
-    </div>
+    </>
   );
 }
