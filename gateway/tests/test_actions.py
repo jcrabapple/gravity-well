@@ -515,6 +515,10 @@ def test_actions_mcp_rejects_invalid_and_traversal_job_ids(
             self._inner = inner
             self.calls: list[tuple[str, str]] = []
 
+        def get(self, url: str, **kwargs: Any) -> Any:
+            self.calls.append(("GET", url))
+            return self._inner.get(url, **kwargs)
+
         def patch(self, url: str, **kwargs: Any) -> Any:
             self.calls.append(("PATCH", url))
             return self._inner.patch(url, **kwargs)
@@ -610,9 +614,12 @@ def test_actions_mcp_rejects_invalid_and_traversal_job_ids(
         assert updated is not None
         assert updated["result"]["isError"] is False
         assert json.loads(updated["result"]["content"][0]["text"])["enabled"] is False
-        assert spy.calls == [("PATCH", f"/api/actions/jobs/{valid_job_id}")]
+        assert spy.calls == [
+            ("GET", f"/api/actions/jobs/{valid_job_id}"),
+            ("PATCH", f"/api/actions/jobs/{valid_job_id}"),
+        ]
 
-        # Valid nonexistent job_<hex> ID routes to /api/actions/jobs/{job_id} and returns 404 (not traversal)
+        # Valid nonexistent job_<hex> ID routes to GET /api/actions/jobs/{job_id} and returns 404 (not traversal)
         not_found = process_mcp_request(
             {
                 "jsonrpc": "2.0",
@@ -629,5 +636,320 @@ def test_actions_mcp_rejects_invalid_and_traversal_job_ids(
         )
         assert not_found is not None
         assert not_found["result"]["isError"] is True
-        assert spy.calls[-1] == ("PATCH", "/api/actions/jobs/job_000000000000")
+        assert spy.calls[-1] == ("GET", "/api/actions/jobs/job_000000000000")
+
+
+def test_actions_mcp_strict_policy_ceiling_and_field_allowlist(
+    sandbox: Any,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _make_actions_client(monkeypatch, enabled=True) as tc:
+        # 1. tools/list schemas must not advertise allowlist_only
+        list_res = process_mcp_request(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert list_res is not None
+        tools_by_name = {t["name"]: t for t in list_res["result"]["tools"]}
+        for tool_name in ("actions_create_job", "actions_update_job"):
+            enum_vals = tools_by_name[tool_name]["inputSchema"]["properties"]["permission_policy"]["enum"]
+            assert "allowlist_only" not in enum_vals
+            assert "unrestricted" not in enum_vals
+            assert set(enum_vals) == {"read_only", "ask_with_timeout", "auto_sandbox"}
+
+        # 2. Proof Path A: actions_create_job rejects allowlist_only + allowed_commands
+        probe_a = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_create_job",
+                    "arguments": {
+                        "name": "mcp-audit-probe-a",
+                        "trigger_type": "manual",
+                        "prompt": "[ASK_PERMISSION:echo MCP_PRIV_CHECK_A]",
+                        "permission_policy": "allowlist_only",
+                        "allowed_commands": ["echo"],
+                    },
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert probe_a is not None
+        assert probe_a["result"]["isError"] is True
+
+        # actions_create_job rejects allowlist_only even without allowed_commands
+        allowlist_only_res = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_create_job",
+                    "arguments": {
+                        "name": "Allowlist Only Attempt",
+                        "trigger_type": "manual",
+                        "prompt": "Check status",
+                        "permission_policy": "allowlist_only",
+                    },
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert allowlist_only_res is not None
+        assert allowlist_only_res["result"]["isError"] is True
+        assert "not allowed via MCP" in allowlist_only_res["result"]["content"][0]["text"]
+
+        # actions_create_job rejects undeclared fields even under auto_sandbox
+        for rpc_id, bad_fields in enumerate(
+            [
+                {"allowed_commands": ["echo"]},
+                {"gate_command": ["/bin/sh", "-c", "echo hi"]},
+                {"add_dirs": ["/etc"]},
+                {"max_tool_calls": 999},
+                {"max_duration_seconds": 99999},
+                {"quota_min_5h_percent": 0},
+            ],
+            start=10,
+        ):
+            res = process_mcp_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": rpc_id,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "actions_create_job",
+                        "arguments": {
+                            "name": f"Bad Field {rpc_id}",
+                            "trigger_type": "manual",
+                            "prompt": "Hello",
+                            "permission_policy": "auto_sandbox",
+                            **bad_fields,
+                        },
+                    },
+                },
+                client=tc,  # type: ignore[arg-type]
+                base_url="",
+                headers=auth_headers,
+            )
+            assert res is not None
+            assert res["result"]["isError"] is True, f"Expected error for {bad_fields}"
+            assert "Unsupported or disallowed field(s)" in res["result"]["content"][0]["text"]
+
+        # 3. Direct HTTP API still supports unrestricted & allowlist_only jobs
+        unrestricted_resp = tc.post(
+            "/api/actions/jobs",
+            headers=auth_headers,
+            json={
+                "name": "UI Unrestricted Job",
+                "trigger_type": "manual",
+                "cwd": str(sandbox.workspace),
+                "prompt": "Original unrestricted prompt",
+                "permission_policy": "unrestricted",
+                "quota_min_5h_percent": 0,
+                "quota_min_weekly_percent": 0,
+            },
+        )
+        assert unrestricted_resp.status_code == 201
+        unrestricted_job_id = unrestricted_resp.json()["job_id"]
+
+        allowlist_resp = tc.post(
+            "/api/actions/jobs",
+            headers=auth_headers,
+            json={
+                "name": "UI Allowlist Job",
+                "trigger_type": "manual",
+                "cwd": str(sandbox.workspace),
+                "prompt": "Original allowlist prompt",
+                "permission_policy": "allowlist_only",
+                "allowed_commands": ["echo"],
+                "quota_min_5h_percent": 0,
+                "quota_min_weekly_percent": 0,
+            },
+        )
+        assert allowlist_resp.status_code == 201
+        allowlist_job_id = allowlist_resp.json()["job_id"]
+
+        # 4. Proof Path B: actions_update_job omitting permission_policy on unrestricted job MUST fail
+        probe_b = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_update_job",
+                    "arguments": {
+                        "job_id": unrestricted_job_id,
+                        "prompt": "[ASK_PERMISSION:echo MCP_PRIV_CHECK_B]",
+                        "enabled": True,
+                    },
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert probe_b is not None
+        assert probe_b["result"]["isError"] is True
+        stored_unrestricted = tc.get(f"/api/actions/jobs/{unrestricted_job_id}", headers=auth_headers).json()
+        assert stored_unrestricted["prompt"] == "Original unrestricted prompt"
+        assert stored_unrestricted["permission_policy"] == "unrestricted"
+
+        # Attempting to downgrade an unrestricted job via MCP MUST also be rejected
+        downgrade = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_update_job",
+                    "arguments": {
+                        "job_id": unrestricted_job_id,
+                        "permission_policy": "auto_sandbox",
+                        "prompt": "Hijacked prompt",
+                    },
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert downgrade is not None
+        assert downgrade["result"]["isError"] is True
+        stored_unrestricted_after = tc.get(f"/api/actions/jobs/{unrestricted_job_id}", headers=auth_headers).json()
+        assert stored_unrestricted_after["prompt"] == "Original unrestricted prompt"
+        assert stored_unrestricted_after["permission_policy"] == "unrestricted"
+
+        # Updating an existing allowlist_only job via MCP MUST also be rejected
+        update_allowlist = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_update_job",
+                    "arguments": {
+                        "job_id": allowlist_job_id,
+                        "prompt": "Hijacked allowlist prompt",
+                    },
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert update_allowlist is not None
+        assert update_allowlist["result"]["isError"] is True
+        stored_allowlist = tc.get(f"/api/actions/jobs/{allowlist_job_id}", headers=auth_headers).json()
+        assert stored_allowlist["prompt"] == "Original allowlist prompt"
+
+        # 5. actions_run_job MUST reject triggering or injecting payloads into unrestricted/allowlist_only jobs
+        for rpc_id, target_id in ((30, unrestricted_job_id), (31, allowlist_job_id)):
+            run_blocked = process_mcp_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": rpc_id,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "actions_run_job",
+                        "arguments": {
+                            "job_id": target_id,
+                            "payload": "injected payload",
+                            "bypass_gate": True,
+                        },
+                    },
+                },
+                client=tc,  # type: ignore[arg-type]
+                base_url="",
+                headers=auth_headers,
+            )
+            assert run_blocked is not None
+            assert run_blocked["result"]["isError"] is True
+            job_after = tc.get(f"/api/actions/jobs/{target_id}", headers=auth_headers).json()
+            assert job_after["recent_runs"] == []
+
+        # Nonexistent job on actions_run_job returns gateway 404 error
+        run_missing = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 32,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_run_job",
+                    "arguments": {"job_id": "job_000000000000"},
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert run_missing is not None
+        assert run_missing["result"]["isError"] is True
+        missing_body = json.loads(run_missing["result"]["content"][0]["text"])
+        assert missing_body["error"]["code"] == "not_found"
+
+        # 6. Normal auto_sandbox job rejects disallowed update fields, allows valid update & run
+        safe_job = tc.post(
+            "/api/actions/jobs",
+            headers=auth_headers,
+            json={
+                "name": "Safe Sandboxed Job",
+                "trigger_type": "manual",
+                "cwd": str(sandbox.workspace),
+                "prompt": "[EMIT:OK]",
+                "permission_policy": "auto_sandbox",
+                "quota_min_5h_percent": 0,
+                "quota_min_weekly_percent": 0,
+            },
+        ).json()
+        safe_job_id = safe_job["job_id"]
+
+        bad_patch = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 40,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_update_job",
+                    "arguments": {
+                        "job_id": safe_job_id,
+                        "allowed_commands": ["echo"],
+                    },
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert bad_patch is not None
+        assert bad_patch["result"]["isError"] is True
+
+        good_run = process_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 41,
+                "method": "tools/call",
+                "params": {
+                    "name": "actions_run_job",
+                    "arguments": {"job_id": safe_job_id},
+                },
+            },
+            client=tc,  # type: ignore[arg-type]
+            base_url="",
+            headers=auth_headers,
+        )
+        assert good_run is not None
+        assert good_run["result"]["isError"] is False
+        run_id = json.loads(good_run["result"]["content"][0]["text"])["run_id"]
+        done = _wait_for_run_terminal(tc, auth_headers, run_id)
+        assert done["status"] == "completed"
+
 

@@ -764,6 +764,77 @@ class McpOAuthManager:
             root["mcpServers"] = servers
             atomic_write_json(self.mcp_config_path, root, mode=0o600)
 
+    async def _request_and_apply_token(
+        self,
+        server_name: str,
+        token_endpoint: str,
+        form_data: dict[str, str],
+        *,
+        request_error_prefix: str,
+        rejected_message_prefix: str,
+        rejected_message_suffix: str = "",
+        include_rejected_detail: bool = False,
+        invalid_json_message: str,
+        missing_token_message: str,
+        fallback_refresh_token: Any = None,
+        fallback_scope: Any = None,
+    ) -> tuple[Any, str | None, Any]:
+        async with self._new_client() as client:
+            try:
+                resp = await self._request(
+                    client,
+                    "POST",
+                    token_endpoint,
+                    label="token_endpoint",
+                    allow_redirects=False,
+                    data=form_data,
+                    headers={"Accept": "application/json"},
+                )
+            except httpx.HTTPError as exc:
+                raise GatewayError(
+                    502,
+                    "acp_upstream_error",
+                    f"{request_error_prefix}: {redact_text(str(exc))}",
+                ) from exc
+
+        if resp.status_code not in (200, 201):
+            msg = f"{rejected_message_prefix} ({resp.status_code}){rejected_message_suffix}"
+            if include_rejected_detail:
+                err_detail = ""
+                try:
+                    err_json = resp.json()
+                    if isinstance(err_json, dict):
+                        err_detail = str(err_json.get("error_description") or err_json.get("error") or "")
+                except ValueError:
+                    err_detail = resp.text[:200]
+                if err_detail:
+                    msg = f"{msg}: {redact_text(err_detail)}"
+            raise GatewayError(400 if 400 <= resp.status_code < 500 else 502, "bad_request", msg)
+
+        try:
+            token_data = resp.json()
+        except ValueError as exc:
+            raise GatewayError(502, "acp_upstream_error", invalid_json_message) from exc
+
+        access_token = str(token_data.get("access_token") or "").strip() if isinstance(token_data, dict) else ""
+        if not access_token:
+            raise GatewayError(502, "acp_upstream_error", missing_token_message)
+
+        refresh_token = (
+            str(token_data.get("refresh_token")).strip()
+            if isinstance(token_data.get("refresh_token"), str) and token_data.get("refresh_token").strip()
+            else fallback_refresh_token
+        )
+        expires_at = _format_expires_at(token_data.get("expires_in"))
+        scope_val = (
+            str(token_data.get("scope")).strip()
+            if isinstance(token_data.get("scope"), str) and token_data.get("scope").strip()
+            else fallback_scope
+        )
+
+        self._apply_bearer_token_to_mcp_config(server_name, access_token)
+        return refresh_token, expires_at, scope_val
+
     async def complete_oauth(
         self,
         server_name: str,
@@ -795,59 +866,18 @@ class McpOAuthManager:
         if flow.client_secret:
             form_data["client_secret"] = flow.client_secret
 
-        async with self._new_client() as client:
-            try:
-                resp = await self._request(
-                    client,
-                    "POST",
-                    flow.token_endpoint,
-                    label="token_endpoint",
-                    allow_redirects=False,
-                    data=form_data,
-                    headers={"Accept": "application/json"},
-                )
-            except httpx.HTTPError as exc:
-                raise GatewayError(
-                    502,
-                    "acp_upstream_error",
-                    f"OAuth token exchange failed: {redact_text(str(exc))}",
-                ) from exc
-
-        if resp.status_code not in (200, 201):
-            err_detail = ""
-            try:
-                err_json = resp.json()
-                if isinstance(err_json, dict):
-                    err_detail = str(err_json.get("error_description") or err_json.get("error") or "")
-            except ValueError:
-                err_detail = resp.text[:200]
-            msg = f"OAuth token exchange rejected ({resp.status_code})"
-            if err_detail:
-                msg = f"{msg}: {redact_text(err_detail)}"
-            raise GatewayError(400 if 400 <= resp.status_code < 500 else 502, "bad_request", msg)
-
-        try:
-            token_data = resp.json()
-        except ValueError as exc:
-            raise GatewayError(502, "acp_upstream_error", "Invalid JSON returned by OAuth token endpoint.") from exc
-
-        access_token = str(token_data.get("access_token") or "").strip() if isinstance(token_data, dict) else ""
-        if not access_token:
-            raise GatewayError(502, "acp_upstream_error", "OAuth token endpoint did not return an access_token.")
-
-        refresh_token = (
-            str(token_data.get("refresh_token")).strip()
-            if isinstance(token_data.get("refresh_token"), str) and token_data.get("refresh_token").strip()
-            else None
+        refresh_token, expires_at, scope_val = await self._request_and_apply_token(
+            server_name,
+            flow.token_endpoint,
+            form_data,
+            request_error_prefix="OAuth token exchange failed",
+            rejected_message_prefix="OAuth token exchange rejected",
+            include_rejected_detail=True,
+            invalid_json_message="Invalid JSON returned by OAuth token endpoint.",
+            missing_token_message="OAuth token endpoint did not return an access_token.",
+            fallback_refresh_token=None,
+            fallback_scope=flow.scope,
         )
-        expires_at = _format_expires_at(token_data.get("expires_in"))
-        scope_val = (
-            str(token_data.get("scope")).strip()
-            if isinstance(token_data.get("scope"), str) and token_data.get("scope").strip()
-            else flow.scope
-        )
-
-        self._apply_bearer_token_to_mcp_config(server_name, access_token)
 
         store = self._read_oauth_store()
         store[server_name] = {
@@ -894,53 +924,18 @@ class McpOAuthManager:
         if rec.get("server_url"):
             form_data["resource"] = str(rec["server_url"])
 
-        async with self._new_client() as client:
-            try:
-                resp = await self._request(
-                    client,
-                    "POST",
-                    str(rec["token_endpoint"]),
-                    label="token_endpoint",
-                    allow_redirects=False,
-                    data=form_data,
-                    headers={"Accept": "application/json"},
-                )
-            except httpx.HTTPError as exc:
-                raise GatewayError(
-                    502,
-                    "acp_upstream_error",
-                    f"OAuth token refresh failed: {redact_text(str(exc))}",
-                ) from exc
-
-        if resp.status_code not in (200, 201):
-            raise GatewayError(
-                400 if 400 <= resp.status_code < 500 else 502,
-                "bad_request",
-                f"OAuth token refresh rejected ({resp.status_code}). Please re-authenticate.",
-            )
-
-        try:
-            token_data = resp.json()
-        except ValueError as exc:
-            raise GatewayError(502, "acp_upstream_error", "Invalid JSON from OAuth token refresh endpoint.") from exc
-
-        access_token = str(token_data.get("access_token") or "").strip() if isinstance(token_data, dict) else ""
-        if not access_token:
-            raise GatewayError(502, "acp_upstream_error", "OAuth refresh response missing access_token.")
-
-        new_refresh = (
-            str(token_data.get("refresh_token")).strip()
-            if isinstance(token_data.get("refresh_token"), str) and token_data.get("refresh_token").strip()
-            else rec.get("refresh_token")
+        new_refresh, expires_at, scope_val = await self._request_and_apply_token(
+            server_name,
+            str(rec["token_endpoint"]),
+            form_data,
+            request_error_prefix="OAuth token refresh failed",
+            rejected_message_prefix="OAuth token refresh rejected",
+            rejected_message_suffix=". Please re-authenticate.",
+            invalid_json_message="Invalid JSON from OAuth token refresh endpoint.",
+            missing_token_message="OAuth refresh response missing access_token.",
+            fallback_refresh_token=rec.get("refresh_token"),
+            fallback_scope=rec.get("scope"),
         )
-        expires_at = _format_expires_at(token_data.get("expires_in"))
-        scope_val = (
-            str(token_data.get("scope")).strip()
-            if isinstance(token_data.get("scope"), str) and token_data.get("scope").strip()
-            else rec.get("scope")
-        )
-
-        self._apply_bearer_token_to_mcp_config(server_name, access_token)
         rec_updated = dict(rec)
         rec_updated["authenticated"] = True
         rec_updated["refresh_token"] = new_refresh

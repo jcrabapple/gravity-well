@@ -205,3 +205,7 @@ To opt in on your personal host and register the optional OpenKnowledge-backed `
 - Canonical wire contract: [`docs/API.md`](docs/API.md)
 - Engineering specification: [`docs/SPEC.md`](docs/SPEC.md)
 - UI/UX creative direction: [`docs/creative/DIRECTION-gravity-well.md`](docs/creative/DIRECTION-gravity-well.md)
+
+## License
+
+MIT License. See [`LICENSE`](LICENSE) for details.

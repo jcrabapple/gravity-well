@@ -569,11 +569,13 @@ describe('reduceEventsToTimeline', () => {
     expect(mermaidRenderMock).toHaveBeenCalledTimes(1);
 
     // Toggle to Source and force parent re-renders — toggle and render count must survive
-    fireEvent.click(screen.getByRole('button', { name: /Source/i }));
+    const sourceBtn = screen.getByRole('button', { name: 'Source' });
+    expect(sourceBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(sourceBtn);
     expect(screen.getByText(/flowchart TD/)).toBeInTheDocument();
     rerender(<MarkdownMessage content={diagramMd} />);
     rerender(<MarkdownMessage content={diagramMd} streaming={false} />);
-    expect(screen.getByRole('button', { name: /Diagram/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true');
     expect(mermaidRenderMock).toHaveBeenCalledTimes(1);
   });
 
@@ -864,12 +866,15 @@ describe('MarkdownMessage fenced blocks', () => {
       const pre = container.querySelector('pre')!;
       expect(pre.className).toContain('overflow-x-auto');
 
-      fireEvent.click(screen.getByRole('button', { name: /Wrap/i }));
-      expect(screen.getByRole('button', { name: /Unwrap/i })).toBeInTheDocument();
+      const wrapBtn = screen.getByRole('button', { name: 'Wrap' });
+      expect(wrapBtn).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(wrapBtn);
+      expect(wrapBtn).toHaveAttribute('aria-pressed', 'true');
       expect(pre.className).toContain('whitespace-pre-wrap');
 
-      fireEvent.click(screen.getByRole('button', { name: /Unwrap/i }));
-      expect(screen.getByRole('button', { name: /Wrap/i })).toBeInTheDocument();
+      fireEvent.click(wrapBtn);
+      expect(wrapBtn).toHaveAttribute('aria-pressed', 'false');
       expect(pre.className).toContain('overflow-x-auto');
 
       vi.useFakeTimers();
