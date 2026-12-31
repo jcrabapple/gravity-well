@@ -589,16 +589,6 @@ class SessionConsoleController(
         persistComposerDraftToCache()
     }
 
-    fun dismissAtFileAutocomplete() {
-        _state.update {
-            it.copy(
-                activeAtMention = null,
-                atFileCandidates = emptyList(),
-                atMentionCandidates = emptyList(),
-            )
-        }
-    }
-
     fun toggleSlashCommandChips() {
         _state.update { it.copy(forceShowSlashChips = !it.forceShowSlashChips) }
     }

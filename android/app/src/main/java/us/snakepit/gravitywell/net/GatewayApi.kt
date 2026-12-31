@@ -92,12 +92,6 @@ interface GatewayApi {
         @Path("sessionId") sessionId: String,
     ): QueueListResponse
 
-    @POST("api/sessions/{sessionId}/queue")
-    suspend fun enqueueItem(
-        @Path("sessionId") sessionId: String,
-        @Body body: EnqueueRequest,
-    ): QueueItemDto
-
     @PATCH("api/sessions/{sessionId}/queue/{itemId}")
     suspend fun editQueueItem(
         @Path("sessionId") sessionId: String,

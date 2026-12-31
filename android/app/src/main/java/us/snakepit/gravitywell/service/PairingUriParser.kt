@@ -1,6 +1,5 @@
 package us.snakepit.gravitywell.service
 
-import android.content.Intent
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -42,13 +41,6 @@ object PairingUriParser {
             code = code,
             hostName = hostName,
         )
-    }
-
-    fun extractRawUri(intent: Intent?): String? {
-        val data = intent?.data ?: return null
-        if (!data.scheme.equals("gravitywell", ignoreCase = true)) return null
-        if (!data.host.equals("pair", ignoreCase = true)) return null
-        return data.toString()
     }
 
     private fun parseQueryParams(rawQuery: String): Map<String, String> {
