@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
+  AlertTriangle,
   AtSign,
   Bot,
   Check,
@@ -29,11 +31,13 @@ import type {
   SubagentTranscriptResponse,
   WorkspaceSearchHit,
 } from '../api/types';
+import { formatUserError } from '../utils/errors';
 import { formatBytes, formatRelativeTime } from '../utils/format';
-import { ConfirmDialog } from './ConfirmDialog';
+import { useConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
 import { AccessibleDialog } from './ui/AccessibleDialog';
+import { getTabId, getTabPanelId, TabBar } from './ui/TabBar';
 import { MarkdownMessage } from './MarkdownMessage';
 
 export type ToolTab = 'git' | 'search' | 'btw' | 'subagents' | 'artifacts';
@@ -92,19 +96,15 @@ export function SessionToolsDrawer({
   const [commitAmend, setCommitAmend] = useState(false);
   const [gitStatusMsg, setGitStatusMsg] = useState<string | null>(null);
   const [expandedGitFiles, setExpandedGitFiles] = useState<Record<string, boolean>>({});
-  const [gitConfirm, setGitConfirm] = useState<{
-    title: string;
-    message: string;
-    confirmLabel: string;
-    destructive?: boolean;
-    run: () => void;
-  } | null>(null);
+  const { confirm: confirmGit, dialog: gitConfirmDialog } = useConfirmDialog();
 
   // Search state
   const [searchQ, setSearchQ] = useState(initialSearchQuery);
   const [searchHits, setSearchHits] = useState<WorkspaceSearchHit[]>([]);
   const [searchTruncated, setSearchTruncated] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
 
   // /btw state
   const [btwInput, setBtwInput] = useState(initialBtwQuestion);
@@ -116,11 +116,13 @@ export function SessionToolsDrawer({
   // Subagents state
   const [subagents, setSubagents] = useState<SubagentItem[]>([]);
   const [subagentsLoading, setSubagentsLoading] = useState(false);
+  const [subagentsError, setSubagentsError] = useState<string | null>(null);
   const [selectedSubagent, setSelectedSubagent] = useState<SubagentTranscriptResponse | null>(null);
 
   // Artifacts state
   const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
   const [artifactsLoading, setArtifactsLoading] = useState(false);
+  const [artifactsError, setArtifactsError] = useState<string | null>(null);
   const [imageZoomed, setImageZoomed] = useState(false);
   const [selectedArtifact, setSelectedArtifact] = useState<{
     path: string;
@@ -151,11 +153,13 @@ export function SessionToolsDrawer({
 
   async function loadSubagents() {
     setSubagentsLoading(true);
+    setSubagentsError(null);
     try {
       const res = await client.listSubagents(sessionId);
       setSubagents(res.items || []);
-    } catch {
+    } catch (err) {
       setSubagents([]);
+      setSubagentsError(formatUserError(err, 'Unable to load subagents for this session.'));
     } finally {
       setSubagentsLoading(false);
     }
@@ -163,11 +167,13 @@ export function SessionToolsDrawer({
 
   async function loadArtifacts() {
     setArtifactsLoading(true);
+    setArtifactsError(null);
     try {
       const res = await client.listArtifacts(sessionId);
       setArtifacts(res.items || []);
-    } catch {
+    } catch (err) {
       setArtifacts([]);
+      setArtifactsError(formatUserError(err, 'Unable to load session artifacts.'));
     } finally {
       setArtifactsLoading(false);
     }
@@ -184,8 +190,11 @@ export function SessionToolsDrawer({
     if (tab !== 'search') return;
     const q = searchQ.trim();
     if (!q) {
+      searchSeqRef.current += 1;
       setSearchHits([]);
       setSearchTruncated(false);
+      setSearchError(null);
+      setSearchLoading(false);
       return;
     }
     const timer = window.setTimeout(() => {
@@ -195,16 +204,23 @@ export function SessionToolsDrawer({
   }, [tab, searchQ, sessionId]);
 
   async function runSearch(q: string) {
+    const seq = ++searchSeqRef.current;
     setSearchLoading(true);
+    setSearchError(null);
     try {
       const res = await client.searchWorkspaceCode(sessionId, q, 100);
+      if (seq !== searchSeqRef.current) return;
       setSearchHits(res.items || res.matches || []);
       setSearchTruncated(Boolean(res.truncated));
-    } catch {
+    } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setSearchHits([]);
       setSearchTruncated(false);
+      setSearchError(formatUserError(err, 'Workspace search failed.'));
     } finally {
-      setSearchLoading(false);
+      if (seq === searchSeqRef.current) {
+        setSearchLoading(false);
+      }
     }
   }
 
@@ -313,6 +329,8 @@ export function SessionToolsDrawer({
     return Array.from(groups.entries());
   }, [artifacts]);
 
+  const tabIdPrefix = useId();
+
   return (
     <>
       <AccessibleDialog
@@ -324,8 +342,14 @@ export function SessionToolsDrawer({
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-hairline">
-          <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 overflow-x-auto">
-            {(
+          <TabBar
+            idPrefix={tabIdPrefix}
+            ariaLabel="Session tools"
+            activeId={tab}
+            onChange={setTab}
+            className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 overflow-x-auto"
+            tabClassName="px-2 py-1.5 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 shrink-0"
+            items={(
               [
                 ['git', 'Git', GitBranch],
                 ['search', 'Search', Search],
@@ -333,22 +357,12 @@ export function SessionToolsDrawer({
                 ['subagents', 'Subagents', Bot],
                 ['artifacts', 'Artifacts', FileCode2],
               ] as const
-            ).map(([id, label, Icon]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`px-2 py-1.5 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 shrink-0 ${
-                  tab === id
-                    ? 'bg-signal-cyan-dim text-signal-cyan'
-                    : 'text-ink-muted hover:text-ink-primary'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
+            ).map(([id, label, Icon]) => ({
+              id,
+              label,
+              icon: <Icon className="w-3.5 h-3.5" aria-hidden="true" />,
+            }))}
+          />
 
           <IconButton
             size="md"
@@ -363,12 +377,22 @@ export function SessionToolsDrawer({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {tab === 'git' && (
-            <>
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'git')}
+              aria-labelledby={getTabId(tabIdPrefix, 'git')}
+              className="space-y-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 text-[10.5px] font-mono">
+                  <div
+                    role="group"
+                    aria-label="Git diff scope"
+                    className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 text-[10.5px] font-mono"
+                  >
                     <button
                       type="button"
+                      aria-pressed={gitScope === 'uncommitted'}
                       onClick={() => setGitScope('uncommitted')}
                       className={`px-2 py-1 rounded-[4px] ${
                         gitScope === 'uncommitted'
@@ -380,6 +404,7 @@ export function SessionToolsDrawer({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={gitScope === 'branch'}
                       onClick={() => setGitScope('branch')}
                       className={`px-2 py-1 rounded-[4px] ${
                         gitScope === 'branch'
@@ -561,13 +586,13 @@ export function SessionToolsDrawer({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setGitConfirm({
+                                    confirmGit({
                                       title: `Discard changes in ${f.path}?`,
                                       message:
                                         'This will permanently revert local modifications to this file.',
                                       confirmLabel: 'Discard',
                                       destructive: true,
-                                      run: () =>
+                                      onConfirm: () =>
                                         void handleGitAction(
                                           () => client.discardGitPath(sessionId, f.path),
                                           `Discarded ${f.path}`
@@ -593,13 +618,18 @@ export function SessionToolsDrawer({
 
               {gitScope === 'uncommitted' && git?.is_git_repo !== false && (
                 <div className="pt-3 border-t border-hairline space-y-2">
-                  <input
-                    type="text"
-                    value={commitMsg}
-                    onChange={(e) => setCommitMsg(e.target.value)}
-                    placeholder="Commit message…"
-                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
-                  />
+                  <FormField label="Commit message" hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        value={commitMsg}
+                        onChange={(e) => setCommitMsg(e.target.value)}
+                        placeholder="Commit message…"
+                        className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                      />
+                    )}
+                  </FormField>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex gap-2">
                       <button
@@ -619,11 +649,11 @@ export function SessionToolsDrawer({
                       <button
                         type="button"
                         onClick={() =>
-                          setGitConfirm({
+                          confirmGit({
                             title: 'Push commits to remote?',
                             message: `Push branch "${git?.branch || 'current'}" to its configured remote?`,
                             confirmLabel: 'Push',
-                            run: () =>
+                            onConfirm: () =>
                               void handleGitAction(
                                 () => client.pushGitChanges(sessionId),
                                 'Pushed to remote'
@@ -647,19 +677,29 @@ export function SessionToolsDrawer({
                   </div>
                 </div>
               )}
-            </>
+            </div>
           )}
 
           {tab === 'search' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'search')}
+              aria-labelledby={getTabId(tabIdPrefix, 'search')}
+              className="space-y-3"
+            >
               <form onSubmit={handleSearch} className="flex gap-2">
-                <input
-                  type="text"
-                  value={searchQ}
-                  onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder="ripgrep workspace code…"
-                  className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                />
+                <FormField label="Search workspace code" hideLabel>
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      value={searchQ}
+                      onChange={(e) => setSearchQ(e.target.value)}
+                      placeholder="ripgrep workspace code…"
+                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="submit"
                   disabled={searchLoading || !searchQ.trim()}
@@ -668,51 +708,83 @@ export function SessionToolsDrawer({
                   {searchLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Search'}
                 </button>
               </form>
-              {searchQ.trim() && !searchLoading && (
+              {searchQ.trim() && !searchLoading && !searchError && (
                 <div className="text-[11px] font-mono text-ink-muted tnum">
                   {searchHits.length} {searchHits.length === 1 ? 'match' : 'matches'}
                   {searchTruncated ? ' (truncated)' : ''}
                   {onInsertToComposer && searchHits.length > 0 ? ' · Click a match to quote' : ''}
                 </div>
               )}
-              <div className="space-y-1.5">
-                {searchHits.map((hit, idx) => (
+              {searchQ.trim() && searchError && !searchLoading ? (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+                >
+                  <div className="w-9 h-9 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-primary">Workspace search failed</p>
+                    <p className="text-xs text-ink-secondary">{searchError}</p>
+                  </div>
                   <button
-                    key={`${hit.path}:${hit.line}:${idx}`}
                     type="button"
-                    onClick={() => {
-                      if (!onInsertToComposer) return;
-                      onInsertToComposer(`@${hit.path}:${hit.line}\n> ${hit.text.trim()}\n`);
-                      onClose();
-                    }}
-                    className="w-full text-left rounded-[10px] bg-stratum-well border border-hairline hover:border-signal-cyan/50 px-3 py-2 font-mono text-xs transition-colors"
+                    onClick={() => void runSearch(searchQ.trim())}
+                    className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
                   >
-                    <div className="text-signal-cyan text-[11px] tnum">
-                      {hit.path}:{hit.line}
-                    </div>
-                    <div className="text-ink-secondary truncate mt-0.5">{hit.text}</div>
+                    <RefreshCw className="w-3.5 h-3.5" /> Retry
                   </button>
-                ))}
-                {!searchLoading && searchQ && searchHits.length === 0 && (
-                  <p className="text-xs text-ink-muted text-center py-6">No matches found.</p>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {searchHits.map((hit, idx) => (
+                    <button
+                      key={`${hit.path}:${hit.line}:${idx}`}
+                      type="button"
+                      onClick={() => {
+                        if (!onInsertToComposer) return;
+                        onInsertToComposer(`@${hit.path}:${hit.line}\n> ${hit.text.trim()}\n`);
+                        onClose();
+                      }}
+                      className="w-full text-left rounded-[10px] bg-stratum-well border border-hairline hover:border-signal-cyan/50 px-3 py-2 font-mono text-xs transition-colors"
+                    >
+                      <div className="text-signal-cyan text-[11px] tnum">
+                        {hit.path}:{hit.line}
+                      </div>
+                      <div className="text-ink-secondary truncate mt-0.5">{hit.text}</div>
+                    </button>
+                  ))}
+                  {!searchLoading && searchQ.trim() && searchHits.length === 0 && (
+                    <p className="text-xs text-ink-muted text-center py-6">No matches found.</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           {tab === 'btw' && (
-            <div className="flex flex-col h-full space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'btw')}
+              aria-labelledby={getTabId(tabIdPrefix, 'btw')}
+              className="flex flex-col h-full space-y-3"
+            >
               <p className="text-xs text-ink-secondary">
                 Ask a non-blocking side question about this workspace without interrupting the main chat turn.
               </p>
               <form onSubmit={handleBtw} className="flex gap-2">
-                <input
-                  type="text"
-                  value={btwInput}
-                  onChange={(e) => setBtwInput(e.target.value)}
-                  placeholder="Quick side question…"
-                  className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
-                />
+                <FormField label="Quick side question" hideLabel>
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      value={btwInput}
+                      onChange={(e) => setBtwInput(e.target.value)}
+                      placeholder="Quick side question…"
+                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="submit"
                   disabled={btwLoading || !btwInput.trim()}
@@ -768,7 +840,12 @@ export function SessionToolsDrawer({
           )}
 
           {tab === 'subagents' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'subagents')}
+              aria-labelledby={getTabId(tabIdPrefix, 'subagents')}
+              className="space-y-3"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
                   Swarm &amp; Subagents
@@ -886,6 +963,26 @@ export function SessionToolsDrawer({
                 <div className="py-8 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
                 </div>
+              ) : subagentsError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+                >
+                  <div className="w-9 h-9 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-primary">Unable to load subagents</p>
+                    <p className="text-xs text-ink-secondary">{subagentsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadSubagents()}
+                    className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Retry
+                  </button>
+                </div>
               ) : subagents.length === 0 ? (
                 <p className="text-xs text-ink-muted text-center py-6">
                   No child subagents or swarm workers spawned in this session.
@@ -937,7 +1034,12 @@ export function SessionToolsDrawer({
           )}
 
           {tab === 'artifacts' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'artifacts')}
+              aria-labelledby={getTabId(tabIdPrefix, 'artifacts')}
+              className="space-y-3"
+            >
               {selectedArtifact ? (
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1051,6 +1153,26 @@ export function SessionToolsDrawer({
                 <div className="py-8 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
                 </div>
+              ) : artifactsError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+                >
+                  <div className="w-9 h-9 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4 text-signal-crimson" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-primary">Unable to load artifacts</p>
+                    <p className="text-xs text-ink-secondary">{artifactsError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadArtifacts()}
+                    className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Retry
+                  </button>
+                </div>
               ) : artifacts.length === 0 ? (
                 <p className="text-xs text-ink-muted text-center py-6">
                   No brain/ artifacts found for this session.
@@ -1093,20 +1215,7 @@ export function SessionToolsDrawer({
         </div>
       </AccessibleDialog>
 
-      {gitConfirm && (
-        <ConfirmDialog
-          title={gitConfirm.title}
-          message={gitConfirm.message}
-          confirmLabel={gitConfirm.confirmLabel}
-          destructive={gitConfirm.destructive}
-          onConfirm={() => {
-            const run = gitConfirm.run;
-            setGitConfirm(null);
-            run();
-          }}
-          onCancel={() => setGitConfirm(null)}
-        />
-      )}
+      {gitConfirmDialog}
     </>
   );
 }

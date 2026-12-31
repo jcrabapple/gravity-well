@@ -577,7 +577,7 @@ const MARKDOWN_COMPONENTS: Components = {
   table({ children, node: _node, ...props }) {
     return (
       <div
-        className="overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-signal-cyan/60"
+        className="overflow-x-auto focus-visible:ring-1 focus-visible:ring-signal-cyan/60"
         role="region"
         aria-label="Table"
         tabIndex={0}

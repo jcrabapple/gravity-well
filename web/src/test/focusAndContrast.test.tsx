@@ -15,9 +15,11 @@ import statusViewSrc from '../components/StatusView.tsx?raw';
 
 async function loadIndexCss(): Promise<string> {
   const fsMod = (await import(/* @vite-ignore */ 'node:' + 'fs')) as {
+    existsSync(path: string): boolean;
     readFileSync(path: string, encoding: string): string;
   };
-  return fsMod.readFileSync('src/index.css', 'utf8');
+  const cssPath = fsMod.existsSync('src/index.css') ? 'src/index.css' : 'web/src/index.css';
+  return fsMod.readFileSync(cssPath, 'utf8');
 }
 
 function relativeLuminance(hex: string): number {

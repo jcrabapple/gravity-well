@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, Loader2, Radio, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Radio, ShieldCheck, X, XCircle } from 'lucide-react';
 import { GatewayApiError, GatewayClient, storeToken } from '../api/client';
 import type { GatewayCapabilities, HealthResponse, InfoResponse } from '../api/types';
 import { verifyWsPreflight, type WsHelloFrame } from '../api/ws';
+import { FormField } from './ui/FormField';
 import { IconButton } from './IconButton';
 
 type LegState = 'idle' | 'running' | 'verified' | 'failed';
@@ -16,6 +17,8 @@ interface LegStatus {
 
 interface OnboardingScreenProps {
   onConnected: (token: string, info: InfoResponse, health: HealthResponse) => void;
+  authNotice?: string | null;
+  onDismissAuthNotice?: () => void;
 }
 
 const CAPABILITY_CHIPS: Array<{ key: keyof GatewayCapabilities; label: string; unavailable?: string }> = [
@@ -27,7 +30,7 @@ const CAPABILITY_CHIPS: Array<{ key: keyof GatewayCapabilities; label: string; u
   { key: 'actions', label: 'Actions' },
 ];
 
-export function OnboardingScreen({ onConnected }: OnboardingScreenProps) {
+export function OnboardingScreen({ onConnected, authNotice, onDismissAuthNotice }: OnboardingScreenProps) {
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -158,39 +161,63 @@ export function OnboardingScreen({ onConnected }: OnboardingScreenProps) {
           </div>
         </div>
 
-        <form onSubmit={runPreflight} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="gw-token" className="block text-xs font-mono uppercase tracking-wider text-ink-secondary">
-              Gateway Access Token
-            </label>
-            <div className="relative">
-              <input
-                id="gw-token"
-                type={showToken ? 'text' : 'password'}
-                value={token}
-                onChange={(e) => {
-                  setToken(e.target.value);
-                  setVerifiedData(null);
-                  setLeg1({ state: 'idle' });
-                  setLeg2({ state: 'idle' });
-                  setLeg3({ state: 'idle' });
-                }}
-                placeholder="Paste GRAVITY_WELL_TOKEN from ~/.config/gravity-well/gateway.env"
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full h-12 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan px-3.5 pr-12 font-mono text-sm text-ink-primary placeholder:text-ink-muted"
-              />
-              <IconButton
-                size="lg"
-                onClick={() => setShowToken((v) => !v)}
-                label={showToken ? 'Hide token' : 'Show token'}
-                aria-pressed={showToken}
-                className="absolute right-1 top-1 h-10 w-10 text-ink-secondary hover:text-ink-primary"
-              >
-                {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </IconButton>
+        {authNotice && (
+          <div
+            role="alert"
+            className="rounded-xl bg-signal-crimson-dim border border-signal-crimson/40 px-3.5 py-2.5 flex items-start justify-between gap-2.5 text-xs text-signal-crimson"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">{authNotice}</p>
             </div>
+            {onDismissAuthNotice && (
+              <button
+                type="button"
+                onClick={onDismissAuthNotice}
+                aria-label="Dismiss notice"
+                className="shrink-0 p-0.5 rounded hover:bg-signal-crimson/15 text-signal-crimson"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
+        )}
+
+        <form onSubmit={runPreflight} className="space-y-4">
+          <FormField
+            label="Gateway Access Token"
+            labelClassName="block text-xs font-mono uppercase tracking-wider text-ink-secondary"
+          >
+            {(field) => (
+              <div className="relative">
+                <input
+                  {...field}
+                  type={showToken ? 'text' : 'password'}
+                  value={token}
+                  onChange={(e) => {
+                    setToken(e.target.value);
+                    setVerifiedData(null);
+                    setLeg1({ state: 'idle' });
+                    setLeg2({ state: 'idle' });
+                    setLeg3({ state: 'idle' });
+                  }}
+                  placeholder="Paste GRAVITY_WELL_TOKEN from ~/.config/gravity-well/gateway.env"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full h-12 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan px-3.5 pr-12 font-mono text-sm text-ink-primary placeholder:text-ink-muted"
+                />
+                <IconButton
+                  size="lg"
+                  onClick={() => setShowToken((v) => !v)}
+                  label={showToken ? 'Hide token' : 'Show token'}
+                  aria-pressed={showToken}
+                  className="absolute right-1 top-1 h-10 w-10 text-ink-secondary hover:text-ink-primary"
+                >
+                  {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </IconButton>
+              </div>
+            )}
+          </FormField>
 
           <label className="flex items-center gap-2.5 text-sm text-ink-secondary cursor-pointer select-none">
             <input

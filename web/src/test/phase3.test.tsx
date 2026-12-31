@@ -68,11 +68,11 @@ describe('SettingsView Control Deck', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'MCP' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'MCP' }));
     await waitFor(() => expect(screen.getByText('open-knowledge')).toBeInTheDocument());
     expect(screen.getByText('OK_API_KEY=[REDACTED]')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Permissions' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Permissions' }));
     await waitFor(() => expect(screen.getByText('pytest')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(revokeSpy).toHaveBeenCalledWith('rule-1'));

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
   Archive,
   ArrowDown,
@@ -58,6 +59,7 @@ import type {
   StreamState,
   WorkspaceFileItem,
 } from '../api/types';
+import { formatUserError } from '../utils/errors';
 import {
   formatBytes,
   formatModelFamilyLabel,
@@ -71,6 +73,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView, extractToolDiff } from './DiffView';
 import { DockedApprovals, formatAutoReview } from './DockedApprovals';
 import { IconButton } from './IconButton';
+import { ProgressBar } from './ui/ProgressBar';
+import { useListboxNavigation } from './ui/useListboxNavigation';
 import { MarkdownMessage } from './MarkdownMessage';
 import {
   SessionToolsDrawer,
@@ -596,6 +600,7 @@ function draftStorageKey(sessionId: string): string {
 function CollapsibleThought({ text, streaming }: { text: string; streaming?: boolean }) {
   const [open, setOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const contentId = useId();
 
   useEffect(() => {
     if (!streaming) return;
@@ -612,6 +617,8 @@ function CollapsibleThought({ text, streaming }: { text: string; streaming?: boo
     <div className="rounded-[10px] bg-signal-violet-dim/45 border border-signal-violet/30 overflow-hidden">
       <button
         type="button"
+        aria-expanded={open}
+        aria-controls={contentId}
         onClick={() => setOpen((v) => !v)}
         className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono text-signal-violet"
       >
@@ -629,7 +636,10 @@ function CollapsibleThought({ text, streaming }: { text: string; streaming?: boo
         </div>
       )}
       {open && (
-        <div className="px-3 pb-3 text-xs text-ink-secondary whitespace-pre-wrap border-t border-signal-violet/20 pt-2">
+        <div
+          id={contentId}
+          className="px-3 pb-3 text-xs text-ink-secondary whitespace-pre-wrap border-t border-signal-violet/20 pt-2"
+        >
           {text}
         </div>
       )}
@@ -645,6 +655,7 @@ function CollapsibleToolCard({
   forceOpen?: boolean;
 }) {
   const [open, setOpen] = useState(Boolean(entry.diff));
+  const contentId = useId();
   const done = entry.toolStatus === 'completed' || entry.toolStatus === 'done';
   const failed = entry.toolStatus === 'failed' || entry.toolStatus === 'error';
   const running = !done && !failed;
@@ -682,6 +693,8 @@ function CollapsibleToolCard({
     >
       <button
         type="button"
+        aria-expanded={open}
+        aria-controls={contentId}
         onClick={() => setOpen((v) => !v)}
         className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs"
       >
@@ -730,7 +743,7 @@ function CollapsibleToolCard({
       </button>
 
       {open && (
-        <div className="px-3 pb-3 pt-2 border-t border-hairline space-y-2">
+        <div id={contentId} className="px-3 pb-3 pt-2 border-t border-hairline space-y-2">
           {entry.diff && <DiffView diffText={entry.diff} compact />}
           {inputStr && inputStr !== '{}' && (
             <div>
@@ -792,6 +805,7 @@ export function ChatConsole({
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [projectRules, setProjectRules] = useState<PermissionRuleItem[]>([]);
   const [rulesLoading, setRulesLoading] = useState(false);
+  const [rulesError, setRulesError] = useState<string | null>(null);
   const [ecoModels, setEcoModels] = useState<EcosystemModelItem[]>([]);
 
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -923,13 +937,30 @@ export function ChatConsole({
 
   // Load project permission rules when modal opens
   useEffect(() => {
-    if (!rulesModalOpen) return;
+    if (!rulesModalOpen) {
+      setRulesError(null);
+      return;
+    }
+    let cancelled = false;
     setRulesLoading(true);
+    setRulesError(null);
     client
       .listPermissionRules(session.cwd)
-      .then((res) => setProjectRules(res.items || []))
-      .catch(() => setProjectRules([]))
-      .finally(() => setRulesLoading(false));
+      .then((res) => {
+        if (!cancelled) setProjectRules(res.items || []);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setProjectRules([]);
+          setRulesError(formatUserError(err, 'Failed to load permission rules.'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRulesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [rulesModalOpen, session.cwd, client]);
 
   // Abort active speech dictation on unmount or session switch
@@ -1086,6 +1117,100 @@ export function ChatConsole({
     );
     return names.filter((n) => n.toLowerCase().includes(q)).slice(0, 6);
   }, [activeMention, liveDelegations, session.agent]);
+
+  const configPanelId = useId();
+  const planStepsPanelId = useId();
+
+  const slashPopupOpen = activeMention?.kind === '/' && matchingCommands.length > 0;
+  const mentionPopupOpen =
+    activeMention?.kind === '@' && (matchingAgents.length > 0 || fileMatches.length > 0);
+  const autocompleteOpen = slashPopupOpen || mentionPopupOpen;
+  const autocompleteItemCount = slashPopupOpen
+    ? matchingCommands.length
+    : mentionPopupOpen
+      ? matchingAgents.length + fileMatches.length
+      : 0;
+
+  const selectAutocompleteItem = useCallback(
+    (index: number) => {
+      if (slashPopupOpen) {
+        const cmd = matchingCommands[index];
+        if (!cmd) return;
+        setDraft(`/${cmd.name} `);
+        setCursorPos(cmd.name.length + 2);
+        setActiveMention(null);
+        textareaRef.current?.focus();
+        return;
+      }
+      if (mentionPopupOpen && activeMention) {
+        const before = draft.slice(0, activeMention.start);
+        const after = draft.slice(activeMention.end);
+        if (index < matchingAgents.length) {
+          const agentName = matchingAgents[index];
+          if (!agentName) return;
+          setDraft(`${before}@${agentName} ${after}`);
+          setCursorPos(before.length + agentName.length + 2);
+        } else {
+          const fileItem = fileMatches[index - matchingAgents.length];
+          if (!fileItem) return;
+          setDraft(`${before}@${fileItem.path} ${after}`);
+          setCursorPos(before.length + fileItem.path.length + 2);
+        }
+        setActiveMention(null);
+        textareaRef.current?.focus();
+      }
+    },
+    [slashPopupOpen, mentionPopupOpen, activeMention, matchingCommands, matchingAgents, fileMatches, draft]
+  );
+
+  const dismissAutocomplete = useCallback(() => {
+    setActiveMention(null);
+  }, []);
+
+  const {
+    listboxId: autocompleteListboxId,
+    activeIndex: activeAutocompleteIndex,
+    setActiveIndex: setActiveAutocompleteIndex,
+    getOptionId: getAutocompleteOptionId,
+    handleKeyDown: handleAutocompleteKeyDown,
+  } = useListboxNavigation({
+    isOpen: autocompleteOpen,
+    itemCount: autocompleteItemCount,
+    onSelect: selectAutocompleteItem,
+    onClose: dismissAutocomplete,
+    resetKey: activeMention ? `${activeMention.kind}:${activeMention.query}` : '',
+  });
+
+  const activeAutocompleteAnnouncement = useMemo(() => {
+    if (!autocompleteOpen) return '';
+    if (slashPopupOpen) {
+      const cmd = matchingCommands[activeAutocompleteIndex];
+      if (!cmd) return '';
+      return `/${cmd.name}${cmd.description ? ` — ${cmd.description}` : ''} (${activeAutocompleteIndex + 1} of ${matchingCommands.length})`;
+    }
+    if (mentionPopupOpen) {
+      if (activeAutocompleteIndex < matchingAgents.length) {
+        const name = matchingAgents[activeAutocompleteIndex];
+        return name
+          ? `@${name} agent (${activeAutocompleteIndex + 1} of ${autocompleteItemCount})`
+          : '';
+      }
+      const fileItem = fileMatches[activeAutocompleteIndex - matchingAgents.length];
+      return fileItem
+        ? `@${fileItem.path} (${activeAutocompleteIndex + 1} of ${autocompleteItemCount})`
+        : '';
+    }
+    return '';
+  }, [
+    autocompleteOpen,
+    slashPopupOpen,
+    mentionPopupOpen,
+    matchingCommands,
+    matchingAgents,
+    fileMatches,
+    activeAutocompleteIndex,
+    autocompleteItemCount,
+  ]);
 
   function openToolsTab(t: ToolTab, opts: { search?: string; btw?: string } = {}) {
     setToolsInitialTab(t);
@@ -1259,7 +1384,54 @@ export function ChatConsole({
       setEditingQueueId(null);
       setEditingQueueText('');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed to edit queued item');
+      setErrorBanner(formatUserError(err, 'Failed to edit queued item'));
+    }
+  }
+
+  async function handleCancelTurn() {
+    setErrorBanner(null);
+    try {
+      await client.cancelTurn(session.session_id);
+    } catch (err) {
+      setErrorBanner(formatUserError(err, 'Failed to stop the active response'));
+    }
+  }
+
+  async function handleSendQueueItemNow(itemId: string, interrupt: boolean) {
+    setErrorBanner(null);
+    try {
+      await client.sendQueueItemNow(session.session_id, itemId, interrupt);
+    } catch (err) {
+      setErrorBanner(
+        formatUserError(
+          err,
+          interrupt ? 'Failed to send queued follow-up now' : 'Failed to resume follow-up queue'
+        )
+      );
+    }
+  }
+
+  async function handleDeleteQueueItem(itemId: string) {
+    setErrorBanner(null);
+    try {
+      await client.deleteQueueItem(session.session_id, itemId);
+    } catch (err) {
+      setErrorBanner(formatUserError(err, 'Failed to remove queued follow-up'));
+    }
+  }
+
+  function closeRulesModal() {
+    setRulesModalOpen(false);
+    setRulesError(null);
+  }
+
+  async function handleRevokePermissionRule(ruleId: string) {
+    setRulesError(null);
+    try {
+      await client.revokePermissionRule(ruleId);
+      setProjectRules((prev) => prev.filter((r) => r.rule_id !== ruleId));
+    } catch (err) {
+      setRulesError(formatUserError(err, 'Failed to revoke permission rule'));
     }
   }
 
@@ -1548,7 +1720,7 @@ export function ChatConsole({
           {isRunning && (
             <button
               type="button"
-              onClick={() => void client.cancelTurn(session.session_id)}
+              onClick={() => void handleCancelTurn()}
               title="Stop response"
               aria-label="Stop response"
               className="h-8 px-3 rounded-full border border-signal-crimson/60 text-signal-crimson bg-signal-crimson-dim hover:bg-signal-crimson/20 hover:border-signal-crimson text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1803,7 +1975,7 @@ export function ChatConsole({
 
       {/* Persistent 2px Full-Width Context Hairline Bar */}
       {usageSize > 0 && (
-        <div className="h-[2px] w-full bg-stratum-well shrink-0">
+        <div aria-hidden="true" className="h-[2px] w-full bg-stratum-well shrink-0">
           <div className={`h-full transition-all ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
         </div>
       )}
@@ -1812,6 +1984,8 @@ export function ChatConsole({
       <div className="h-7 shrink-0 px-3 bg-stratum-raised border-b border-hairline flex items-center justify-between gap-2 text-[10.5px] font-mono">
         <button
           type="button"
+          aria-expanded={configOpen}
+          aria-controls={configPanelId}
           onClick={() => setConfigOpen((v) => !v)}
           className="inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary truncate"
         >
@@ -1825,9 +1999,15 @@ export function ChatConsole({
 
         {usageSize > 0 && (
           <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:block w-20 h-1.5 rounded-full bg-stratum-well border border-hairline overflow-hidden">
-              <div className={`h-full ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
-            </div>
+            <ProgressBar
+              value={Math.round(usagePct)}
+              min={0}
+              max={100}
+              label="Context window usage"
+              valueText={`${Math.round(usagePct)}% (${formatTokenCount(usageUsed)} of ${formatTokenCount(usageSize)} tokens)`}
+              className="hidden sm:block w-20 h-1.5 rounded-full bg-stratum-well border border-hairline overflow-hidden"
+              barClassName={`h-full ${contextBarColor}`}
+            />
             <span className="text-ink-muted tnum">
               {formatTokenCount(usageUsed)}/{formatTokenCount(usageSize)}
             </span>
@@ -1850,7 +2030,10 @@ export function ChatConsole({
 
       {/* Rich Chat Settings Sheet / Popover */}
       {configOpen && (
-        <div className="px-4 py-3.5 bg-stratum-base border-b border-hairline space-y-3">
+        <div
+          id={configPanelId}
+          className="px-4 py-3.5 bg-stratum-base border-b border-hairline space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span
@@ -1893,9 +2076,15 @@ export function ChatConsole({
                   {formatTokenCount(Math.max(0, usageSize - usageUsed))} free
                 </span>
               </div>
-              <div className="h-1.5 rounded-full bg-stratum-well overflow-hidden">
-                <div className={`h-full ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
-              </div>
+              <ProgressBar
+                value={Math.round(usagePct)}
+                min={0}
+                max={100}
+                label="Context window usage"
+                valueText={`${Math.round(usagePct)}% (${formatTokenCount(usageUsed)} of ${formatTokenCount(usageSize)} tokens)`}
+                className="h-1.5 rounded-full bg-stratum-well overflow-hidden"
+                barClassName={`h-full ${contextBarColor}`}
+              />
               <div className="text-[10.5px] text-ink-muted tnum">
                 {timelineStats.users} user · {timelineStats.replies} replies · {timelineStats.tools}{' '}
                 tools · {timelineStats.thoughts} thoughts
@@ -1910,68 +2099,85 @@ export function ChatConsole({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="space-y-1">
-              <label className="block text-[10px] font-mono uppercase text-ink-muted">Model</label>
-              {modelChoices.length > 0 ? (
+            <FormField
+              label="Model"
+              className="space-y-1"
+              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
+            >
+              {(field) =>
+                modelChoices.length > 0 ? (
+                  <select
+                    {...field}
+                    value={modelOpt?.currentValue || ''}
+                    onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
+                  >
+                    {modelChoices.map((ch) => (
+                      <option key={ch.value} value={ch.value}>
+                        {ch.name || ch.label || ch.value}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    {...field}
+                    type="text"
+                    defaultValue={modelOpt?.currentValue || ''}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
+                    }}
+                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
+                  />
+                )
+              }
+            </FormField>
+
+            <FormField
+              label="Thought Level"
+              className="space-y-1"
+              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
+            >
+              {(field) => (
                 <select
-                  value={modelOpt?.currentValue || ''}
-                  onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
+                  {...field}
+                  value={thoughtOpt?.currentValue || 'high'}
+                  onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
                   className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
                 >
-                  {modelChoices.map((ch) => (
+                  {thoughtChoices.map((ch) => (
                     <option key={ch.value} value={ch.value}>
                       {ch.name || ch.label || ch.value}
                     </option>
                   ))}
                 </select>
-              ) : (
-                <input
-                  type="text"
-                  defaultValue={modelOpt?.currentValue || ''}
-                  onBlur={(e) => {
-                    const v = e.target.value.trim();
-                    if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
-                  }}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
-                />
               )}
-            </div>
+            </FormField>
 
-            <div className="space-y-1">
-              <label className="block text-[10px] font-mono uppercase text-ink-muted">
-                Thought Level
-              </label>
-              <select
-                value={thoughtOpt?.currentValue || 'high'}
-                onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
-                className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
-              >
-                {thoughtChoices.map((ch) => (
-                  <option key={ch.value} value={ch.value}>
-                    {ch.name || ch.label || ch.value}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-[10px] font-mono uppercase text-ink-muted">Mode</label>
-              <select
-                value={currentMode}
-                onChange={(e) => void handleConfigUpdate({ mode: e.target.value })}
-                className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2 text-xs font-mono ${
-                  currentMode === 'auto'
-                    ? 'border-signal-amber text-signal-amber'
-                    : 'border-control-border text-ink-primary'
-                }`}
-              >
-                {modeChoices.map((ch) => (
-                  <option key={ch.value} value={ch.value}>
-                    {ch.name || ch.label || ch.value}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FormField
+              label="Mode"
+              className="space-y-1"
+              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
+            >
+              {(field) => (
+                <select
+                  {...field}
+                  value={currentMode}
+                  onChange={(e) => void handleConfigUpdate({ mode: e.target.value })}
+                  className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2 text-xs font-mono ${
+                    currentMode === 'auto'
+                      ? 'border-signal-amber text-signal-amber'
+                      : 'border-control-border text-ink-primary'
+                  }`}
+                >
+                  {modeChoices.map((ch) => (
+                    <option key={ch.value} value={ch.value}>
+                      {ch.name || ch.label || ch.value}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
           </div>
         </div>
       )}
@@ -2016,6 +2222,8 @@ export function ChatConsole({
         <div className="bg-stratum-base border-b border-hairline">
           <button
             type="button"
+            aria-expanded={stepsExpanded}
+            aria-controls={planStepsPanelId}
             onClick={() => setStepsExpanded((v) => !v)}
             className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
           >
@@ -2026,7 +2234,7 @@ export function ChatConsole({
             {stepsExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
           </button>
           {stepsExpanded && (
-            <div className="px-3 pb-2.5 space-y-1">
+            <div id={planStepsPanelId} className="px-3 pb-2.5 space-y-1">
               {planSteps.slice(0, 7).map((st, idx) => (
                 <div key={idx} className="flex items-center gap-2 text-xs">
                   {st.status === 'done' ? (
@@ -2341,11 +2549,7 @@ export function ChatConsole({
               <button
                 type="button"
                 onClick={() =>
-                  void client.sendQueueItemNow(
-                    session.session_id,
-                    session.queued_followups![0].item_id,
-                    false
-                  )
+                  void handleSendQueueItemNow(session.queued_followups![0].item_id, false)
                 }
                 className="px-2.5 py-0.5 rounded-full bg-signal-amber-dim text-signal-amber hover:bg-signal-amber hover:text-ink-inverse inline-flex items-center gap-1"
               >
@@ -2364,17 +2568,22 @@ export function ChatConsole({
                   #{idx + 1}
                 </span>
                 {isEditing ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    value={editingQueueText}
-                    onChange={(e) => setEditingQueueText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void handleSaveQueueEdit(item.item_id);
-                      if (e.key === 'Escape') setEditingQueueId(null);
-                    }}
-                    className="flex-1 h-7 rounded bg-stratum-well border border-control-border px-2 text-xs text-ink-primary"
-                  />
+                  <FormField label={`Edit queued prompt #${idx + 1}`} hideLabel>
+                    {(field) => (
+                      <input
+                        {...field}
+                        type="text"
+                        autoFocus
+                        value={editingQueueText}
+                        onChange={(e) => setEditingQueueText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void handleSaveQueueEdit(item.item_id);
+                          if (e.key === 'Escape') setEditingQueueId(null);
+                        }}
+                        className="flex-1 h-7 rounded bg-stratum-well border border-control-border px-2 text-xs text-ink-primary"
+                      />
+                    )}
+                  </FormField>
                 ) : (
                   <span className="flex-1 text-ink-primary truncate">
                     {item.text}
@@ -2409,9 +2618,7 @@ export function ChatConsole({
                     <>
                       <button
                         type="button"
-                        onClick={() =>
-                          void client.sendQueueItemNow(session.session_id, item.item_id, true)
-                        }
+                        onClick={() => void handleSendQueueItemNow(item.item_id, true)}
                         className="px-2 py-1 rounded-full bg-signal-cyan-dim text-signal-cyan text-[10.5px] font-mono inline-flex items-center gap-1"
                       >
                         <Zap className="w-3 h-3" /> Send now
@@ -2431,7 +2638,7 @@ export function ChatConsole({
                   )}
                   <IconButton
                     size="compact"
-                    onClick={() => void client.deleteQueueItem(session.session_id, item.item_id)}
+                    onClick={() => void handleDeleteQueueItem(item.item_id)}
                     label="Remove queued prompt"
                     className="rounded-md text-ink-muted hover:text-signal-crimson hover:bg-stratum-raised"
                   >
@@ -2648,73 +2855,96 @@ export function ChatConsole({
         }}
       >
         {/* Autocomplete Popup (@agent/@file or /slash) */}
-        {activeMention?.kind === '/' && matchingCommands.length > 0 && (
-          <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20">
-            {matchingCommands.map((cmd) => (
-              <button
-                key={cmd.name}
-                type="button"
-                onClick={() => {
-                  setDraft(`/${cmd.name} `);
-                  setCursorPos(cmd.name.length + 2);
-                  setActiveMention(null);
-                  textareaRef.current?.focus();
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 text-xs"
-              >
-                <span className="font-mono text-signal-cyan">/{cmd.name}</span>
-                {cmd.description && (
-                  <span className="text-ink-muted truncate">{cmd.description}</span>
-                )}
-              </button>
-            ))}
+        {slashPopupOpen && (
+          <div
+            id={autocompleteListboxId}
+            role="listbox"
+            aria-label="Slash commands"
+            className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20"
+          >
+            {matchingCommands.map((cmd, idx) => {
+              const selected = idx === activeAutocompleteIndex;
+              return (
+                <button
+                  key={cmd.name}
+                  id={getAutocompleteOptionId(idx)}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                  onClick={() => selectAutocompleteItem(idx)}
+                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 text-xs ${
+                    selected ? 'bg-stratum-well' : ''
+                  }`}
+                >
+                  <span className="font-mono text-signal-cyan">/{cmd.name}</span>
+                  {cmd.description && (
+                    <span className="text-ink-muted truncate">{cmd.description}</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
-        {activeMention?.kind === '@' && (matchingAgents.length > 0 || fileMatches.length > 0) && (
-          <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20">
-            {matchingAgents.map((agentName) => (
-              <button
-                key={`ag-${agentName}`}
-                type="button"
-                onClick={() => {
-                  const before = draft.slice(0, activeMention.start);
-                  const after = draft.slice(activeMention.end);
-                  const next = `${before}@${agentName} ${after}`;
-                  setDraft(next);
-                  setCursorPos(before.length + agentName.length + 2);
-                  setActiveMention(null);
-                  textareaRef.current?.focus();
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs"
-              >
-                <span className="text-signal-violet truncate">@{agentName}</span>
-                <span className="text-[10px] text-ink-muted uppercase">AGENT</span>
-              </button>
-            ))}
-            {fileMatches.map((f) => (
-              <button
-                key={f.path}
-                type="button"
-                onClick={() => {
-                  const before = draft.slice(0, activeMention.start);
-                  const after = draft.slice(activeMention.end);
-                  const next = `${before}@${f.path} ${after}`;
-                  setDraft(next);
-                  setCursorPos(before.length + f.path.length + 2);
-                  setActiveMention(null);
-                  textareaRef.current?.focus();
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs text-ink-primary"
-              >
-                <span className="truncate">@{f.path}</span>
-                {f.size_bytes != null && (
-                  <span className="text-[10px] text-ink-muted tnum shrink-0">
-                    {formatBytes(f.size_bytes)}
-                  </span>
-                )}
-              </button>
-            ))}
+        {mentionPopupOpen && (
+          <div
+            id={autocompleteListboxId}
+            role="listbox"
+            aria-label="Mentions"
+            className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20"
+          >
+            {matchingAgents.map((agentName, idx) => {
+              const selected = idx === activeAutocompleteIndex;
+              return (
+                <button
+                  key={`ag-${agentName}`}
+                  id={getAutocompleteOptionId(idx)}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                  onClick={() => selectAutocompleteItem(idx)}
+                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs ${
+                    selected ? 'bg-stratum-well' : ''
+                  }`}
+                >
+                  <span className="text-signal-violet truncate">@{agentName}</span>
+                  <span className="text-[10px] text-ink-muted uppercase">AGENT</span>
+                </button>
+              );
+            })}
+            {fileMatches.map((f, fIdx) => {
+              const idx = matchingAgents.length + fIdx;
+              const selected = idx === activeAutocompleteIndex;
+              return (
+                <button
+                  key={f.path}
+                  id={getAutocompleteOptionId(idx)}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                  onClick={() => selectAutocompleteItem(idx)}
+                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs text-ink-primary ${
+                    selected ? 'bg-stratum-well' : ''
+                  }`}
+                >
+                  <span className="truncate">@{f.path}</span>
+                  {f.size_bytes != null && (
+                    <span className="text-[10px] text-ink-muted tnum shrink-0">
+                      {formatBytes(f.size_bytes)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -2822,33 +3052,46 @@ export function ChatConsole({
             <Maximize2 className="w-4 h-4" />
           </IconButton>
 
-          <textarea
-            ref={textareaRef}
-            rows={2}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setCursorPos(e.target.selectionStart ?? e.target.value.length);
-            }}
-            onClick={(e) =>
-              setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-            }
-            onKeyUp={(e) =>
-              setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-            }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder={
-              isRunning
-                ? 'Queue a follow-up prompt… (Enter to queue)'
-                : 'Message Antigravity… (@file, /command, Shift+Enter for newline)'
-            }
-            className="flex-1 min-h-[64px] max-h-48 rounded-2xl bg-stratum-well border border-control-border focus:border-signal-cyan px-3.5 py-2.5 text-sm leading-5 text-ink-primary placeholder:text-ink-muted resize-y"
-          />
+          <span role="status" aria-live="polite" className="sr-only">
+            {activeAutocompleteAnnouncement}
+          </span>
+          <FormField label={isRunning ? 'Queue a follow-up prompt' : 'Message Antigravity'} hideLabel>
+            {(field) => (
+              <textarea
+                {...field}
+                ref={textareaRef}
+                rows={2}
+                value={draft}
+                aria-autocomplete="list"
+                aria-controls={autocompleteOpen ? autocompleteListboxId : undefined}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                }}
+                onClick={(e) =>
+                  setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                }
+                onKeyUp={(e) =>
+                  setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                }
+                onKeyDown={(e) => {
+                  if (handleAutocompleteKeyDown(e)) {
+                    return;
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder={
+                  isRunning
+                    ? 'Queue a follow-up prompt… (Enter to queue)'
+                    : 'Message Antigravity… (@file, /command, Shift+Enter for newline)'
+                }
+                className="flex-1 min-h-[64px] max-h-48 rounded-2xl bg-stratum-well border border-control-border focus:border-signal-cyan px-3.5 py-2.5 text-sm leading-5 text-ink-primary placeholder:text-ink-muted resize-y"
+              />
+            )}
+          </FormField>
 
           <IconButton
             size="lg"
@@ -2902,7 +3145,7 @@ export function ChatConsole({
       {/* Project Permission Rules Modal */}
       {rulesModalOpen && (
         <AccessibleDialog
-          onClose={() => setRulesModalOpen(false)}
+          onClose={closeRulesModal}
           variant="modal"
           backdropClassName="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
           panelClassName="w-full max-w-md max-h-[80vh] flex flex-col rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden"
@@ -2918,7 +3161,7 @@ export function ChatConsole({
                 </div>
                 <IconButton
                   size="sm"
-                  onClick={() => setRulesModalOpen(false)}
+                  onClick={closeRulesModal}
                   label="Close permission rules"
                   className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-stratum-raised"
                 >
@@ -2926,6 +3169,22 @@ export function ChatConsole({
                 </IconButton>
               </div>
               <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                {rulesError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-signal-crimson-dim border border-signal-crimson/40 px-3 py-2 text-xs text-signal-crimson flex items-center justify-between gap-2"
+                  >
+                    <span className="break-words">{rulesError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setRulesError(null)}
+                      aria-label="Dismiss error"
+                      className="shrink-0 p-0.5 text-signal-crimson hover:bg-signal-crimson/15 rounded"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
                 {rulesLoading ? (
                   <div className="py-6 flex justify-center">
                     <Loader2 className="w-4 h-4 animate-spin text-signal-cyan" />
@@ -2951,10 +3210,7 @@ export function ChatConsole({
                       </div>
                       <button
                         type="button"
-                        onClick={async () => {
-                          await client.revokePermissionRule(rule.rule_id);
-                          setProjectRules((prev) => prev.filter((r) => r.rule_id !== rule.rule_id));
-                        }}
+                        onClick={() => void handleRevokePermissionRule(rule.rule_id)}
                         className="h-7 px-2.5 rounded-full bg-signal-crimson-dim text-signal-crimson text-[11px] font-mono shrink-0"
                       >
                         Revoke
@@ -3001,13 +3257,18 @@ export function ChatConsole({
                 <div className="px-4 pt-3">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={turnOutlineFilter}
-                      onChange={(e) => setTurnOutlineFilter(e.target.value)}
-                      placeholder="Filter prompts…"
-                      className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-control-border focus:border-signal-cyan text-xs text-ink-primary placeholder:text-ink-muted"
-                    />
+                    <FormField label="Filter prompts" hideLabel>
+                      {(field) => (
+                        <input
+                          {...field}
+                          type="text"
+                          value={turnOutlineFilter}
+                          onChange={(e) => setTurnOutlineFilter(e.target.value)}
+                          placeholder="Filter prompts…"
+                          className="w-full h-9 pl-8 pr-3 rounded-lg bg-stratum-well border border-control-border focus:border-signal-cyan text-xs text-ink-primary placeholder:text-ink-muted"
+                        />
+                      )}
+                    </FormField>
                   </div>
                 </div>
               )}
@@ -3109,7 +3370,10 @@ export function ChatConsole({
               </div>
 
               <div className="flex-1 min-h-0 p-4 flex flex-col relative">
-                <textarea
+                <FormField label={isRunning ? 'Compose follow-up' : 'Compose message'} hideLabel>
+                  {(field) => (
+                    <textarea
+                      {...field}
                   ref={fullscreenTextareaRef}
                   value={draft}
                   onChange={(e) => {
@@ -3132,6 +3396,8 @@ export function ChatConsole({
                   placeholder="Write a detailed prompt, paste logs, use @file or /command…"
                   className="flex-1 w-full rounded-2xl bg-stratum-well border border-control-border focus:border-signal-cyan p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
                 />
+                  )}
+                </FormField>
               </div>
 
               <div className="shrink-0 px-4 py-2.5 bg-stratum-base border-t border-hairline flex items-center justify-between gap-2">
@@ -3197,14 +3463,13 @@ export function ChatConsole({
           inputPlaceholder="Session title"
           confirmLabel="Save"
           onConfirm={async (next) => {
-            setRenameDialogOpen(false);
-            if (!next || next === session.title) return;
-            try {
-              const updated = await client.updateSessionMeta(session.session_id, { title: next });
-              onSessionUpdated({ ...session, ...updated });
-            } catch (err) {
-              setErrorBanner(err instanceof Error ? err.message : 'Rename failed');
+            if (!next || next === session.title) {
+              setRenameDialogOpen(false);
+              return;
             }
+            const updated = await client.updateSessionMeta(session.session_id, { title: next });
+            onSessionUpdated({ ...session, ...updated });
+            setRenameDialogOpen(false);
           }}
           onCancel={() => setRenameDialogOpen(false)}
         />

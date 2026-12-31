@@ -173,14 +173,14 @@ describe('Android-Web parity regression tests', () => {
     );
 
     // Switch to MCP tab -> authenticated: true must reveal Reconnect OAuth, Refresh Token, Sign Out
-    fireEvent.click(screen.getByRole('button', { name: /^MCP$/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /^MCP$/i }));
     await waitFor(() => expect(screen.getByText('Reconnect OAuth')).toBeTruthy());
     expect(screen.getByText('Refresh Token')).toBeTruthy();
     expect(screen.getByText('Sign Out')).toBeTruthy();
     expect(screen.getByText(/Scope: read write/i)).toBeTruthy();
 
     // Switch to Skills & Rules -> GEMINI.md must show Edit but NOT Delete
-    fireEvent.click(screen.getByRole('button', { name: /Skills & Rules/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Skills & Rules/i }));
     await waitFor(() => expect(screen.getByText('GEMINI.md')).toBeTruthy());
     const deleteRuleButtons = screen.getAllByTitle('Delete rule');
     expect(deleteRuleButtons).toHaveLength(1); // Only ts-strict, not gemini-global
@@ -350,7 +350,7 @@ describe('Android-Web parity regression tests', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Jobs/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Jobs/i }));
     await waitFor(() => expect(screen.getByText('Gated Check')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: /Run now/i }));
     await waitFor(() =>
@@ -508,7 +508,7 @@ describe('Android-Web parity regression tests', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Issues/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Issues/i }));
 
     const retryButton = await screen.findByRole('button', { name: 'Retry Nightly Backup' });
     const summaryButton = screen.getByRole('button', {

@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { FormField } from './ui/FormField';
 import {
+  AlertTriangle,
   Archive,
   ChevronDown,
   ChevronRight,
@@ -24,12 +26,15 @@ import type { ExternalSession, SessionListItem } from '../api/types';
 import { formatRelativeTime, formatReminderTarget, pathBasename, statusColorClass } from '../utils/format';
 import { IconButton } from './IconButton';
 import type { QuickNote } from './QuickNotesDrawer';
+import { ActionMenu, type ActionMenuItem } from './ui/ActionMenu';
 
 export type SessionScope = 'all' | 'live' | 'archived';
 
 interface SessionsPanelProps {
   sessions: SessionListItem[];
   loading: boolean;
+  error?: string | null;
+  loadMoreError?: string | null;
   scope: SessionScope;
   searchQuery: string;
   selectedCwd: string;
@@ -66,6 +71,8 @@ interface SessionsPanelProps {
 export function SessionsPanel({
   sessions,
   loading,
+  error = null,
+  loadMoreError = null,
   scope,
   searchQuery,
   selectedCwd,
@@ -136,17 +143,25 @@ export function SessionsPanel({
     return withRem[0] || quickNotes[0] || null;
   }, [quickNotes]);
 
+  const notesPanelId = useId();
+  const radarPanelId = useId();
+
   return (
     <div className="flex flex-col h-full bg-chassis-void border-r border-hairline">
       {/* Header Controls */}
       <div className="p-3 space-y-2.5 bg-stratum-base border-b border-hairline">
         <div className="flex items-center justify-between gap-2">
           {/* Scope Segmented Strip */}
-          <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5">
+          <div
+            role="group"
+            aria-label="Session scope"
+            className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5"
+          >
             {(['all', 'live', 'archived'] as SessionScope[]).map((sc) => (
               <button
                 key={sc}
                 type="button"
+                aria-pressed={scope === sc}
                 onClick={() => onScopeChange(sc)}
                 className={`px-2.5 py-1 rounded-[4px] text-[11px] font-mono uppercase tracking-wider transition-colors ${
                   scope === sc
@@ -210,21 +225,31 @@ export function SessionsPanel({
         {/* FTS5 Search Input */}
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search chats & archived history… (⌘K)"
-            className="w-full h-9 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
-          />
+          <FormField label="Search chats and archived history" hideLabel>
+            {(field) => (
+              <input
+                {...field}
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search chats & archived history… (⌘K)"
+                className="w-full h-9 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
         </div>
 
         {/* Workspace Filter Chips */}
         {workspaces.length > 0 && (
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          <div
+            role="group"
+            aria-label="Filter by workspace"
+            className="flex gap-1.5 overflow-x-auto pb-0.5"
+          >
             <button
               type="button"
+              aria-pressed={!selectedCwd}
               onClick={() => onCwdChange('')}
               className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
                 !selectedCwd
@@ -238,6 +263,7 @@ export function SessionsPanel({
               <button
                 key={ws}
                 type="button"
+                aria-pressed={selectedCwd === ws}
                 onClick={() => onCwdChange(selectedCwd === ws ? '' : ws)}
                 className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
                   selectedCwd === ws
@@ -257,6 +283,8 @@ export function SessionsPanel({
         <div className="bg-signal-amber-dim/40 border-b border-hairline">
           <button
             type="button"
+            aria-expanded={notesStripOpen}
+            aria-controls={notesPanelId}
             onClick={() => setNotesStripOpen((v) => !v)}
             className="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono text-signal-amber"
           >
@@ -276,7 +304,7 @@ export function SessionsPanel({
             )}
           </button>
           {notesStripOpen && (
-            <div className="px-3 pb-2.5 space-y-1.5">
+            <div id={notesPanelId} className="px-3 pb-2.5 space-y-1.5">
               {quickNotes.slice(0, 4).map((note) => (
                 <div
                   key={note.id}
@@ -332,6 +360,8 @@ export function SessionsPanel({
         <div className="bg-signal-cyan-dim/60 border-b border-hairline">
           <button
             type="button"
+            aria-expanded={radarOpen}
+            aria-controls={radarPanelId}
             onClick={() => setRadarOpen((v) => !v)}
             className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-mono text-signal-cyan"
           >
@@ -343,7 +373,7 @@ export function SessionsPanel({
             {radarOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
           </button>
           {radarOpen && (
-            <div className="px-3 pb-2.5 space-y-1.5">
+            <div id={radarPanelId} className="px-3 pb-2.5 space-y-1.5">
               {externalSessions.map((ext, idx) => (
                 <div
                   key={ext.session_id || ext.conversation_id || idx}
@@ -402,6 +432,28 @@ export function SessionsPanel({
               </div>
             ))}
           </div>
+        ) : error && sortedSessions.length === 0 ? (
+          <div className="p-4">
+            <div
+              role="alert"
+              className="rounded-2xl bg-stratum-base border border-signal-crimson/40 p-5 text-center space-y-3"
+            >
+              <div className="w-10 h-10 mx-auto rounded-full bg-signal-crimson-dim border border-signal-crimson/30 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-signal-crimson" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-ink-primary">Unable to load sessions</p>
+                <p className="text-xs text-ink-secondary leading-relaxed">{error}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="h-8 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </button>
+            </div>
+          </div>
         ) : sortedSessions.length === 0 ? (
           <div className="p-8 text-center space-y-2">
             <p className="text-sm text-ink-secondary">No matching sessions found.</p>
@@ -415,6 +467,21 @@ export function SessionsPanel({
           </div>
         ) : (
           <>
+            {error && (
+              <div
+                role="alert"
+                className="px-3 py-2.5 bg-signal-crimson-dim/80 border-b border-signal-crimson/40 flex items-center justify-between gap-2 text-xs text-signal-crimson"
+              >
+                <span className="truncate">{error}</span>
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="shrink-0 px-2.5 py-1 rounded-full bg-stratum-base border border-signal-crimson/40 text-[11px] font-mono text-signal-crimson hover:bg-signal-crimson/15"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             {sortedSessions.map((item) => {
               const selected = item.session_id === selectedSessionId;
               const railClass = statusColorClass(item.status);
@@ -482,103 +549,100 @@ export function SessionsPanel({
                     )}
                   </button>
 
-                  {/* Overflow Menu Trigger */}
-                  <div className="flex items-start pt-2 pr-1">
-                    <IconButton
-                      size="sm"
-                      label={`Session actions for ${item.title || item.session_id}`}
-                      tooltip="Session actions"
-                      aria-expanded={menuOpen}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setMenuSessionId(menuOpen ? null : item.session_id);
-                      }}
-                      className="w-8 h-8 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-well"
-                    >
-                      <MoreVertical className="w-4 h-4" />
-                    </IconButton>
-                  </div>
-
-                  {menuOpen && (
-                    <div
-                      onMouseLeave={() => setMenuSessionId(null)}
-                      className="absolute right-2 top-10 z-30 w-44 rounded-xl bg-stratum-raised border border-hairline-strong py-1 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuSessionId(null);
-                          onRenameSession(item);
-                        }}
-                        className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
+                  {/* Overflow Menu */}
+                  <ActionMenu
+                    open={menuOpen}
+                    onOpenChange={(nextOpen) => setMenuSessionId(nextOpen ? item.session_id : null)}
+                    stopPropagation
+                    containerClassName="flex items-start pt-2 pr-1"
+                    menuLabel={`Session actions for ${item.title || item.session_id}`}
+                    renderTrigger={(triggerProps) => (
+                      <IconButton
+                        {...triggerProps}
+                        size="sm"
+                        label={`Session actions for ${item.title || item.session_id}`}
+                        tooltip="Session actions"
+                        className="w-8 h-8 rounded-full text-ink-muted hover:text-ink-primary hover:bg-stratum-well"
                       >
-                        <Edit3 className="w-3.5 h-3.5 text-ink-secondary" /> Rename
-                      </button>
-                      {onForkSession && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuSessionId(null);
-                            onForkSession(item);
-                          }}
-                          className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                        >
-                          <GitFork className="w-3.5 h-3.5 text-ink-secondary" /> Fork Chat
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuSessionId(null);
-                          onTogglePin(item);
-                        }}
-                        className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                      >
-                        <Pin className="w-3.5 h-3.5 text-ink-secondary" /> {item.pinned ? 'Unpin' : 'Pin'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuSessionId(null);
-                          onToggleArchive(item);
-                        }}
-                        className="w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2"
-                      >
-                        <Archive className="w-3.5 h-3.5 text-ink-secondary" />{' '}
-                        {item.archived ? 'Unarchive' : 'Archive'}
-                      </button>
-                      {item.is_live && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuSessionId(null);
-                            onCloseSession(item);
-                          }}
-                          className="w-full px-3 py-2 text-left text-signal-amber hover:bg-signal-amber-dim/60 flex items-center gap-2"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Close Live Session
-                        </button>
-                      )}
-                      {onDeletePermanent && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuSessionId(null);
-                            onDeletePermanent(item);
-                          }}
-                          className="w-full px-3 py-2 text-left text-signal-crimson hover:bg-signal-crimson-dim/60 flex items-center gap-2"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Delete Permanently
-                        </button>
-                      )}
-                    </div>
-                  )}
+                        <MoreVertical className="w-4 h-4" />
+                      </IconButton>
+                    )}
+                    items={((): ActionMenuItem[] => {
+                      const menuItems: ActionMenuItem[] = [
+                        {
+                          id: 'rename',
+                          label: 'Rename',
+                          icon: <Edit3 className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />,
+                          onSelect: () => onRenameSession(item),
+                        },
+                      ];
+                      if (onForkSession) {
+                        menuItems.push({
+                          id: 'fork',
+                          label: 'Fork Chat',
+                          icon: <GitFork className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />,
+                          onSelect: () => onForkSession(item),
+                        });
+                      }
+                      menuItems.push(
+                        {
+                          id: 'pin',
+                          label: item.pinned ? 'Unpin' : 'Pin',
+                          icon: <Pin className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />,
+                          onSelect: () => onTogglePin(item),
+                        },
+                        {
+                          id: 'archive',
+                          label: item.archived ? 'Unarchive' : 'Archive',
+                          icon: <Archive className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />,
+                          onSelect: () => onToggleArchive(item),
+                        }
+                      );
+                      if (item.is_live) {
+                        menuItems.push({
+                          id: 'close',
+                          label: 'Close Live Session',
+                          icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                          className:
+                            'w-full px-3 py-2 text-left text-signal-amber hover:bg-signal-amber-dim/60 flex items-center gap-2',
+                          onSelect: () => onCloseSession(item),
+                        });
+                      }
+                      if (onDeletePermanent) {
+                        menuItems.push({
+                          id: 'delete',
+                          label: 'Delete Permanently',
+                          icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                          className:
+                            'w-full px-3 py-2 text-left text-signal-crimson hover:bg-signal-crimson-dim/60 flex items-center gap-2',
+                          onSelect: () => onDeletePermanent(item),
+                        });
+                      }
+                      return menuItems;
+                    })()}
+                  />
                 </div>
               );
             })}
 
             {hasMore && onLoadMore && (
-              <div className="p-3 bg-chassis-void">
+              <div className="p-3 bg-chassis-void space-y-2">
+                {loadMoreError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-signal-crimson-dim/80 border border-signal-crimson/40 px-3 py-2 flex items-center justify-between gap-2 text-xs text-signal-crimson"
+                  >
+                    <span className="truncate">{loadMoreError}</span>
+                    <button
+                      type="button"
+                      disabled={loadingMore}
+                      onClick={onLoadMore}
+                      className="shrink-0 font-mono text-[11px] underline disabled:opacity-50"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   disabled={loadingMore}

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
+import { FormField } from './ui/FormField';
 import type {
   AutoReviewMetadata,
   PendingPermission,
@@ -169,33 +170,48 @@ function QuestionCard({
     }
     return init;
   });
+  const cardId = useId();
   const [busy, setBusy] = useState(false);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
 
-  const isFieldValid = (k: string): boolean => {
+  const markTouched = (k: string) => {
+    setTouched((prev) => (prev[k] ? prev : { ...prev, [k]: true }));
+  };
+
+  const getFieldError = (k: string): string | null => {
     const schema = props[k];
     const val = answers[k];
-    const { isMulti } = resolveQuestionChoices(schema);
-    if (schema?.type === 'boolean') return true;
+    const { isMulti, options } = resolveQuestionChoices(schema);
+    if (schema?.type === 'boolean') return null;
     if (isMulti || schema?.type === 'array') {
       const arr = Array.isArray(val) ? val : [];
-      if (required.has(k) && arr.length === 0) return false;
-      if (typeof schema?.minItems === 'number' && (required.has(k) || arr.length > 0) && arr.length < schema.minItems) {
-        return false;
+      if (required.has(k) && arr.length === 0) return 'Select at least one option.';
+      if (
+        typeof schema?.minItems === 'number' &&
+        (required.has(k) || arr.length > 0) &&
+        arr.length < schema.minItems
+      ) {
+        return `Select at least ${schema.minItems} option${schema.minItems === 1 ? '' : 's'}.`;
       }
       if (typeof schema?.maxItems === 'number' && arr.length > schema.maxItems) {
-        return false;
+        return `Select at most ${schema.maxItems} option${schema.maxItems === 1 ? '' : 's'}.`;
       }
-      return true;
+      return null;
     }
     const str = val == null ? '' : String(val).trim();
-    if (required.has(k) && !str) return false;
+    if (required.has(k) && !str) {
+      return options.length > 0 ? 'Select an option.' : 'This field is required.';
+    }
     if (str && (schema?.type === 'integer' || schema?.type === 'number')) {
       const num = Number(str);
-      if (Number.isNaN(num)) return false;
-      if (schema.type === 'integer' && !Number.isInteger(num)) return false;
+      if (Number.isNaN(num)) return 'Enter a valid number.';
+      if (schema.type === 'integer' && !Number.isInteger(num)) return 'Enter a whole number.';
     }
-    return true;
+    return null;
   };
+
+  const isFieldValid = (k: string): boolean => getFieldError(k) === null;
 
   const canAccept = keys.every(isFieldValid);
 
@@ -229,6 +245,10 @@ function QuestionCard({
   }
 
   async function submit(action: 'accept' | 'decline' | 'cancel') {
+    if (action === 'accept') {
+      setAttemptedSubmit(true);
+      if (!canAccept) return;
+    }
     setBusy(true);
     try {
       await onResolve(question.request_id, action, action === 'accept' ? buildTypedPayload() : {});
@@ -251,112 +271,181 @@ function QuestionCard({
 
       {keys.length > 0 && (
         <div className="space-y-2.5">
-          {keys.map((key) => {
+          {keys.map((key, idx) => {
             const schema = props[key];
             const { isMulti, options } = resolveQuestionChoices(schema);
             const isBool = schema.type === 'boolean';
             const isNumeric = schema.type === 'integer' || schema.type === 'number';
-            const invalid = !isFieldValid(key);
+            const fieldLabel = schema.title || key;
+            const fieldHint =
+              schema.description && schema.description !== schema.title
+                ? schema.description
+                : undefined;
+            const showError = Boolean(touched[key] || attemptedSubmit);
+            const fieldError = showError ? getFieldError(key) : null;
+            const isRequired = required.has(key);
+
+            if (isBool) {
+              return (
+                <FormField
+                  key={key}
+                  label={fieldLabel}
+                  required={isRequired}
+                  hint={fieldHint}
+                  className="space-y-1"
+                  labelClassName="block text-xs text-ink-secondary"
+                >
+                  {(field) => (
+                    <div className="inline-flex items-center gap-2 text-xs font-mono text-ink-primary pt-0.5">
+                      <input
+                        {...field}
+                        type="checkbox"
+                        checked={Boolean(answers[key])}
+                        onChange={(e) =>
+                          setAnswers((prev) => ({ ...prev, [key]: e.target.checked }))
+                        }
+                        className="accent-signal-cyan w-4 h-4 cursor-pointer"
+                      />
+                      <label htmlFor={field.id} className="cursor-pointer">
+                        {Boolean(answers[key]) ? 'Enabled (true)' : 'Disabled (false)'}
+                      </label>
+                    </div>
+                  )}
+                </FormField>
+              );
+            }
+
+            if (options.length > 0) {
+              const safeKey = `${key.replace(/[^a-zA-Z0-9_-]/g, '_')}-${idx}`;
+              const hintId = fieldHint ? `${cardId}-${safeKey}-hint` : undefined;
+              const errorId = fieldError ? `${cardId}-${safeKey}-error` : undefined;
+              const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
+
+              return (
+                <fieldset
+                  key={key}
+                  aria-describedby={describedBy}
+                  className="space-y-1 border-0 p-0 m-0 min-w-0"
+                >
+                  <legend className="block text-xs text-ink-secondary">
+                    {fieldLabel}
+                    {isRequired && (
+                      <span aria-hidden="true" className="text-signal-amber ml-1">
+                        *
+                      </span>
+                    )}
+                  </legend>
+                  {fieldHint && (
+                    <p id={hintId} className="text-[11px] text-ink-muted">
+                      {fieldHint}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {isMulti
+                      ? options.map((opt) => {
+                          const currentArr = Array.isArray(answers[key])
+                            ? (answers[key] as string[])
+                            : [];
+                          const active = currentArr.includes(opt.value);
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                markTouched(key);
+                                setAnswers((prev) => {
+                                  const existing = Array.isArray(prev[key])
+                                    ? (prev[key] as string[])
+                                    : [];
+                                  const nextSet = new Set(existing);
+                                  if (nextSet.has(opt.value)) {
+                                    nextSet.delete(opt.value);
+                                  } else {
+                                    nextSet.add(opt.value);
+                                  }
+                                  const ordered = options
+                                    .map((o) => o.value)
+                                    .filter((v) => nextSet.has(v));
+                                  return { ...prev, [key]: ordered };
+                                });
+                              }}
+                              className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+                                active
+                                  ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
+                                  : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })
+                      : options.map((opt) => {
+                          const active = String(answers[key] ?? '') === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                markTouched(key);
+                                setAnswers((prev) => ({
+                                  ...prev,
+                                  [key]: active && !required.has(key) ? '' : opt.value,
+                                }));
+                              }}
+                              className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+                                active
+                                  ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
+                                  : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                  </div>
+                  {fieldError && (
+                    <p
+                      id={errorId}
+                      role="alert"
+                      className="text-[11px] font-mono text-signal-crimson leading-snug"
+                    >
+                      {fieldError}
+                    </p>
+                  )}
+                </fieldset>
+              );
+            }
 
             return (
-              <div key={key} className="space-y-1">
-                <label className="block text-xs text-ink-secondary">
-                  {schema.title || key}
-                  {required.has(key) && <span className="text-signal-amber ml-1">*</span>}
-                </label>
-                {schema.description && schema.description !== schema.title && (
-                  <p className="text-[11px] text-ink-muted">{schema.description}</p>
-                )}
-
-                {isBool ? (
-                  <label className="inline-flex items-center gap-2 text-xs font-mono text-ink-primary cursor-pointer pt-0.5">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(answers[key])}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({ ...prev, [key]: e.target.checked }))
-                      }
-                      className="accent-signal-cyan w-4 h-4"
-                    />
-                    {Boolean(answers[key]) ? 'Enabled (true)' : 'Disabled (false)'}
-                  </label>
-                ) : options.length > 0 && isMulti ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {options.map((opt) => {
-                      const currentArr = Array.isArray(answers[key])
-                        ? (answers[key] as string[])
-                        : [];
-                      const active = currentArr.includes(opt.value);
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() =>
-                            setAnswers((prev) => {
-                              const existing = Array.isArray(prev[key])
-                                ? (prev[key] as string[])
-                                : [];
-                              const nextSet = new Set(existing);
-                              if (nextSet.has(opt.value)) {
-                                nextSet.delete(opt.value);
-                              } else {
-                                nextSet.add(opt.value);
-                              }
-                              const ordered = options
-                                .map((o) => o.value)
-                                .filter((v) => nextSet.has(v));
-                              return { ...prev, [key]: ordered };
-                            })
-                          }
-                          className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
-                            active
-                              ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
-                              : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : options.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {options.map((opt) => {
-                      const active = String(answers[key] ?? '') === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() =>
-                            setAnswers((prev) => ({
-                              ...prev,
-                              [key]: active && !required.has(key) ? '' : opt.value,
-                            }))
-                          }
-                          className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
-                            active
-                              ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
-                              : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
+              <FormField
+                key={key}
+                label={fieldLabel}
+                required={isRequired}
+                hint={fieldHint}
+                error={fieldError}
+                className="space-y-1"
+                labelClassName="block text-xs text-ink-secondary"
+              >
+                {(field) => (
                   <input
+                    {...field}
                     type={isNumeric ? 'number' : 'text'}
                     step={schema.type === 'integer' ? '1' : 'any'}
                     value={String(answers[key] ?? '')}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [key]: e.target.value }))}
+                    onBlur={() => markTouched(key)}
+                    onChange={(e) => {
+                      markTouched(key);
+                      setAnswers((prev) => ({ ...prev, [key]: e.target.value }));
+                    }}
                     placeholder={isNumeric ? 'Enter a number…' : 'Type answer…'}
                     className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 text-xs text-ink-primary placeholder:text-ink-muted ${
-                      invalid ? 'border-signal-crimson' : 'border-hairline'
+                      fieldError ? 'border-signal-crimson' : 'border-hairline'
                     }`}
                   />
                 )}
-              </div>
+              </FormField>
             );
           })}
         </div>
