@@ -365,10 +365,6 @@ class StorageManager:
         entry = overrides.get(session_id)
         return entry if isinstance(entry, dict) else None
 
-    def is_session_deleted(self, session_id: str) -> bool:
-        meta = self.get_session_meta(session_id)
-        return bool(meta and meta.get("deleted"))
-
     def set_title_override(
         self,
         session_id: str,
