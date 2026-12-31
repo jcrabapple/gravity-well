@@ -33,6 +33,7 @@ import {
 import { pathBasename } from '../../utils/format';
 import { FolderPickerModal } from '../FolderPickerModal';
 import { IconButton } from '../IconButton';
+import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 interface AgentStudioModalProps {
   client: GatewayClient;
@@ -325,19 +326,26 @@ export function AgentStudioModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
-          <div>
-            <h2 className="text-[15px] font-semibold text-ink-primary">
-              Agent Studio
-              {isEditingExisting
-                ? ` · Edit ${existingAgent?.display_name || existingAgent?.name}`
-                : isDuplicate
-                  ? ` · Duplicate ${existingAgent?.display_name || existingAgent?.name}`
-                  : ''}
-            </h2>
+    <>
+      <AccessibleDialog
+        onClose={onClose}
+        variant="modal"
+        backdropClassName="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        panelClassName="w-full sm:max-w-2xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden"
+      >
+        {({ titleId }) => (
+          <>
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
+              <div>
+                <h2 id={titleId} className="text-[15px] font-semibold text-ink-primary">
+                  Agent Studio
+                  {isEditingExisting
+                    ? ` · Edit ${existingAgent?.display_name || existingAgent?.name}`
+                    : isDuplicate
+                      ? ` · Duplicate ${existingAgent?.display_name || existingAgent?.name}`
+                      : ''}
+                </h2>
             <p className="text-[11px] font-mono text-ink-muted">
               Step {step} of 4 · Visual Custom Agent Builder
             </p>
@@ -1056,7 +1064,9 @@ export function AgentStudioModal({
             </div>
           </div>
         </div>
-      </div>
+          </>
+        )}
+      </AccessibleDialog>
 
       {folderTarget && (
         <FolderPickerModal
@@ -1081,6 +1091,6 @@ export function AgentStudioModal({
           onClose={() => setFolderTarget(null)}
         />
       )}
-    </div>
+    </>
   );
 }

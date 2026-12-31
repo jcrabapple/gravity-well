@@ -393,10 +393,7 @@ class LiveSession:
     pinned: bool = False
     pinned_at: str | None = None
     archived: bool = False
-    origin: str = "chat"
     hidden_from_chats: bool = False
-    action_job_id: str | None = None
-    action_run_id: str | None = None
     permission_policy: str | None = None
     policy_allowed_commands: tuple[str, ...] = ()
     approval_timeout_seconds: int | None = None
@@ -484,9 +481,6 @@ class SessionSupervisor:
             enabled=config.prevent_sleep,
             grace_seconds=config.prevent_sleep_grace_seconds,
         )
-
-    def sleep_inhibitor_status(self) -> dict[str, Any]:
-        return self._sleep_inhibitor.status()
 
     @property
     def permission_rules_path(self) -> Path:
@@ -1294,10 +1288,7 @@ class SessionSupervisor:
         create_worktree: bool = False,
         worktree_branch: str | None = None,
         *,
-        origin: str = "chat",
         hidden_from_chats: bool = False,
-        action_job_id: str | None = None,
-        action_run_id: str | None = None,
     ) -> dict[str, Any]:
         """Spawn `agy acp --stdio`, run `initialize` + `session/new`, and apply initial config."""
         real_cwd = validate_workspace_dir(cwd or str(self._config.default_cwd), self._config)
@@ -1326,10 +1317,7 @@ class SessionSupervisor:
             acp=acp,
             agent=safe_agent,
             sandbox=sandbox,
-            origin=origin,
             hidden_from_chats=hidden_from_chats,
-            action_job_id=action_job_id,
-            action_run_id=action_run_id,
         )
         holder["session"] = live
 
@@ -1402,10 +1390,7 @@ class SessionSupervisor:
         add_dirs: Sequence[str] = (),
         sandbox: bool = False,
         *,
-        origin: str | None = None,
         hidden_from_chats: bool | None = None,
-        action_job_id: str | None = None,
-        action_run_id: str | None = None,
     ) -> dict[str, Any]:
         """Attach a live `agy acp --stdio` supervisor via `session/resume` or `session/load`."""
         validate_session_id(session_id)
@@ -1461,14 +1446,11 @@ class SessionSupervisor:
             pinned=initial_pinned,
             pinned_at=initial_pinned_at,
             archived=False,
-            origin=origin if origin is not None else str((meta or {}).get("origin") or "chat"),
             hidden_from_chats=(
                 hidden_from_chats
                 if hidden_from_chats is not None
                 else bool((meta or {}).get("hidden_from_chats", False))
             ),
-            action_job_id=action_job_id if action_job_id is not None else (meta or {}).get("action_job_id"),
-            action_run_id=action_run_id if action_run_id is not None else (meta or {}).get("action_run_id"),
         )
         holder["session"] = live
 
@@ -1607,50 +1589,6 @@ class SessionSupervisor:
             )
         finally:
             await temp_acp.close()
-
-    def rename_session(self, session_id: str, title: str) -> dict[str, Any]:
-        """Persist custom title override in session_meta.json and emit synthetic session_info_update."""
-        validate_session_id(session_id)
-        trimmed = title.strip()
-        if not trimmed or len(trimmed) > 120:
-            raise GatewayError(
-                422,
-                "validation_error",
-                "Title must be between 1 and 120 non-whitespace characters.",
-            )
-
-        live = self._sessions.get(session_id)
-        archived = None if live is not None else self._storage.get_archived_conversation(session_id)
-        existing_meta = self._storage.get_session_meta(session_id)
-        if (existing_meta and existing_meta.get("deleted")) or (
-            live is None and archived is None and existing_meta is None
-        ):
-            raise GatewayError(404, "not_found", f"Unknown session: {session_id}")
-
-        cwd = live.cwd if live is not None else (archived["cwd"] if archived else None)
-        self._storage.update_session_meta(session_id, title=trimmed, cwd=cwd)
-
-        if live is not None:
-            live.title = trimmed
-            live.title_source = "gateway"
-            self._emit_session_event(
-                live,
-                "session_info_update",
-                {
-                    "title": trimmed,
-                    "title_source": "gateway",
-                    "pinned": live.pinned,
-                    "archived": live.archived,
-                },
-            )
-            return live.to_snapshot(self._replay)
-
-        self._replay.emit(
-            session_id,
-            "session_info_update",
-            {"title": trimmed, "title_source": "gateway"},
-        )
-        return self.get_session(session_id)
 
     async def update_session(
         self,
@@ -2885,10 +2823,7 @@ class SessionSupervisor:
                     load_history=False,
                     add_dirs=add_dirs,
                     sandbox=sandbox,
-                    origin="action",
                     hidden_from_chats=True,
-                    action_job_id=job_id,
-                    action_run_id=run_id,
                 )
                 session_id = str(snap["session_id"])
                 used_resumed = True
@@ -2905,10 +2840,7 @@ class SessionSupervisor:
                 mode="default",
                 agent=agent,
                 sandbox=sandbox,
-                origin="action",
                 hidden_from_chats=True,
-                action_job_id=job_id,
-                action_run_id=run_id,
             )
             session_id = str(snap["session_id"])
         else:
@@ -2926,10 +2858,7 @@ class SessionSupervisor:
         if live is None:
             raise GatewayError(502, "acp_upstream_error", "Action session failed to initialize.")
 
-        live.origin = "action"
         live.hidden_from_chats = True
-        live.action_job_id = job_id
-        live.action_run_id = run_id
         live.permission_policy = permission_policy
         live.policy_allowed_commands = tuple(allowed_commands)
         live.approval_timeout_seconds = approval_timeout_seconds

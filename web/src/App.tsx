@@ -619,7 +619,7 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [quickNotes]);
 
-  // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+N, Cmd/Ctrl+J, Esc)
+  // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+N, Cmd/Ctrl+J)
   useEffect(() => {
     if (!token || !info) return;
     function onKeyDown(e: KeyboardEvent) {
@@ -634,21 +634,11 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setQuickNotesOpen((v) => !v);
-      } else if (e.key === 'Escape') {
-        if (quickNotesOpen) {
-          setQuickNotesOpen(false);
-          setHighlightedNoteId(null);
-        } else if (newSessionOpen) {
-          setNewSessionOpen(false);
-          setNewSessionAgent(null);
-          setNewSessionCwd(null);
-          setNewSessionNote(null);
-        }
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [token, info, quickNotesOpen, newSessionOpen]);
+  }, [token, info]);
 
   function handleLaunchNoteInNewChat(noteText: string, noteObj?: QuickNote) {
     setQuickNotesOpen(false);

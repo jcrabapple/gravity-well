@@ -38,9 +38,6 @@ interface ObservatoryApi {
         @Query("file") file: String? = null,
     ): ObservatoryLogsResponseDto
 
-    @GET("api/observatory/remote-control")
-    suspend fun getRemoteControl(): RemoteControlStatusDto
-
     @POST("api/observatory/remote-control/start")
     suspend fun startRemoteControl(
         @Body body: RemoteControlStartRequestDto = RemoteControlStartRequestDto(),

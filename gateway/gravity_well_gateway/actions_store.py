@@ -23,22 +23,6 @@ VALID_PERMISSION_POLICIES: frozenset[str] = frozenset(
 )
 VALID_PRIORITIES: frozenset[str] = frozenset({"normal", "critical"})
 VALID_NOTIFY_ON: frozenset[str] = frozenset({"never", "attention_and_errors", "always"})
-VALID_RUN_STATUSES: frozenset[str] = frozenset(
-    {
-        "queued",
-        "running",
-        "awaiting_approval",
-        "completed",
-        "silent",
-        "skipped_by_gate",
-        "skipped_quota",
-        "failed",
-        "timed_out",
-        "approval_timed_out",
-        "cancelled",
-    }
-)
-VALID_ATTENTION_LEVELS: frozenset[str] = frozenset({"quiet", "normal", "attention", "error"})
 
 
 def _json_loads_list(raw: str | None) -> list[str]:
@@ -57,7 +41,6 @@ class ActionsStore:
     """Thread-safe SQLite WAL + FTS5 store for Action jobs, runs, and push channels."""
 
     def __init__(self, config: GatewayConfig) -> None:
-        self._config = config
         self._db_path = config.config_dir / "actions.db"
         self._lock = threading.RLock()
         self._conn = self._open_and_init()

@@ -33,6 +33,7 @@ import { formatBytes, formatRelativeTime } from '../utils/format';
 import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 import { getTabId, getTabPanelId, TabBar } from './ui/TabBar';
 import { MarkdownMessage } from './MarkdownMessage';
 
@@ -316,8 +317,14 @@ export function SessionToolsDrawer({
   const tabIdPrefix = useId();
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/60 flex justify-end">
-      <div className="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col">
+    <>
+      <AccessibleDialog
+        onClose={onClose}
+        variant="drawer"
+        ariaLabel="Session Tools"
+        backdropClassName="fixed inset-0 z-40 bg-black/60 flex justify-end"
+        panelClassName="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-hairline">
           <TabBar
@@ -1114,7 +1121,7 @@ export function SessionToolsDrawer({
             </div>
           )}
         </div>
-      </div>
+      </AccessibleDialog>
 
       {gitConfirm && (
         <ConfirmDialog
@@ -1130,6 +1137,6 @@ export function SessionToolsDrawer({
           onCancel={() => setGitConfirm(null)}
         />
       )}
-    </div>
+    </>
   );
 }
