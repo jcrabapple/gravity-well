@@ -30,6 +30,7 @@ import {
 import { describeCronExpression } from '../../utils/format';
 import { IconButton } from '../IconButton';
 import { useConfirmDialog } from '../ConfirmDialog';
+import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 interface BundlesViewProps {
   client: GatewayClient;
@@ -171,10 +172,18 @@ function PackSetupModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
-          <h2 className="text-[15px] font-semibold text-ink-primary">Pack My Setup into Bundle</h2>
+    <AccessibleDialog
+      onClose={onClose}
+      variant="modal"
+      backdropClassName="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      panelClassName="w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden"
+    >
+      {({ titleId }) => (
+        <>
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
+            <h2 id={titleId} className="text-[15px] font-semibold text-ink-primary">
+              Pack My Setup into Bundle
+            </h2>
           <IconButton
             size="md"
             onClick={onClose}
@@ -377,8 +386,9 @@ function PackSetupModal({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }
 

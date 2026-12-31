@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useConfirmDialog, type ConfirmDialogOptions } from '../components/ConfirmDialog';
 
 function HookHarness({ options }: { options: ConfirmDialogOptions }) {
@@ -15,7 +15,7 @@ function HookHarness({ options }: { options: ConfirmDialogOptions }) {
 }
 
 describe('useConfirmDialog', () => {
-  it('renders null when closed and closes before invoking onConfirm on submit', () => {
+  it('renders null when closed and closes after onConfirm resolves on submit', async () => {
     const onConfirm = vi.fn();
     render(
       <HookHarness
@@ -39,7 +39,9 @@ describe('useConfirmDialog', () => {
     expect(submitBtn.className).toContain('bg-signal-crimson');
 
     fireEvent.click(submitBtn);
-    expect(screen.queryByText('Delete Item')).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByText('Delete Item')).toBeNull();
+    });
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith(undefined);
   });
@@ -96,14 +98,23 @@ describe('useConfirmDialog', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
-  it('forwards trimmed prompt input, validates non-empty input, and supports async onConfirm', async () => {
-    let resolveAsync!: () => void;
-    const onConfirm = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveAsync = resolve;
-        })
-    );
+  it('forwards trimmed prompt input, stays open while pending, surfaces async errors for retry, and closes on resolve', async () => {
+    let rejectFirst!: (err: Error) => void;
+    let resolveSecond!: () => void;
+    const onConfirm = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirst = reject;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
 
     render(
       <HookHarness
@@ -128,15 +139,33 @@ describe('useConfirmDialog', () => {
     fireEvent.change(input, { target: { value: '   ' } });
     expect(saveBtn).toBeDisabled();
 
-    // Valid input with surrounding whitespace submits trimmed value and closes immediately
+    // Valid input submits trimmed value and stays open while pending
     fireEvent.change(input, { target: { value: '  Renamed Session  ' } });
     expect(saveBtn).not.toBeDisabled();
     fireEvent.click(saveBtn);
 
-    expect(screen.queryByText('Rename Session')).toBeNull();
+    expect(screen.getByText('Rename Session')).toBeInTheDocument();
+    expect(saveBtn).toBeDisabled();
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith('Renamed Session');
 
-    resolveAsync();
+    // Escape is ignored while submitting
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByText('Rename Session')).toBeInTheDocument();
+
+    // Rejection keeps dialog open and renders inline alert
+    rejectFirst(new Error('Network down'));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Network down');
+    });
+    expect(saveBtn).not.toBeDisabled();
+
+    // Retry resolves and closes dialog
+    fireEvent.click(saveBtn);
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+    resolveSecond();
+    await waitFor(() => {
+      expect(screen.queryByText('Rename Session')).toBeNull();
+    });
   });
 });

@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,14 +14,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import us.snakepit.gravitywell.BuildConfig
 import us.snakepit.gravitywell.cache.CachedHost
-import us.snakepit.gravitywell.cache.CachedSession
 import us.snakepit.gravitywell.cache.CachedSessionEvent
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.BackoffConfig

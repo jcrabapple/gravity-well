@@ -57,7 +57,6 @@ def test_parse_and_write_env_file_preserves_keys_and_0600_mode(tmp_path: Path):
 def test_render_systemd_unit_and_launchd_plist_no_hardcoded_user_paths(tmp_path: Path):
     mod = _load_installer()
     plan = mod.InstallPlan(
-        repo_root=tmp_path / "gw",
         gateway_dir=tmp_path / "gw" / "gateway",
         web_dir=tmp_path / "gw" / "web",
         config_dir=tmp_path / "cfg",

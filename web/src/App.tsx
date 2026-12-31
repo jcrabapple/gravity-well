@@ -1,16 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   Loader2,
   LogOut,
   MessageSquare,
   Palette,
   Radio,
+  RefreshCw,
   Settings,
   Zap,
 } from 'lucide-react';
 import {
   clearStoredToken,
+  GatewayApiError,
   GatewayClient,
   getStoredToken,
 } from './api/client';
@@ -45,6 +48,7 @@ import {
   type QuickNote,
 } from './components/QuickNotesDrawer';
 import { SessionsPanel, type SessionScope } from './components/SessionsPanel';
+import { formatUserError, isAuthGatewayError } from './utils/errors';
 import { pathBasename, statusColorClass } from './utils/format';
 import {
   applyTheme,
@@ -95,6 +99,10 @@ export function App() {
   const [info, setInfo] = useState<InfoResponse | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [bootstrapping, setBootstrapping] = useState(Boolean(token));
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [bootstrapRetryNonce, setBootstrapRetryNonce] = useState(0);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [consoleAlert, setConsoleAlert] = useState<{ message: string; count: number } | null>(null);
 
   const [tab, setTab] = useState<PrimaryTab>(initialUrl.tab);
   const [streamState, setStreamState] = useState<StreamState>('disconnected');
@@ -118,7 +126,9 @@ export function App() {
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [sessionsTotal, setSessionsTotal] = useState(0);
   const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [scope, setScope] = useState<SessionScope>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCwd, setSelectedCwd] = useState('');
@@ -159,19 +169,48 @@ export function App() {
     });
   }, []);
 
-  const handleDisconnect = useCallback(() => {
+  const reportConsoleError = useCallback((message: string) => {
+    const clean = message.trim();
+    if (!clean) return;
+    setConsoleAlert((prev) =>
+      prev && prev.message === clean
+        ? { message: clean, count: prev.count + 1 }
+        : { message: clean, count: 1 }
+    );
+  }, []);
+
+  const resetSessionState = useCallback(() => {
     clearStoredToken();
     setToken(null);
     setInfo(null);
     setHealth(null);
+    setBootstrapError(null);
+    setConsoleAlert(null);
+    setSessionsError(null);
+    setLoadMoreError(null);
     setActiveSession(null);
     setSessions([]);
     setEventsBySession({});
   }, []);
 
+  const handleDisconnect = useCallback(() => {
+    resetSessionState();
+    setAuthNotice(null);
+  }, [resetSessionState]);
+
+  const handleAuthFailure = useCallback(
+    (notice?: string) => {
+      resetSessionState();
+      setAuthNotice(
+        notice || 'Your gateway access token was rejected or expired. Enter a valid token to reconnect.'
+      );
+    },
+    [resetSessionState]
+  );
+
   const client = useMemo(
-    () => new GatewayClient(token, handleDisconnect),
-    [token, handleDisconnect]
+    () => new GatewayClient(token, () => handleAuthFailure()),
+    [token, handleAuthFailure]
   );
 
   // Sync URL query params for tab & selected session so reloads preserve location
@@ -195,29 +234,65 @@ export function App() {
   useEffect(() => {
     if (!token) {
       setBootstrapping(false);
+      setBootstrapError(null);
       return;
     }
     if (info) {
       setBootstrapping(false);
+      setBootstrapError(null);
       return;
     }
     let cancelled = false;
     setBootstrapping(true);
-    Promise.all([client.getHealth(), client.getInfo()])
-      .then(([h, i]) => {
-        if (!cancelled) {
-          setHealth(h);
-          setInfo(i);
-          if (i.default_cwd) {
-            setKnownWorkspaces((prev) =>
-              prev.includes(i.default_cwd) ? prev : [...prev, i.default_cwd]
+    Promise.all([
+      client.getHealth().then(
+        (val) => ({ ok: true as const, val }),
+        (err) => ({ ok: false as const, err })
+      ),
+      client.getInfo().then(
+        (val) => ({ ok: true as const, val }),
+        (err) => ({ ok: false as const, err })
+      ),
+    ])
+      .then(([healthRes, infoRes]) => {
+        if (cancelled) return;
+        if (!infoRes.ok) {
+          if (isAuthGatewayError(infoRes.err)) {
+            const status = infoRes.err instanceof GatewayApiError ? infoRes.err.status : 401;
+            handleAuthFailure(
+              status === 403
+                ? 'Your stored access token does not have permission (403). Enter a valid token to reconnect.'
+                : 'Your stored access token was rejected (401). Enter a valid token to reconnect.'
             );
+            return;
           }
+          setBootstrapError(
+            formatUserError(
+              infoRes.err,
+              'Unable to reach the Gravity Well gateway. Please try again.'
+            )
+          );
+          return;
         }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          handleDisconnect();
+        if (!healthRes.ok) {
+          setBootstrapError(
+            formatUserError(
+              healthRes.err,
+              'Unable to reach the Gravity Well gateway. Please try again.'
+            )
+          );
+          return;
+        }
+        const h = healthRes.val;
+        const i = infoRes.val;
+        setBootstrapError(null);
+        setAuthNotice(null);
+        setHealth(h);
+        setInfo(i);
+        if (i.default_cwd) {
+          setKnownWorkspaces((prev) =>
+            prev.includes(i.default_cwd) ? prev : [...prev, i.default_cwd]
+          );
         }
       })
       .finally(() => {
@@ -226,7 +301,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [token, info, client, handleDisconnect]);
+  }, [token, info, client, handleAuthFailure, bootstrapRetryNonce]);
 
   const loadSessionEvents = useCallback(
     async (sessionId: string) => {
@@ -252,14 +327,21 @@ export function App() {
           setActiveSession(snap);
           void loadSessionEvents(snap.session_id);
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (isAuthGatewayError(err)) return;
+          reportConsoleError(
+            `Unable to restore linked session: ${formatUserError(err, 'Session could not be loaded.')}`
+          );
+        });
     }
-  }, [token, info, client, initialUrl.sessionId, loadSessionEvents]);
+  }, [token, info, client, initialUrl.sessionId, loadSessionEvents, reportConsoleError]);
 
   // Fetch sessions list (page 1)
   const fetchSessions = useCallback(async () => {
     if (!token || !info) return;
     setSessionsLoading(true);
+    setSessionsError(null);
+    setLoadMoreError(null);
     try {
       const res = await client.listSessions({
         status: scope,
@@ -279,8 +361,8 @@ export function App() {
         }
         return Array.from(next);
       });
-    } catch {
-      // handled via auth callback or transient error
+    } catch (err) {
+      setSessionsError(formatUserError(err, 'Unable to load sessions from the gateway.'));
     } finally {
       setSessionsLoading(false);
     }
@@ -289,6 +371,7 @@ export function App() {
   const handleLoadMoreSessions = useCallback(async () => {
     if (!token || !info || loadingMore) return;
     setLoadingMore(true);
+    setLoadMoreError(null);
     try {
       const res = await client.listSessions({
         status: scope,
@@ -303,8 +386,8 @@ export function App() {
         const seen = new Set(prev.map((s) => s.session_id));
         return [...prev, ...nextItems.filter((s) => !seen.has(s.session_id))];
       });
-    } catch {
-      // ignore transient pagination error
+    } catch (err) {
+      setLoadMoreError(formatUserError(err, 'Unable to load additional sessions.'));
     } finally {
       setLoadingMore(false);
     }
@@ -553,8 +636,8 @@ export function App() {
   );
 
   // Keep latest callbacks in a ref so the WebSocket connection never tears down on state/filter updates
-  const wsHandlersRef = useRef({ handleWsEvent, fetchSessions, loadSessionEvents });
-  wsHandlersRef.current = { handleWsEvent, fetchSessions, loadSessionEvents };
+  const wsHandlersRef = useRef({ handleWsEvent, fetchSessions, loadSessionEvents, reportConsoleError });
+  wsHandlersRef.current = { handleWsEvent, fetchSessions, loadSessionEvents, reportConsoleError };
 
   const hasInfo = Boolean(info);
   useEffect(() => {
@@ -563,6 +646,16 @@ export function App() {
       onStateChange: setStreamState,
       onHello: (h) => setLatestCursor(h.latest_cursor || 0),
       onEvent: (ev) => wsHandlersRef.current.handleWsEvent(ev),
+      onErrorFrame: (errFrame) => {
+        const detail =
+          errFrame.message?.trim() ||
+          (errFrame.code
+            ? `Gateway reported stream error (${errFrame.code}).`
+            : 'Gateway temporarily unavailable while syncing session updates.');
+        wsHandlersRef.current.reportConsoleError(
+          detail.toLowerCase().startsWith('websocket') ? detail : `WebSocket stream error: ${detail}`
+        );
+      },
       onResyncRequired: () => {
         void wsHandlersRef.current.fetchSessions();
         const sid = activeSessionIdRef.current;
@@ -609,7 +702,7 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [quickNotes]);
 
-  // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+N, Cmd/Ctrl+J, Esc)
+  // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+N, Cmd/Ctrl+J)
   useEffect(() => {
     if (!token || !info) return;
     function onKeyDown(e: KeyboardEvent) {
@@ -624,21 +717,11 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setQuickNotesOpen((v) => !v);
-      } else if (e.key === 'Escape') {
-        if (quickNotesOpen) {
-          setQuickNotesOpen(false);
-          setHighlightedNoteId(null);
-        } else if (newSessionOpen) {
-          setNewSessionOpen(false);
-          setNewSessionAgent(null);
-          setNewSessionCwd(null);
-          setNewSessionNote(null);
-        }
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [token, info, quickNotesOpen, newSessionOpen]);
+  }, [token, info]);
 
   function handleLaunchNoteInNewChat(noteText: string, noteObj?: QuickNote) {
     setQuickNotesOpen(false);
@@ -681,8 +764,11 @@ export function App() {
       setTab('chats');
       void loadSessionEvents(snap.session_id);
       void fetchSessions();
-    } catch {
-      // ignore resume errors
+    } catch (err) {
+      if (isAuthGatewayError(err)) return;
+      reportConsoleError(
+        `Failed to resume session: ${formatUserError(err, 'Could not resume host session.')}`
+      );
     }
   }
 
@@ -693,8 +779,11 @@ export function App() {
       setTab('chats');
       void loadSessionEvents(forked.session_id);
       void fetchSessions();
-    } catch {
-      // ignore fork errors
+    } catch (err) {
+      if (isAuthGatewayError(err)) return;
+      reportConsoleError(
+        `Failed to fork session: ${formatUserError(err, 'Could not fork chat session.')}`
+      );
     }
   }
 
@@ -707,22 +796,36 @@ export function App() {
       onConfirm: async (next) => {
         if (!next || next === item.title) return;
         const updated = await client.updateSessionMeta(item.session_id, { title: next });
-        if (activeSession?.session_id === item.session_id) setActiveSession(updated);
-        await fetchSessions();
+        setActiveSession((prev) => (prev?.session_id === item.session_id ? updated : prev));
+        void fetchSessions();
       },
     });
   }
 
   async function handleTogglePin(item: { session_id: string; pinned?: boolean }) {
-    const updated = await client.updateSessionMeta(item.session_id, { pinned: !item.pinned });
-    if (activeSession?.session_id === item.session_id) setActiveSession(updated);
-    await fetchSessions();
+    try {
+      const updated = await client.updateSessionMeta(item.session_id, { pinned: !item.pinned });
+      setActiveSession((prev) => (prev?.session_id === item.session_id ? updated : prev));
+      await fetchSessions();
+    } catch (err) {
+      if (isAuthGatewayError(err)) return;
+      reportConsoleError(
+        `Failed to ${item.pinned ? 'unpin' : 'pin'} session: ${formatUserError(err, 'Request failed.')}`
+      );
+    }
   }
 
   async function handleToggleArchive(item: { session_id: string; archived?: boolean }) {
-    const updated = await client.updateSessionMeta(item.session_id, { archived: !item.archived });
-    if (activeSession?.session_id === item.session_id) setActiveSession(updated);
-    await fetchSessions();
+    try {
+      const updated = await client.updateSessionMeta(item.session_id, { archived: !item.archived });
+      setActiveSession((prev) => (prev?.session_id === item.session_id ? updated : prev));
+      await fetchSessions();
+    } catch (err) {
+      if (isAuthGatewayError(err)) return;
+      reportConsoleError(
+        `Failed to ${item.archived ? 'unarchive' : 'archive'} session: ${formatUserError(err, 'Request failed.')}`
+      );
+    }
   }
 
   function handleCloseSession(item: { session_id: string; title?: string }) {
@@ -733,7 +836,7 @@ export function App() {
       destructive: true,
       onConfirm: async () => {
         await client.closeSession(item.session_id);
-        await fetchSessions();
+        void fetchSessions();
       },
     });
   }
@@ -746,10 +849,8 @@ export function App() {
       destructive: true,
       onConfirm: async () => {
         await client.deleteSessionPermanent(item.session_id);
-        if (activeSession?.session_id === item.session_id) {
-          setActiveSession(null);
-        }
-        await fetchSessions();
+        setActiveSession((prev) => (prev?.session_id === item.session_id ? null : prev));
+        void fetchSessions();
       },
     });
   }
@@ -791,7 +892,7 @@ export function App() {
     void fetchSessions();
   }
 
-  if (bootstrapping) {
+  if (bootstrapping && !bootstrapError) {
     return (
       <div className="h-full bg-chassis-void flex items-center justify-center text-xs font-mono text-ink-secondary">
         Connecting to Gravity Well gateway…
@@ -799,10 +900,60 @@ export function App() {
     );
   }
 
+  if (token && !info && bootstrapError) {
+    return (
+      <div className="min-h-full bg-chassis-void flex items-center justify-center p-4">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-2xl bg-stratum-base border border-signal-crimson/40 p-7 flex flex-col items-center text-center space-y-5"
+        >
+          <div className="w-12 h-12 rounded-full bg-signal-crimson-dim border border-signal-crimson/35 flex items-center justify-center">
+            <AlertCircle className="w-6 h-6 text-signal-crimson" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-base font-semibold text-ink-primary tracking-tight">
+              Gateway unreachable
+            </h1>
+            <p className="text-xs text-ink-secondary leading-relaxed">{bootstrapError}</p>
+            <p className="text-[11px] font-mono text-ink-muted">
+              Your saved access token has been preserved.
+            </p>
+          </div>
+          <div className="w-full flex flex-col gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={bootstrapping}
+              onClick={() => setBootstrapRetryNonce((n) => n + 1)}
+              className="w-full h-11 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${bootstrapping ? 'animate-spin' : ''}`} />
+              {bootstrapping ? 'Retrying connection…' : 'Retry connection'}
+            </button>
+            <button
+              type="button"
+              disabled={bootstrapping}
+              onClick={handleDisconnect}
+              className="w-full h-10 rounded-full bg-stratum-raised border border-hairline text-xs text-ink-secondary hover:text-ink-primary hover:border-hairline-strong disabled:opacity-40"
+            >
+              Disconnect and switch token
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!token || !info) {
     return (
       <OnboardingScreen
+        authNotice={authNotice}
+        onDismissAuthNotice={() => setAuthNotice(null)}
         onConnected={(tok, inf, hlth) => {
+          setAuthNotice(null);
+          setBootstrapError(null);
+          setConsoleAlert(null);
+          setSessionsError(null);
+          setLoadMoreError(null);
           setToken(tok);
           setInfo(inf);
           setHealth(hlth);
@@ -928,6 +1079,34 @@ export function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        {consoleAlert && (
+          <div className="shrink-0 px-4 pt-3 pb-1 bg-chassis-void">
+            <div
+              role="alert"
+              className="w-full max-w-6xl mx-auto rounded-xl bg-signal-crimson-dim/90 border border-signal-crimson/40 px-4 py-2.5 flex items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-signal-crimson shrink-0" />
+                <p className="text-xs sm:text-[13px] text-ink-primary truncate">
+                  {consoleAlert.message}
+                </p>
+                {consoleAlert.count > 1 && (
+                  <span className="shrink-0 font-mono text-[11px] text-signal-crimson">
+                    (×{consoleAlert.count})
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setConsoleAlert(null)}
+                className="shrink-0 font-mono text-xs text-signal-crimson hover:bg-signal-crimson/15 px-2.5 py-1 rounded-lg transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {tab === 'chats' && (
           <div className="flex-1 min-h-0 flex overflow-hidden">
             <div
@@ -938,6 +1117,8 @@ export function App() {
               <SessionsPanel
                 sessions={sessions}
                 loading={sessionsLoading}
+                error={sessionsError}
+                loadMoreError={loadMoreError}
                 scope={scope}
                 searchQuery={searchQuery}
                 selectedCwd={selectedCwd}
