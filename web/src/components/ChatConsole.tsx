@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
 import {
   Archive,
@@ -73,6 +73,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView, extractToolDiff } from './DiffView';
 import { DockedApprovals, formatAutoReview } from './DockedApprovals';
 import { IconButton } from './IconButton';
+import { ProgressBar } from './ui/ProgressBar';
+import { useListboxNavigation } from './ui/useListboxNavigation';
 import { MarkdownMessage } from './MarkdownMessage';
 import {
   SessionToolsDrawer,
@@ -598,6 +600,7 @@ function draftStorageKey(sessionId: string): string {
 function CollapsibleThought({ text, streaming }: { text: string; streaming?: boolean }) {
   const [open, setOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const contentId = useId();
 
   useEffect(() => {
     if (!streaming) return;
@@ -614,6 +617,8 @@ function CollapsibleThought({ text, streaming }: { text: string; streaming?: boo
     <div className="rounded-[10px] bg-signal-violet-dim/45 border border-signal-violet/30 overflow-hidden">
       <button
         type="button"
+        aria-expanded={open}
+        aria-controls={contentId}
         onClick={() => setOpen((v) => !v)}
         className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono text-signal-violet"
       >
@@ -631,7 +636,10 @@ function CollapsibleThought({ text, streaming }: { text: string; streaming?: boo
         </div>
       )}
       {open && (
-        <div className="px-3 pb-3 text-xs text-ink-secondary whitespace-pre-wrap border-t border-signal-violet/20 pt-2">
+        <div
+          id={contentId}
+          className="px-3 pb-3 text-xs text-ink-secondary whitespace-pre-wrap border-t border-signal-violet/20 pt-2"
+        >
           {text}
         </div>
       )}
@@ -647,6 +655,7 @@ function CollapsibleToolCard({
   forceOpen?: boolean;
 }) {
   const [open, setOpen] = useState(Boolean(entry.diff));
+  const contentId = useId();
   const done = entry.toolStatus === 'completed' || entry.toolStatus === 'done';
   const failed = entry.toolStatus === 'failed' || entry.toolStatus === 'error';
   const running = !done && !failed;
@@ -684,6 +693,8 @@ function CollapsibleToolCard({
     >
       <button
         type="button"
+        aria-expanded={open}
+        aria-controls={contentId}
         onClick={() => setOpen((v) => !v)}
         className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs"
       >
@@ -732,7 +743,7 @@ function CollapsibleToolCard({
       </button>
 
       {open && (
-        <div className="px-3 pb-3 pt-2 border-t border-hairline space-y-2">
+        <div id={contentId} className="px-3 pb-3 pt-2 border-t border-hairline space-y-2">
           {entry.diff && <DiffView diffText={entry.diff} compact />}
           {inputStr && inputStr !== '{}' && (
             <div>
@@ -1106,6 +1117,100 @@ export function ChatConsole({
     );
     return names.filter((n) => n.toLowerCase().includes(q)).slice(0, 6);
   }, [activeMention, liveDelegations, session.agent]);
+
+  const configPanelId = useId();
+  const planStepsPanelId = useId();
+
+  const slashPopupOpen = activeMention?.kind === '/' && matchingCommands.length > 0;
+  const mentionPopupOpen =
+    activeMention?.kind === '@' && (matchingAgents.length > 0 || fileMatches.length > 0);
+  const autocompleteOpen = slashPopupOpen || mentionPopupOpen;
+  const autocompleteItemCount = slashPopupOpen
+    ? matchingCommands.length
+    : mentionPopupOpen
+      ? matchingAgents.length + fileMatches.length
+      : 0;
+
+  const selectAutocompleteItem = useCallback(
+    (index: number) => {
+      if (slashPopupOpen) {
+        const cmd = matchingCommands[index];
+        if (!cmd) return;
+        setDraft(`/${cmd.name} `);
+        setCursorPos(cmd.name.length + 2);
+        setActiveMention(null);
+        textareaRef.current?.focus();
+        return;
+      }
+      if (mentionPopupOpen && activeMention) {
+        const before = draft.slice(0, activeMention.start);
+        const after = draft.slice(activeMention.end);
+        if (index < matchingAgents.length) {
+          const agentName = matchingAgents[index];
+          if (!agentName) return;
+          setDraft(`${before}@${agentName} ${after}`);
+          setCursorPos(before.length + agentName.length + 2);
+        } else {
+          const fileItem = fileMatches[index - matchingAgents.length];
+          if (!fileItem) return;
+          setDraft(`${before}@${fileItem.path} ${after}`);
+          setCursorPos(before.length + fileItem.path.length + 2);
+        }
+        setActiveMention(null);
+        textareaRef.current?.focus();
+      }
+    },
+    [slashPopupOpen, mentionPopupOpen, activeMention, matchingCommands, matchingAgents, fileMatches, draft]
+  );
+
+  const dismissAutocomplete = useCallback(() => {
+    setActiveMention(null);
+  }, []);
+
+  const {
+    listboxId: autocompleteListboxId,
+    activeIndex: activeAutocompleteIndex,
+    setActiveIndex: setActiveAutocompleteIndex,
+    getOptionId: getAutocompleteOptionId,
+    handleKeyDown: handleAutocompleteKeyDown,
+  } = useListboxNavigation({
+    isOpen: autocompleteOpen,
+    itemCount: autocompleteItemCount,
+    onSelect: selectAutocompleteItem,
+    onClose: dismissAutocomplete,
+    resetKey: activeMention ? `${activeMention.kind}:${activeMention.query}` : '',
+  });
+
+  const activeAutocompleteAnnouncement = useMemo(() => {
+    if (!autocompleteOpen) return '';
+    if (slashPopupOpen) {
+      const cmd = matchingCommands[activeAutocompleteIndex];
+      if (!cmd) return '';
+      return `/${cmd.name}${cmd.description ? ` — ${cmd.description}` : ''} (${activeAutocompleteIndex + 1} of ${matchingCommands.length})`;
+    }
+    if (mentionPopupOpen) {
+      if (activeAutocompleteIndex < matchingAgents.length) {
+        const name = matchingAgents[activeAutocompleteIndex];
+        return name
+          ? `@${name} agent (${activeAutocompleteIndex + 1} of ${autocompleteItemCount})`
+          : '';
+      }
+      const fileItem = fileMatches[activeAutocompleteIndex - matchingAgents.length];
+      return fileItem
+        ? `@${fileItem.path} (${activeAutocompleteIndex + 1} of ${autocompleteItemCount})`
+        : '';
+    }
+    return '';
+  }, [
+    autocompleteOpen,
+    slashPopupOpen,
+    mentionPopupOpen,
+    matchingCommands,
+    matchingAgents,
+    fileMatches,
+    activeAutocompleteIndex,
+    autocompleteItemCount,
+  ]);
 
   function openToolsTab(t: ToolTab, opts: { search?: string; btw?: string } = {}) {
     setToolsInitialTab(t);
@@ -1870,7 +1975,7 @@ export function ChatConsole({
 
       {/* Persistent 2px Full-Width Context Hairline Bar */}
       {usageSize > 0 && (
-        <div className="h-[2px] w-full bg-stratum-well shrink-0">
+        <div aria-hidden="true" className="h-[2px] w-full bg-stratum-well shrink-0">
           <div className={`h-full transition-all ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
         </div>
       )}
@@ -1879,6 +1984,8 @@ export function ChatConsole({
       <div className="h-7 shrink-0 px-3 bg-stratum-raised border-b border-hairline flex items-center justify-between gap-2 text-[10.5px] font-mono">
         <button
           type="button"
+          aria-expanded={configOpen}
+          aria-controls={configPanelId}
           onClick={() => setConfigOpen((v) => !v)}
           className="inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary truncate"
         >
@@ -1892,9 +1999,15 @@ export function ChatConsole({
 
         {usageSize > 0 && (
           <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:block w-20 h-1.5 rounded-full bg-stratum-well border border-hairline overflow-hidden">
-              <div className={`h-full ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
-            </div>
+            <ProgressBar
+              value={Math.round(usagePct)}
+              min={0}
+              max={100}
+              label="Context window usage"
+              valueText={`${Math.round(usagePct)}% (${formatTokenCount(usageUsed)} of ${formatTokenCount(usageSize)} tokens)`}
+              className="hidden sm:block w-20 h-1.5 rounded-full bg-stratum-well border border-hairline overflow-hidden"
+              barClassName={`h-full ${contextBarColor}`}
+            />
             <span className="text-ink-muted tnum">
               {formatTokenCount(usageUsed)}/{formatTokenCount(usageSize)}
             </span>
@@ -1917,7 +2030,10 @@ export function ChatConsole({
 
       {/* Rich Chat Settings Sheet / Popover */}
       {configOpen && (
-        <div className="px-4 py-3.5 bg-stratum-base border-b border-hairline space-y-3">
+        <div
+          id={configPanelId}
+          className="px-4 py-3.5 bg-stratum-base border-b border-hairline space-y-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span
@@ -1960,9 +2076,15 @@ export function ChatConsole({
                   {formatTokenCount(Math.max(0, usageSize - usageUsed))} free
                 </span>
               </div>
-              <div className="h-1.5 rounded-full bg-stratum-well overflow-hidden">
-                <div className={`h-full ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
-              </div>
+              <ProgressBar
+                value={Math.round(usagePct)}
+                min={0}
+                max={100}
+                label="Context window usage"
+                valueText={`${Math.round(usagePct)}% (${formatTokenCount(usageUsed)} of ${formatTokenCount(usageSize)} tokens)`}
+                className="h-1.5 rounded-full bg-stratum-well overflow-hidden"
+                barClassName={`h-full ${contextBarColor}`}
+              />
               <div className="text-[10.5px] text-ink-muted tnum">
                 {timelineStats.users} user · {timelineStats.replies} replies · {timelineStats.tools}{' '}
                 tools · {timelineStats.thoughts} thoughts
@@ -2100,6 +2222,8 @@ export function ChatConsole({
         <div className="bg-stratum-base border-b border-hairline">
           <button
             type="button"
+            aria-expanded={stepsExpanded}
+            aria-controls={planStepsPanelId}
             onClick={() => setStepsExpanded((v) => !v)}
             className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
           >
@@ -2110,7 +2234,7 @@ export function ChatConsole({
             {stepsExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
           </button>
           {stepsExpanded && (
-            <div className="px-3 pb-2.5 space-y-1">
+            <div id={planStepsPanelId} className="px-3 pb-2.5 space-y-1">
               {planSteps.slice(0, 7).map((st, idx) => (
                 <div key={idx} className="flex items-center gap-2 text-xs">
                   {st.status === 'done' ? (
@@ -2731,73 +2855,96 @@ export function ChatConsole({
         }}
       >
         {/* Autocomplete Popup (@agent/@file or /slash) */}
-        {activeMention?.kind === '/' && matchingCommands.length > 0 && (
-          <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20">
-            {matchingCommands.map((cmd) => (
-              <button
-                key={cmd.name}
-                type="button"
-                onClick={() => {
-                  setDraft(`/${cmd.name} `);
-                  setCursorPos(cmd.name.length + 2);
-                  setActiveMention(null);
-                  textareaRef.current?.focus();
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 text-xs"
-              >
-                <span className="font-mono text-signal-cyan">/{cmd.name}</span>
-                {cmd.description && (
-                  <span className="text-ink-muted truncate">{cmd.description}</span>
-                )}
-              </button>
-            ))}
+        {slashPopupOpen && (
+          <div
+            id={autocompleteListboxId}
+            role="listbox"
+            aria-label="Slash commands"
+            className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20"
+          >
+            {matchingCommands.map((cmd, idx) => {
+              const selected = idx === activeAutocompleteIndex;
+              return (
+                <button
+                  key={cmd.name}
+                  id={getAutocompleteOptionId(idx)}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                  onClick={() => selectAutocompleteItem(idx)}
+                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 text-xs ${
+                    selected ? 'bg-stratum-well' : ''
+                  }`}
+                >
+                  <span className="font-mono text-signal-cyan">/{cmd.name}</span>
+                  {cmd.description && (
+                    <span className="text-ink-muted truncate">{cmd.description}</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
-        {activeMention?.kind === '@' && (matchingAgents.length > 0 || fileMatches.length > 0) && (
-          <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20">
-            {matchingAgents.map((agentName) => (
-              <button
-                key={`ag-${agentName}`}
-                type="button"
-                onClick={() => {
-                  const before = draft.slice(0, activeMention.start);
-                  const after = draft.slice(activeMention.end);
-                  const next = `${before}@${agentName} ${after}`;
-                  setDraft(next);
-                  setCursorPos(before.length + agentName.length + 2);
-                  setActiveMention(null);
-                  textareaRef.current?.focus();
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs"
-              >
-                <span className="text-signal-violet truncate">@{agentName}</span>
-                <span className="text-[10px] text-ink-muted uppercase">AGENT</span>
-              </button>
-            ))}
-            {fileMatches.map((f) => (
-              <button
-                key={f.path}
-                type="button"
-                onClick={() => {
-                  const before = draft.slice(0, activeMention.start);
-                  const after = draft.slice(activeMention.end);
-                  const next = `${before}@${f.path} ${after}`;
-                  setDraft(next);
-                  setCursorPos(before.length + f.path.length + 2);
-                  setActiveMention(null);
-                  textareaRef.current?.focus();
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs text-ink-primary"
-              >
-                <span className="truncate">@{f.path}</span>
-                {f.size_bytes != null && (
-                  <span className="text-[10px] text-ink-muted tnum shrink-0">
-                    {formatBytes(f.size_bytes)}
-                  </span>
-                )}
-              </button>
-            ))}
+        {mentionPopupOpen && (
+          <div
+            id={autocompleteListboxId}
+            role="listbox"
+            aria-label="Mentions"
+            className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20"
+          >
+            {matchingAgents.map((agentName, idx) => {
+              const selected = idx === activeAutocompleteIndex;
+              return (
+                <button
+                  key={`ag-${agentName}`}
+                  id={getAutocompleteOptionId(idx)}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                  onClick={() => selectAutocompleteItem(idx)}
+                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs ${
+                    selected ? 'bg-stratum-well' : ''
+                  }`}
+                >
+                  <span className="text-signal-violet truncate">@{agentName}</span>
+                  <span className="text-[10px] text-ink-muted uppercase">AGENT</span>
+                </button>
+              );
+            })}
+            {fileMatches.map((f, fIdx) => {
+              const idx = matchingAgents.length + fIdx;
+              const selected = idx === activeAutocompleteIndex;
+              return (
+                <button
+                  key={f.path}
+                  id={getAutocompleteOptionId(idx)}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                  onClick={() => selectAutocompleteItem(idx)}
+                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs text-ink-primary ${
+                    selected ? 'bg-stratum-well' : ''
+                  }`}
+                >
+                  <span className="truncate">@{f.path}</span>
+                  {f.size_bytes != null && (
+                    <span className="text-[10px] text-ink-muted tnum shrink-0">
+                      {formatBytes(f.size_bytes)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -2905,6 +3052,9 @@ export function ChatConsole({
             <Maximize2 className="w-4 h-4" />
           </IconButton>
 
+          <span role="status" aria-live="polite" className="sr-only">
+            {activeAutocompleteAnnouncement}
+          </span>
           <FormField label={isRunning ? 'Queue a follow-up prompt' : 'Message Antigravity'} hideLabel>
             {(field) => (
               <textarea
@@ -2912,6 +3062,8 @@ export function ChatConsole({
                 ref={textareaRef}
                 rows={2}
                 value={draft}
+                aria-autocomplete="list"
+                aria-controls={autocompleteOpen ? autocompleteListboxId : undefined}
                 onChange={(e) => {
                   setDraft(e.target.value);
                   setCursorPos(e.target.selectionStart ?? e.target.value.length);
@@ -2923,6 +3075,9 @@ export function ChatConsole({
                   setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
                 }
                 onKeyDown={(e) => {
+                  if (handleAutocompleteKeyDown(e)) {
+                    return;
+                  }
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     void handleSend();

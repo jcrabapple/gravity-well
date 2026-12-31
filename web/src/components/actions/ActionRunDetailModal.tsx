@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -19,6 +19,7 @@ import { countDiffLines, DiffView } from '../DiffView';
 import { IconButton } from '../IconButton';
 import { MarkdownMessage } from '../MarkdownMessage';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
+import { getTabId, getTabPanelId, TabBar } from '../ui/TabBar';
 
 interface ActionRunDetailModalProps {
   client: GatewayClient;
@@ -136,6 +137,7 @@ export function ActionRunDetailModal({
   const isRunning =
     run?.status === 'queued' || run?.status === 'running' || run?.status === 'awaiting_approval';
   const diffCounts = useMemo(() => countDiffLines(run?.diff_vs_previous), [run?.diff_vs_previous]);
+  const tabIdPrefix = useId();
 
   return (
     <AccessibleDialog
@@ -193,37 +195,30 @@ export function ActionRunDetailModal({
         {/* Toolbar */}
         {run && (
           <div className="px-5 py-2.5 bg-stratum-raised/60 border-b border-hairline flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5">
-              <button
-                type="button"
-                onClick={() => setTab('report')}
-                className={`px-3 py-1 rounded-[4px] text-[11px] font-mono ${
-                  tab === 'report'
-                    ? 'bg-signal-cyan-dim text-signal-cyan'
-                    : 'text-ink-muted hover:text-ink-primary'
-                }`}
-              >
-                Report
-              </button>
-              <button
-                type="button"
-                disabled={!run.diff_vs_previous}
-                onClick={() => setTab('diff')}
-                className={`px-3 py-1 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 disabled:opacity-40 tnum ${
-                  tab === 'diff'
-                    ? 'bg-signal-cyan-dim text-signal-cyan'
-                    : 'text-ink-muted hover:text-ink-primary'
-                }`}
-              >
-                <GitCompare className="w-3 h-3" /> Diff vs Prev
-                {(diffCounts.additions > 0 || diffCounts.deletions > 0) && (
-                  <span>
-                    (<span className="text-signal-emerald">+{diffCounts.additions}</span>{' '}
-                    <span className="text-signal-crimson">-{diffCounts.deletions}</span>)
-                  </span>
-                )}
-              </button>
-            </div>
+            <TabBar
+              idPrefix={tabIdPrefix}
+              ariaLabel="Run details"
+              activeId={tab}
+              onChange={setTab}
+              className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5"
+              tabClassName="px-3 py-1 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 disabled:opacity-40 tnum"
+              items={[
+                { id: 'report', label: 'Report' },
+                {
+                  id: 'diff',
+                  label: 'Diff vs Prev',
+                  icon: <GitCompare className="w-3 h-3" aria-hidden="true" />,
+                  disabled: !run.diff_vs_previous,
+                  badge:
+                    diffCounts.additions > 0 || diffCounts.deletions > 0 ? (
+                      <span>
+                        (<span className="text-signal-emerald">+{diffCounts.additions}</span>{' '}
+                        <span className="text-signal-crimson">-{diffCounts.deletions}</span>)
+                      </span>
+                    ) : undefined,
+                },
+              ]}
+            />
 
             <div className="flex flex-wrap items-center gap-1.5">
               <IconButton
@@ -330,7 +325,12 @@ export function ActionRunDetailModal({
               )}
 
               {tab === 'report' ? (
-                <div className="rounded-xl bg-chassis-void border border-hairline p-4">
+                <div
+                  role="tabpanel"
+                  id={getTabPanelId(tabIdPrefix, 'report')}
+                  aria-labelledby={getTabId(tabIdPrefix, 'report')}
+                  className="rounded-xl bg-chassis-void border border-hairline p-4"
+                >
                   {run.report_markdown ? (
                     <MarkdownMessage content={run.report_markdown} />
                   ) : run.summary ? (
@@ -340,7 +340,13 @@ export function ActionRunDetailModal({
                   )}
                 </div>
               ) : run.diff_vs_previous ? (
-                <DiffView diffText={run.diff_vs_previous} />
+                <div
+                  role="tabpanel"
+                  id={getTabPanelId(tabIdPrefix, 'diff')}
+                  aria-labelledby={getTabId(tabIdPrefix, 'diff')}
+                >
+                  <DiffView diffText={run.diff_vs_previous} />
+                </div>
               ) : null}
 
               {run.gate_output_excerpt && (

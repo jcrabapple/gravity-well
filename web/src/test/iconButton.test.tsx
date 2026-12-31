@@ -157,14 +157,14 @@ describe('Migrated component icon-only buttons', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'MCP' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'MCP' }));
     const removeMcpBtn = await screen.findByRole('button', {
       name: 'Remove MCP server open-knowledge',
     });
     expect(removeMcpBtn.className).toContain('min-h-6');
     expect(removeMcpBtn.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: /Skills & Rules/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Skills & Rules/i }));
     const editSkillBtn = await screen.findByRole('button', { name: 'Edit skill lint-check' });
     const deleteSkillBtn = screen.getByRole('button', { name: 'Delete skill lint-check' });
     expect(editSkillBtn.className).toContain('min-h-6');

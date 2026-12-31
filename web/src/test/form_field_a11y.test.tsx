@@ -462,10 +462,10 @@ describe('Accessible form labeling across modals and views', () => {
         onClose={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: /search/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /search/i }));
     expect(screen.getByLabelText(/search workspace code/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /btw/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /btw/i }));
     expect(screen.getByLabelText(/quick side question/i)).toBeInTheDocument();
   });
 

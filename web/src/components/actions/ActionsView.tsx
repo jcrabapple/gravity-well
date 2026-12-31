@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { FormField } from '../ui/FormField';
 import {
   AlertTriangle,
@@ -40,6 +40,7 @@ import {
 } from '../../utils/format';
 import { useConfirmDialog } from '../ConfirmDialog';
 import { IconButton } from '../IconButton';
+import { getTabId, getTabPanelId, TabBar } from '../ui/TabBar';
 import { AgentStudioModal } from '../studio/AgentStudioModal';
 import { ActionJobEditorModal } from './ActionJobEditorModal';
 import { ActionRunDetailModal } from './ActionRunDetailModal';
@@ -287,14 +288,19 @@ export function ActionsView({
   }
 
   const actionsDisabled = summary !== null && !summary.actions_enabled;
+  const tabIdPrefix = useId();
 
   return (
     <div className="h-full flex flex-col bg-chassis-void overflow-hidden">
       {/* Top Bar */}
       <div className="shrink-0 px-4 sm:px-6 py-3 bg-stratum-base border-b border-hairline flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 overflow-x-auto">
-          <div className="inline-flex rounded-[8px] bg-stratum-well border border-hairline p-0.5">
-            {(
+          <TabBar
+            idPrefix={tabIdPrefix}
+            ariaLabel="Actions sections"
+            activeId={subTab}
+            onChange={setSubTab}
+            items={(
               [
                 ['inbox', 'Inbox', Inbox, summary?.unread_inbox || 0],
                 ['jobs', 'Jobs', CalendarClock, summary?.enabled_jobs || 0],
@@ -302,20 +308,12 @@ export function ActionsView({
                 ['agents', 'Studio', Bot, agents.length],
                 ['issues', 'Issues', AlertTriangle, summary?.issues_count || 0],
               ] as const
-            ).map(([id, label, Icon, count]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSubTab(id)}
-                className={`px-3 py-1.5 rounded-[6px] text-xs font-mono inline-flex items-center gap-1.5 transition-colors ${
-                  subTab === id
-                    ? 'bg-signal-cyan-dim text-signal-cyan'
-                    : 'text-ink-muted hover:text-ink-primary'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {label}
-                {count > 0 && (
+            ).map(([id, label, Icon, count]) => ({
+              id,
+              label,
+              icon: <Icon className="w-3.5 h-3.5" aria-hidden="true" />,
+              badge:
+                count > 0 ? (
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] tnum ${
                       id === 'issues'
@@ -327,10 +325,9 @@ export function ActionsView({
                   >
                     {count}
                   </span>
-                )}
-              </button>
-            ))}
-          </div>
+                ) : undefined,
+            }))}
+          />
         </div>
 
         <div className="flex items-center gap-2">
@@ -395,9 +392,14 @@ export function ActionsView({
 
           {/* ── INBOX ──────────────────────────────────────────────────── */}
           {subTab === 'inbox' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'inbox')}
+              aria-labelledby={getTabId(tabIdPrefix, 'inbox')}
+              className="space-y-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
+                <div role="group" aria-label="Inbox filter" className="flex flex-wrap gap-1.5">
                   {(
                     [
                       ['inbox', 'Inbox'],
@@ -413,6 +415,7 @@ export function ActionsView({
                     <button
                       key={val}
                       type="button"
+                      aria-pressed={inboxFilter === val}
                       onClick={() => setInboxFilter(val)}
                       className={`px-2.5 py-1 rounded-full text-[11px] font-mono border ${
                         inboxFilter === val
@@ -568,7 +571,12 @@ export function ActionsView({
 
           {/* ── JOBS ───────────────────────────────────────────────────── */}
           {subTab === 'jobs' && (
-            <div className="space-y-3">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'jobs')}
+              aria-labelledby={getTabId(tabIdPrefix, 'jobs')}
+              className="space-y-3"
+            >
               {jobsLoading && jobs.length === 0 ? (
                 <div className="py-12 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />
@@ -769,21 +777,32 @@ export function ActionsView({
 
           {/* ── BUNDLES ────────────────────────────────────────────────── */}
           {subTab === 'bundles' && (
-            <BundlesView
-              client={client}
-              defaultCwd={defaultCwd}
-              onInstalledCountChange={setInstalledBundlesCount}
-              onBundlesChanged={() => {
-                void loadAgents();
-                void loadJobs();
-                void loadSummary();
-              }}
-            />
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'bundles')}
+              aria-labelledby={getTabId(tabIdPrefix, 'bundles')}
+            >
+              <BundlesView
+                client={client}
+                defaultCwd={defaultCwd}
+                onInstalledCountChange={setInstalledBundlesCount}
+                onBundlesChanged={() => {
+                  void loadAgents();
+                  void loadJobs();
+                  void loadSummary();
+                }}
+              />
+            </div>
           )}
 
           {/* ── AGENT STUDIO / AGENTS CATALOG ──────────────────────────── */}
           {subTab === 'agents' && (
-            <div className="space-y-4">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'agents')}
+              aria-labelledby={getTabId(tabIdPrefix, 'agents')}
+              className="space-y-4"
+            >
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-semibold text-ink-primary">Custom &amp; Team Agents</h2>
@@ -978,7 +997,12 @@ export function ActionsView({
 
           {/* ── ISSUES ─────────────────────────────────────────────────── */}
           {subTab === 'issues' && (
-            <div className="space-y-4">
+            <div
+              role="tabpanel"
+              id={getTabPanelId(tabIdPrefix, 'issues')}
+              aria-labelledby={getTabId(tabIdPrefix, 'issues')}
+              className="space-y-4"
+            >
               {issuesLoading && !issues && !issuesError ? (
                 <div className="py-12 flex justify-center">
                   <Loader2 className="w-5 h-5 animate-spin text-signal-cyan" />

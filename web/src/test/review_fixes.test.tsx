@@ -160,7 +160,7 @@ describe('Code Review Regression Fixes', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'MCP' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'MCP' }));
     await waitFor(() => expect(screen.getByText('unsafe-mcp')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /OAuth Sign-In/i }));
     await waitFor(() =>

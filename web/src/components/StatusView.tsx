@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { GatewayClient } from '../api/client';
 import { IconButton } from './IconButton';
+import { ProgressBar } from './ui/ProgressBar';
 import type {
   ExternalSession,
   ObservatoryCreditsResponse,
@@ -404,16 +405,29 @@ export function StatusView({
                           </span>
                         </div>
                       </div>
-                      <div className="relative h-2 rounded-full bg-stratum-well border border-hairline overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${quotaColorClass(pct)}`}
-                          style={{ width: `${pct}%` }}
-                        />
+                      <ProgressBar
+                        value={Math.round(pct)}
+                        min={0}
+                        max={100}
+                        label={`${b.name} quota remaining`}
+                        valueText={`${pct.toFixed(1)}% remaining`}
+                        className="relative h-2 rounded-full bg-stratum-well border border-hairline overflow-hidden"
+                        barClassName={`h-full transition-all ${quotaColorClass(pct)}`}
+                      >
                         {/* 25 / 50 / 75% calibration ticks */}
-                        <span className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-chassis-void/60" />
-                        <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-chassis-void/60" />
-                        <span className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-chassis-void/60" />
-                      </div>
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-chassis-void/60"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-chassis-void/60"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-chassis-void/60"
+                        />
+                      </ProgressBar>
                     </div>
                   );
                 })}
@@ -626,9 +640,14 @@ export function StatusView({
           <div className="px-4 py-3 border-b border-hairline space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5">
+                <div
+                  role="group"
+                  aria-label="Log source"
+                  className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5"
+                >
                   <button
                     type="button"
+                    aria-pressed={logSource === 'cli'}
                     onClick={() => setLogSource('cli')}
                     className={`px-2.5 py-1 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 ${
                       logSource === 'cli'
@@ -636,10 +655,11 @@ export function StatusView({
                         : 'text-ink-muted hover:text-ink-primary'
                     }`}
                   >
-                    <Terminal className="w-3 h-3" /> CLI Log
+                    <Terminal className="w-3 h-3" aria-hidden="true" /> CLI Log
                   </button>
                   <button
                     type="button"
+                    aria-pressed={logSource === 'crashes'}
                     onClick={() => setLogSource('crashes')}
                     className={`px-2.5 py-1 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 ${
                       logSource === 'crashes'
@@ -647,16 +667,21 @@ export function StatusView({
                         : 'text-ink-muted hover:text-ink-primary'
                     }`}
                   >
-                    <FileWarning className="w-3 h-3" /> Crashes
+                    <FileWarning className="w-3 h-3" aria-hidden="true" /> Crashes
                   </button>
                 </div>
 
                 {/* Tail Selector */}
-                <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 text-[10.5px] font-mono tnum">
+                <div
+                  role="group"
+                  aria-label="Log line count"
+                  className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 text-[10.5px] font-mono tnum"
+                >
                   {TAIL_OPTIONS.map((t) => (
                     <button
                       key={t}
                       type="button"
+                      aria-pressed={logTail === t}
                       onClick={() => setLogTail(t)}
                       className={`px-2 py-0.5 rounded-[4px] ${
                         logTail === t
@@ -720,13 +745,18 @@ export function StatusView({
 
             {/* Crash File Picker */}
             {logSource === 'crashes' && crashFiles.length > 0 && (
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              <div
+                role="group"
+                aria-label="Crash log files"
+                className="flex gap-1.5 overflow-x-auto pb-0.5"
+              >
                 {crashFiles.map((f) => {
                   const active = (selectedCrashFile || logs?.file) === f;
                   return (
                     <button
                       key={f}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setSelectedCrashFile(f)}
                       className={`shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-mono border ${
                         active

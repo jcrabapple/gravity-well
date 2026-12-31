@@ -288,7 +288,7 @@ describe('Auth-safe bootstrap and console error recovery (App)', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Session actions for Original Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
 
     const input = screen.getByPlaceholderText('Session title');
     fireEvent.change(input, { target: { value: 'Renamed Chat' } });
@@ -387,7 +387,7 @@ describe('ActionsView honest error states and Retry controls', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Issues/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Issues/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Unable to load action issues')).toBeInTheDocument();
@@ -445,13 +445,13 @@ describe('ActionsView honest error states and Retry controls', () => {
     });
     expect(screen.queryByText(/No action runs/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Jobs/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Jobs/i }));
     await waitFor(() => {
       expect(screen.getByText('Unable to load scheduled jobs')).toBeInTheDocument();
     });
     expect(screen.queryByText(/No scheduled Action jobs/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Studio/i })[0]);
+    fireEvent.click(screen.getByRole('tab', { name: /Studio/i }));
     await waitFor(() => {
       expect(screen.getByText('Unable to load agents')).toBeInTheDocument();
     });
@@ -560,13 +560,13 @@ describe('SessionToolsDrawer error states and Retry controls', () => {
     });
     expect(screen.queryByText(/No child subagents/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Artifacts/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Artifacts/i }));
     await waitFor(() => {
       expect(screen.getByText('Unable to load artifacts')).toBeInTheDocument();
     });
     expect(screen.queryByText(/No brain\/ artifacts/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Search/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Search/i }));
     const searchInput = screen.getByPlaceholderText(/ripgrep workspace code/i);
     fireEvent.change(searchInput, { target: { value: 'hello' } });
     fireEvent.submit(searchInput.closest('form')!);
