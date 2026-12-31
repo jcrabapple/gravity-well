@@ -37,7 +37,7 @@ import type {
 } from './api/types';
 import { GatewayWsManager } from './api/ws';
 import { ChatConsole } from './components/ChatConsole';
-import { ConfirmDialog } from './components/ConfirmDialog';
+import { useConfirmDialog } from './components/ConfirmDialog';
 import { IconButton } from './components/IconButton';
 import { NewSessionModal, type NewSessionCreatedMeta } from './components/NewSessionModal';
 import { OnboardingScreen } from './components/OnboardingScreen';
@@ -93,16 +93,6 @@ function loadCompactDensity(): boolean {
   }
 }
 
-interface DialogState {
-  title: string;
-  message?: string;
-  confirmLabel?: string;
-  destructive?: boolean;
-  inputDefaultValue?: string;
-  inputPlaceholder?: string;
-  onConfirm: (val?: string) => Promise<void> | void;
-}
-
 export function App() {
   const initialUrl = useMemo(() => readInitialUrlState(), []);
   const [token, setToken] = useState<string | null>(() => getStoredToken());
@@ -155,7 +145,7 @@ export function App() {
   const [newSessionNote, setNewSessionNote] = useState<QuickNote | null>(null);
   const [actionsRefreshSignal, setActionsRefreshSignal] = useState(0);
   const [actionSummary, setActionSummary] = useState<ActionSummary | null>(null);
-  const [dialog, setDialog] = useState<DialogState | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
 
   // Quick Notes & Reminders
   const [quickNotes, setQuickNotes] = useState<QuickNote[]>(() => loadQuickNotes());
@@ -798,19 +788,15 @@ export function App() {
   }
 
   function handleRenameSession(item: { session_id: string; title?: string }) {
-    setDialog({
+    confirm({
       title: 'Rename Session',
       inputDefaultValue: item.title || '',
       inputPlaceholder: 'Session title',
       confirmLabel: 'Save',
       onConfirm: async (next) => {
-        if (!next || next === item.title) {
-          setDialog(null);
-          return;
-        }
+        if (!next || next === item.title) return;
         const updated = await client.updateSessionMeta(item.session_id, { title: next });
         setActiveSession((prev) => (prev?.session_id === item.session_id ? updated : prev));
-        setDialog(null);
         void fetchSessions();
       },
     });
@@ -843,21 +829,20 @@ export function App() {
   }
 
   function handleCloseSession(item: { session_id: string; title?: string }) {
-    setDialog({
+    confirm({
       title: 'Close Live Session',
       message: `Stop the live ACP process for "${item.title || item.session_id}"? Conversation history stays archived on disk.`,
       confirmLabel: 'Close Session',
       destructive: true,
       onConfirm: async () => {
         await client.closeSession(item.session_id);
-        setDialog(null);
         void fetchSessions();
       },
     });
   }
 
   function handleDeletePermanent(item: { session_id: string; title?: string }) {
-    setDialog({
+    confirm({
       title: 'Delete Session Permanently',
       message: `Permanently hide and remove gateway uploads/metadata for "${item.title || item.session_id}"?`,
       confirmLabel: 'Delete Permanently',
@@ -865,7 +850,6 @@ export function App() {
       onConfirm: async () => {
         await client.deleteSessionPermanent(item.session_id);
         setActiveSession((prev) => (prev?.session_id === item.session_id ? null : prev));
-        setDialog(null);
         void fetchSessions();
       },
     });
@@ -1402,18 +1386,7 @@ export function App() {
         />
       )}
 
-      {dialog && (
-        <ConfirmDialog
-          title={dialog.title}
-          message={dialog.message}
-          confirmLabel={dialog.confirmLabel}
-          destructive={dialog.destructive}
-          inputDefaultValue={dialog.inputDefaultValue}
-          inputPlaceholder={dialog.inputPlaceholder}
-          onConfirm={(val) => dialog.onConfirm(val)}
-          onCancel={() => setDialog(null)}
-        />
-      )}
+      {dialog}
     </div>
   );
 }

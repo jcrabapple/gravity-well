@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Loader2, X } from 'lucide-react';
 import { formatUserError } from '../utils/errors';
 import { IconButton } from './IconButton';
@@ -150,4 +150,46 @@ export function ConfirmDialog({
       )}
     </AccessibleDialog>
   );
+}
+
+export interface ConfirmDialogOptions {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+  destructive?: boolean;
+  inputDefaultValue?: string;
+  inputPlaceholder?: string;
+  onConfirm: (inputValue?: string) => Promise<void> | void;
+}
+
+export function useConfirmDialog() {
+  const [state, setState] = useState<{ key: number; options: ConfirmDialogOptions } | null>(null);
+  const nextKeyRef = useRef(1);
+
+  const confirm = useCallback((next: ConfirmDialogOptions) => {
+    setState({ key: nextKeyRef.current++, options: next });
+  }, []);
+
+  const handleCancel = useCallback(() => {
+    setState(null);
+  }, []);
+
+  const dialog = state ? (
+    <ConfirmDialog
+      key={state.key}
+      title={state.options.title}
+      message={state.options.message}
+      confirmLabel={state.options.confirmLabel}
+      destructive={state.options.destructive}
+      inputDefaultValue={state.options.inputDefaultValue}
+      inputPlaceholder={state.options.inputPlaceholder}
+      onConfirm={async (inputValue) => {
+        await state.options.onConfirm(inputValue);
+        setState((curr) => (curr?.key === state.key ? null : curr));
+      }}
+      onCancel={handleCancel}
+    />
+  ) : null;
+
+  return { confirm, dialog };
 }
