@@ -237,7 +237,7 @@ export function NewSessionModal({
                     rows={3}
                     value={notePrompt}
                     onChange={(e) => setNotePrompt(e.target.value)}
-                    className="w-full rounded-[8px] bg-stratum-well border border-hairline px-2.5 py-2 text-xs text-ink-primary"
+                    className="w-full rounded-[8px] bg-stratum-well border border-control-border px-2.5 py-2 text-xs text-ink-primary"
                   />
                 )}
               </FormField>
@@ -264,7 +264,7 @@ export function NewSessionModal({
                   type="text"
                   value={cwd}
                   onChange={(e) => setCwd(e.target.value)}
-                  className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 font-mono text-xs text-ink-primary"
+                  className="w-full h-11 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan px-3 font-mono text-xs text-ink-primary"
                 />
                 {recentWorkspaces.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -297,7 +297,7 @@ export function NewSessionModal({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Refactor auth middleware"
-                className="w-full h-11 rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                className="w-full h-11 rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan px-3 text-sm text-ink-primary placeholder:text-ink-muted"
               />
             )}
           </FormField>
@@ -310,7 +310,7 @@ export function NewSessionModal({
                   {...field}
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
                 >
                   <option value="">
                     {hostDefaultModel ? `Host default (${hostDefaultModel})` : 'Host default'}
@@ -330,7 +330,7 @@ export function NewSessionModal({
                   {...field}
                   value={thoughtLevel}
                   onChange={(e) => setThoughtLevel(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
                 >
                   <option value="">Default</option>
                   {thoughtChoices.map((o) => (
@@ -348,7 +348,7 @@ export function NewSessionModal({
                   {...field}
                   value={mode}
                   onChange={(e) => setMode(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 text-xs font-mono text-ink-primary"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
                 >
                   {modeChoices.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -463,7 +463,7 @@ export function NewSessionModal({
                         }
                       }}
                       placeholder="/path/to/extra-dir"
-                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-control-border px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
                     />
                     <IconButton
                       size="lg"
@@ -530,7 +530,7 @@ export function NewSessionModal({
                   value={worktreeBranch}
                   onChange={(e) => setWorktreeBranch(e.target.value)}
                   placeholder="Optional branch name (e.g. feat/web-port)"
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-control-border px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
                 />
               )}
             </FormField>
@@ -564,7 +564,7 @@ export function NewSessionModal({
                       value={modelOverride}
                       onChange={(e) => setModelOverride(e.target.value)}
                       placeholder="e.g. gemini-4-neon"
-                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
                     />
                   )}
                 </FormField>
@@ -580,7 +580,7 @@ export function NewSessionModal({
                       value={customAgentSlug}
                       onChange={(e) => setCustomAgentSlug(e.target.value)}
                       placeholder="e.g. code-reviewer"
-                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
                     />
                   )}
                 </FormField>

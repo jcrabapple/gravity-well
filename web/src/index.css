@@ -13,6 +13,7 @@
 
   --color-hairline: #232631;
   --color-hairline-strong: #343846;
+  --color-control-border: #6B7285;
 
   --color-ink-primary: #F3F4F8;
   --color-ink-secondary: #A6ADBE;
@@ -64,10 +65,11 @@
 
   --color-hairline: #252D3D;
   --color-hairline-strong: #364257;
+  --color-control-border: #6F7E99;
 
   --color-ink-primary: #EDF2F7;
   --color-ink-secondary: #9BA7BA;
-  --color-ink-muted: #8492A6;
+  --color-ink-muted: #92A1B8;
   --color-ink-inverse: #0B0E14;
 
   --color-signal-cyan: #38BDF8;
@@ -105,10 +107,11 @@
 
   --color-hairline: #2E3033;
   --color-hairline-strong: #444746;
+  --color-control-border: #7A7E85;
 
   --color-ink-primary: #E3E3E3;
   --color-ink-secondary: #C4C7C5;
-  --color-ink-muted: #8E918F;
+  --color-ink-muted: #9EA2A0;
   --color-ink-inverse: #0E0F10;
 
   --color-signal-cyan: #8AB4F8;
@@ -149,6 +152,7 @@
 
   --color-hairline: #E3E3E3;
   --color-hairline-strong: #C4C7C5;
+  --color-control-border: #747775;
 
   --color-ink-primary: #1F1F1F;
   --color-ink-secondary: #444746;
@@ -157,7 +161,7 @@
 
   --color-signal-cyan: #0B57D0;
   --color-signal-cyan-dim: #E8F0FE;
-  --color-signal-amber: #B06000;
+  --color-signal-amber: #8F4E00;
   --color-signal-amber-dim: #FEF7E0;
   --color-signal-emerald: #137333;
   --color-signal-emerald-dim: #E6F4EA;
@@ -187,6 +191,20 @@ body,
   background-color: var(--color-chassis-void);
   color: var(--color-ink-primary);
   font-family: var(--font-sans);
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-signal-cyan);
+    outline-offset: 2px;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .tnum {

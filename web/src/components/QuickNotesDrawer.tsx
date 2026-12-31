@@ -166,7 +166,7 @@ export function QuickNotesDrawer({
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Capture a quick thought, bug idea, or reminder…"
-                className="w-full rounded-[10px] bg-stratum-well border border-hairline focus:border-hairline-strong focus:outline-none p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                className="w-full rounded-[10px] bg-stratum-well border border-control-border focus:border-signal-cyan p-3 text-sm text-ink-primary placeholder:text-ink-muted"
               />
             )}
           </FormField>
