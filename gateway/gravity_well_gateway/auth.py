@@ -32,9 +32,7 @@ AUTH_FAIL_MAX_ATTEMPTS = 25
 
 @dataclass(frozen=True)
 class _TicketEntry:
-    ticket: str
     expires_mono: float
-    expires_at: str
 
 
 def _parse_env_token(env_path: Path) -> str | None:
@@ -168,9 +166,7 @@ class AuthManager:
             datetime.now(timezone.utc) + timedelta(seconds=clamped_ttl)
         ).isoformat().replace("+00:00", "Z")
         self._pairing_codes[code] = _TicketEntry(
-            ticket=code,
             expires_mono=now_mono + clamped_ttl,
-            expires_at=expires_at,
         )
         return {
             "code": code,
@@ -226,9 +222,7 @@ class AuthManager:
         expires_dt = datetime.now(timezone.utc) + timedelta(seconds=self._ticket_ttl_seconds)
         expires_at = expires_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
         self._tickets[ticket] = _TicketEntry(
-            ticket=ticket,
             expires_mono=now_mono + float(self._ticket_ttl_seconds),
-            expires_at=expires_at,
         )
         return {
             "ticket": ticket,

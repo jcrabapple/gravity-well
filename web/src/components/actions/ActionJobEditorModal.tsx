@@ -6,6 +6,7 @@ import { describeCronExpression, formatLocalDateTime } from '../../utils/format'
 import { FolderPickerModal } from '../FolderPickerModal';
 import { FormField } from '../ui/FormField';
 import { IconButton } from '../IconButton';
+import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 interface ActionJobEditorModalProps {
   client: GatewayClient;
@@ -176,12 +177,19 @@ export function ActionJobEditorModal({
   const onceUtcIso = triggerType === 'once' ? localInputToUtcIso(runAtLocal) : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
-          <h2 className="text-[15px] font-semibold text-ink-primary">
-            {existingJob ? 'Edit Action Job' : 'New Action Job'}
-          </h2>
+    <>
+      <AccessibleDialog
+        onClose={onClose}
+        variant="modal"
+        backdropClassName="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        panelClassName="w-full sm:max-w-2xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-stratum-base border border-hairline-strong overflow-hidden"
+      >
+        {({ titleId }) => (
+          <>
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
+              <h2 id={titleId} className="text-[15px] font-semibold text-ink-primary">
+                {existingJob ? 'Edit Action Job' : 'New Action Job'}
+              </h2>
           <IconButton
             size="md"
             onClick={onClose}
@@ -640,7 +648,9 @@ export function ActionJobEditorModal({
             </button>
           </div>
         </form>
-      </div>
+          </>
+        )}
+      </AccessibleDialog>
 
       {folderPickerOpen && (
         <FolderPickerModal
@@ -651,6 +661,6 @@ export function ActionJobEditorModal({
           onClose={() => setFolderPickerOpen(false)}
         />
       )}
-    </div>
+    </>
   );
 }

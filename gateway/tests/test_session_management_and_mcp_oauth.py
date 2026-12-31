@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,8 @@ from conftest import SandboxEnv, seed_summaries_db
 from gravity_well_gateway.config import GatewayConfig, GatewayError
 from gravity_well_gateway.main import create_app
 from gravity_well_gateway.mcp_oauth import (
+    McpOAuthManager,
+    PendingOAuthFlow,
     _ValidatedNetworkBackend,
     _validate_outbound_url,
 )
@@ -746,4 +749,308 @@ def test_mcp_oauth_blocks_hostname_resolving_to_private_ip_and_dns_rebinding(
         asyncio.run(backend.connect_tcp("rebind.example.com", 443))
     assert exc_info.value.status == 422
     assert call_count == 2
+
+
+def _seed_pending_flow(manager: McpOAuthManager, server_name: str, *, scope: str | None = "mcp:read") -> PendingOAuthFlow:
+    flow = PendingOAuthFlow(
+        flow_id="oauth_test_flow",
+        server_name=server_name,
+        server_url="https://mcp.example.test/api/mcp",
+        token_endpoint="https://auth.example.test/token",
+        client_id="cid",
+        client_secret=None,
+        redirect_uri="https://antigravity.google/oauth-callback",
+        code_verifier="verifier123",
+        state="state123",
+        scope=scope,
+        registration_method="cimd",
+        created_mono=time.monotonic(),
+    )
+    manager._pending[flow.flow_id] = flow
+    return flow
+
+
+def _seed_stored_oauth_record(
+    sandbox: SandboxEnv,
+    server_name: str,
+    *,
+    refresh_token: str = "stored_refresh_tok",
+    scope: str | None = "mcp:read",
+) -> None:
+    state_path = sandbox.config_dir / "mcp_oauth_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                server_name: {
+                    "authenticated": True,
+                    "server_url": "https://mcp.example.test/api/mcp",
+                    "token_endpoint": "https://auth.example.test/token",
+                    "client_id": "cid",
+                    "refresh_token": refresh_token,
+                    "scope": scope,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize(
+    ("response", "expected_status", "expected_code", "expected_msg_substrings", "forbidden_substrings"),
+    [
+        (
+            httpx.Response(400, json={"error": "invalid_grant", "error_description": "Code expired"}),
+            400,
+            "bad_request",
+            ["OAuth token exchange rejected (400): Code expired"],
+            [],
+        ),
+        (
+            httpx.Response(401, json={"error": "invalid_client"}),
+            400,
+            "bad_request",
+            ["OAuth token exchange rejected (401): invalid_client"],
+            [],
+        ),
+        (
+            httpx.Response(500, text="upstream failed with Bearer secret_leak_tok_999"),
+            502,
+            "bad_request",
+            ["OAuth token exchange rejected (500):"],
+            ["secret_leak_tok_999"],
+        ),
+        (
+            httpx.Response(200, text="not-valid-json"),
+            502,
+            "acp_upstream_error",
+            ["Invalid JSON returned by OAuth token endpoint."],
+            [],
+        ),
+        (
+            httpx.Response(200, json={"access_token": "   "}),
+            502,
+            "acp_upstream_error",
+            ["OAuth token endpoint did not return an access_token."],
+            [],
+        ),
+        (
+            httpx.Response(200, json=["not", "a", "dict"]),
+            502,
+            "acp_upstream_error",
+            ["OAuth token endpoint did not return an access_token."],
+            [],
+        ),
+    ],
+)
+async def test_mcp_oauth_complete_token_endpoint_errors(
+    sandbox: SandboxEnv,
+    response: httpx.Response,
+    expected_status: int,
+    expected_code: str,
+    expected_msg_substrings: list[str],
+    forbidden_substrings: list[str],
+) -> None:
+    _write_mcp_server_entry(sandbox, "err-complete", "https://mcp.example.test/api/mcp")
+    transport = httpx.MockTransport(lambda _req: response)
+    manager = McpOAuthManager(
+        GatewayConfig.from_env(),
+        http_client_factory=lambda: httpx.AsyncClient(transport=transport),
+    )
+    flow = _seed_pending_flow(manager, "err-complete")
+
+    with pytest.raises(GatewayError) as exc_info:
+        await manager.complete_oauth("err-complete", flow_id=flow.flow_id, code=f"code123&state={flow.state}")
+
+    assert exc_info.value.status == expected_status
+    assert exc_info.value.code == expected_code
+    for part in expected_msg_substrings:
+        assert part in exc_info.value.message
+    for secret in forbidden_substrings:
+        assert secret not in exc_info.value.message
+    # Pending flow remains available when token exchange fails
+    assert flow.flow_id in manager._pending
+
+
+async def test_mcp_oauth_complete_http_error_and_side_effect_order(sandbox: SandboxEnv) -> None:
+    def _raise_http_error(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom Bearer secret_http_tok_123", request=request)
+
+    _write_mcp_server_entry(sandbox, "http-err", "https://mcp.example.test/api/mcp")
+    manager = McpOAuthManager(
+        GatewayConfig.from_env(),
+        http_client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(_raise_http_error)),
+    )
+    flow = _seed_pending_flow(manager, "http-err")
+
+    with pytest.raises(GatewayError) as exc_info:
+        await manager.complete_oauth("http-err", flow_id=flow.flow_id, code=f"code123&state={flow.state}")
+    assert exc_info.value.status == 502
+    assert exc_info.value.code == "acp_upstream_error"
+    assert exc_info.value.message.startswith("OAuth token exchange failed:")
+    assert "secret_http_tok_123" not in exc_info.value.message
+
+    # Side-effect order: if applying bearer token to mcp_config.json fails (missing server entry),
+    # neither the OAuth store nor pending flow cleanup should happen.
+    ok_transport = httpx.MockTransport(lambda _req: httpx.Response(200, json={"access_token": "tok_ok"}))
+    manager_missing = McpOAuthManager(
+        GatewayConfig.from_env(),
+        http_client_factory=lambda: httpx.AsyncClient(transport=ok_transport),
+    )
+    flow_missing = _seed_pending_flow(manager_missing, "missing-server")
+
+    with pytest.raises(GatewayError) as missing_exc:
+        await manager_missing.complete_oauth(
+            "missing-server",
+            flow_id=flow_missing.flow_id,
+            code=f"code123&state={flow_missing.state}",
+        )
+    assert missing_exc.value.status == 404
+    assert flow_missing.flow_id in manager_missing._pending
+    assert not manager_missing.oauth_state_path.exists()
+
+
+async def test_mcp_oauth_complete_accepts_201_and_applies_fallbacks(sandbox: SandboxEnv) -> None:
+    _write_mcp_server_entry(sandbox, "fallback-complete", "https://mcp.example.test/api/mcp")
+    transport = httpx.MockTransport(
+        lambda _req: httpx.Response(
+            201,
+            json={
+                "access_token": "  access_tok_201  ",
+                "refresh_token": "   ",
+                "scope": "   ",
+            },
+        )
+    )
+    manager = McpOAuthManager(
+        GatewayConfig.from_env(),
+        http_client_factory=lambda: httpx.AsyncClient(transport=transport),
+    )
+    flow = _seed_pending_flow(manager, "fallback-complete", scope="mcp:initial")
+
+    result = await manager.complete_oauth(
+        "fallback-complete",
+        flow_id=flow.flow_id,
+        code=f"code123&state={flow.state}",
+    )
+
+    assert result["authenticated"] is True
+    assert result["has_refresh_token"] is False
+    assert result["scope"] == "mcp:initial"
+    assert flow.flow_id not in manager._pending
+
+    on_disk_cfg = json.loads((sandbox.gemini_dir / "config" / "mcp_config.json").read_text(encoding="utf-8"))
+    assert on_disk_cfg["mcpServers"]["fallback-complete"]["headers"]["Authorization"] == "Bearer access_tok_201"
+    on_disk_state = json.loads((sandbox.config_dir / "mcp_oauth_state.json").read_text(encoding="utf-8"))
+    assert on_disk_state["fallback-complete"]["refresh_token"] is None
+    assert on_disk_state["fallback-complete"]["scope"] == "mcp:initial"
+
+
+@pytest.mark.parametrize(
+    ("response", "expected_status", "expected_code", "expected_message"),
+    [
+        (
+            httpx.Response(400, json={"error": "invalid_grant", "error_description": "Revoked"}),
+            400,
+            "bad_request",
+            "OAuth token refresh rejected (400). Please re-authenticate.",
+        ),
+        (
+            httpx.Response(503, text="service unavailable"),
+            502,
+            "bad_request",
+            "OAuth token refresh rejected (503). Please re-authenticate.",
+        ),
+        (
+            httpx.Response(200, text="<html>bad</html>"),
+            502,
+            "acp_upstream_error",
+            "Invalid JSON from OAuth token refresh endpoint.",
+        ),
+        (
+            httpx.Response(200, json={"access_token": ""}),
+            502,
+            "acp_upstream_error",
+            "OAuth refresh response missing access_token.",
+        ),
+        (
+            httpx.Response(200, json="not-a-dict"),
+            502,
+            "acp_upstream_error",
+            "OAuth refresh response missing access_token.",
+        ),
+    ],
+)
+async def test_mcp_oauth_refresh_token_endpoint_errors(
+    sandbox: SandboxEnv,
+    response: httpx.Response,
+    expected_status: int,
+    expected_code: str,
+    expected_message: str,
+) -> None:
+    _write_mcp_server_entry(sandbox, "err-refresh", "https://mcp.example.test/api/mcp")
+    _seed_stored_oauth_record(sandbox, "err-refresh")
+    transport = httpx.MockTransport(lambda _req: response)
+    manager = McpOAuthManager(
+        GatewayConfig.from_env(),
+        http_client_factory=lambda: httpx.AsyncClient(transport=transport),
+    )
+
+    with pytest.raises(GatewayError) as exc_info:
+        await manager.refresh_oauth("err-refresh")
+
+    assert exc_info.value.status == expected_status
+    assert exc_info.value.code == expected_code
+    assert exc_info.value.message == expected_message
+
+
+async def test_mcp_oauth_refresh_http_error_and_fallbacks(sandbox: SandboxEnv) -> None:
+    def _raise_http_error(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out Bearer secret_ref_tok_456", request=request)
+
+    _write_mcp_server_entry(sandbox, "ref-fallback", "https://mcp.example.test/api/mcp")
+    _seed_stored_oauth_record(
+        sandbox,
+        "ref-fallback",
+        refresh_token="stored_refresh_tok_abc",
+        scope="mcp:read mcp:write",
+    )
+    err_manager = McpOAuthManager(
+        GatewayConfig.from_env(),
+        http_client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(_raise_http_error)),
+    )
+    with pytest.raises(GatewayError) as exc_info:
+        await err_manager.refresh_oauth("ref-fallback")
+    assert exc_info.value.status == 502
+    assert exc_info.value.code == "acp_upstream_error"
+    assert exc_info.value.message.startswith("OAuth token refresh failed:")
+    assert "secret_ref_tok_456" not in exc_info.value.message
+
+    # When token endpoint omits refresh_token and scope (or returns whitespace) on HTTP 201,
+    # stored refresh_token and scope are preserved.
+    ok_transport = httpx.MockTransport(
+        lambda _req: httpx.Response(
+            201,
+            json={
+                "access_token": "refreshed_access_tok_201",
+                "refresh_token": "   ",
+            },
+        )
+    )
+    ok_manager = McpOAuthManager(
+        GatewayConfig.from_env(),
+        http_client_factory=lambda: httpx.AsyncClient(transport=ok_transport),
+    )
+    result = await ok_manager.refresh_oauth("ref-fallback")
+
+    assert result["authenticated"] is True
+    assert result["has_refresh_token"] is True
+    assert result["scope"] == "mcp:read mcp:write"
+
+    on_disk_cfg = json.loads((sandbox.gemini_dir / "config" / "mcp_config.json").read_text(encoding="utf-8"))
+    assert on_disk_cfg["mcpServers"]["ref-fallback"]["headers"]["Authorization"] == "Bearer refreshed_access_tok_201"
+    on_disk_state = json.loads((sandbox.config_dir / "mcp_oauth_state.json").read_text(encoding="utf-8"))
+    assert on_disk_state["ref-fallback"]["refresh_token"] == "stored_refresh_tok_abc"
+    assert on_disk_state["ref-fallback"]["scope"] == "mcp:read mcp:write"
+
 

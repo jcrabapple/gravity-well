@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatRelativeTime, formatReminderTarget } from '../utils/format';
 import { IconButton } from './IconButton';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 
 export interface QuickNote {
   id: string;
@@ -131,13 +132,21 @@ export function QuickNotesDrawer({
     : notes;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 flex justify-end">
-      <div className="w-full max-w-md h-full bg-stratum-base border-l border-hairline flex flex-col">
-        <div className="px-4 py-3.5 border-b border-hairline flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-signal-amber" />
-            <h2 className="text-sm font-semibold text-ink-primary">Quick Notes &amp; Reminders</h2>
-          </div>
+    <AccessibleDialog
+      onClose={onClose}
+      variant="drawer"
+      backdropClassName="fixed inset-0 z-50 bg-black/65 flex justify-end"
+      panelClassName="w-full max-w-md h-full bg-stratum-base border-l border-hairline flex flex-col"
+    >
+      {({ titleId }) => (
+        <>
+          <div className="px-4 py-3.5 border-b border-hairline flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-signal-amber" />
+              <h2 id={titleId} className="text-sm font-semibold text-ink-primary">
+                Quick Notes &amp; Reminders
+              </h2>
+            </div>
           <IconButton
             size="md"
             onClick={onClose}
@@ -325,7 +334,8 @@ export function QuickNotesDrawer({
             })
           )}
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }
