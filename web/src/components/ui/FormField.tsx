@@ -49,7 +49,7 @@ export function FormField({
     ...(required ? { 'aria-required': true as const } : {}),
   };
 
-  if (hideLabel && !hint && !error && !className && !labelAction) {
+  if (hideLabel && !className && !labelAction && hint === undefined && error === undefined) {
     return (
       <>
         <label htmlFor={inputId} className="sr-only">

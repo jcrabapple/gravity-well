@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, Loader2, Radio, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Radio, ShieldCheck, X, XCircle } from 'lucide-react';
 import { GatewayApiError, GatewayClient, storeToken } from '../api/client';
 import type { GatewayCapabilities, HealthResponse, InfoResponse } from '../api/types';
 import { verifyWsPreflight, type WsHelloFrame } from '../api/ws';
@@ -17,6 +17,8 @@ interface LegStatus {
 
 interface OnboardingScreenProps {
   onConnected: (token: string, info: InfoResponse, health: HealthResponse) => void;
+  authNotice?: string | null;
+  onDismissAuthNotice?: () => void;
 }
 
 const CAPABILITY_CHIPS: Array<{ key: keyof GatewayCapabilities; label: string; unavailable?: string }> = [
@@ -28,7 +30,7 @@ const CAPABILITY_CHIPS: Array<{ key: keyof GatewayCapabilities; label: string; u
   { key: 'actions', label: 'Actions' },
 ];
 
-export function OnboardingScreen({ onConnected }: OnboardingScreenProps) {
+export function OnboardingScreen({ onConnected, authNotice, onDismissAuthNotice }: OnboardingScreenProps) {
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -158,6 +160,28 @@ export function OnboardingScreen({ onConnected }: OnboardingScreenProps) {
             </p>
           </div>
         </div>
+
+        {authNotice && (
+          <div
+            role="alert"
+            className="rounded-xl bg-signal-crimson-dim border border-signal-crimson/40 px-3.5 py-2.5 flex items-start justify-between gap-2.5 text-xs text-signal-crimson"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">{authNotice}</p>
+            </div>
+            {onDismissAuthNotice && (
+              <button
+                type="button"
+                onClick={onDismissAuthNotice}
+                aria-label="Dismiss notice"
+                className="shrink-0 p-0.5 rounded hover:bg-signal-crimson/15 text-signal-crimson"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         <form onSubmit={runPreflight} className="space-y-4">
           <FormField

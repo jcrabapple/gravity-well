@@ -44,7 +44,7 @@ function createMockClient(overrides: Record<string, unknown> = {}): GatewayClien
     createSession: vi.fn().mockResolvedValue({}),
     createActionJob: vi.fn().mockResolvedValue({}),
     updateActionJob: vi.fn().mockResolvedValue({}),
-    listActionJobs: vi.fn().mockResolvedValue({ jobs: [] }),
+    listActionJobs: vi.fn().mockResolvedValue({ items: [] }),
     listActionRuns: vi.fn().mockResolvedValue({ items: [], runs: [], total: 0 }),
     getActionIssues: vi.fn().mockResolvedValue({ failed_runs: [], stale_jobs: [] }),
     getActionSummary: vi.fn().mockResolvedValue({
@@ -72,13 +72,13 @@ function createMockClient(overrides: Record<string, unknown> = {}): GatewayClien
     }),
     patchCliSettings: vi.fn().mockResolvedValue({}),
     patchSettings: vi.fn().mockResolvedValue({}),
-    listMcpServers: vi.fn().mockResolvedValue({ servers: [] }),
-    listPlugins: vi.fn().mockResolvedValue({ plugins: [] }),
-    listSkills: vi.fn().mockResolvedValue({ skills: [] }),
-    listRules: vi.fn().mockResolvedValue({ rules: [] }),
-    listProjects: vi.fn().mockResolvedValue({ projects: [] }),
-    listHooks: vi.fn().mockResolvedValue({ hooks: [] }),
-    listPermissionRules: vi.fn().mockResolvedValue({ rules: [] }),
+    listMcpServers: vi.fn().mockResolvedValue({ items: [] }),
+    listPlugins: vi.fn().mockResolvedValue({ items: [] }),
+    listSkills: vi.fn().mockResolvedValue({ items: [] }),
+    listRules: vi.fn().mockResolvedValue({ items: [] }),
+    listProjects: vi.fn().mockResolvedValue({ items: [] }),
+    listHooks: vi.fn().mockResolvedValue({ items: [] }),
+    listPermissionRules: vi.fn().mockResolvedValue({ items: [] }),
     getUsage: vi.fn().mockResolvedValue({
       available: true,
       five_hour_remaining_pct: 85,
@@ -100,7 +100,7 @@ function createMockClient(overrides: Record<string, unknown> = {}): GatewayClien
       external_sessions: [],
       remote_control: {
         available: true,
-        running: false,
+        active: false,
         instance_name: '',
         url: null,
         pid: null,
@@ -112,10 +112,10 @@ function createMockClient(overrides: Record<string, unknown> = {}): GatewayClien
       path: '/var/log/gateway.log',
     }),
     listBundles: vi.fn().mockResolvedValue({
-      bundles: [],
+      items: [],
       installed_ids: [],
     }),
-    getSessionGitStatus: vi.fn().mockResolvedValue({
+    getGitChanges: vi.fn().mockResolvedValue({
       available: true,
       branch: 'main',
       clean: false,
@@ -125,7 +125,7 @@ function createMockClient(overrides: Record<string, unknown> = {}): GatewayClien
       ahead: 0,
       behind: 0,
     }),
-    searchSessionCode: vi.fn().mockResolvedValue({ matches: [], truncated: false }),
+    searchWorkspaceCode: vi.fn().mockResolvedValue({ items: [], matches: [], truncated: false }),
     askBtw: vi.fn().mockResolvedValue({ answer: 'ok' }),
     submitPrompt: vi.fn().mockResolvedValue({ status: 'ok' }),
     ...overrides,
@@ -665,7 +665,18 @@ describe('Accessible form labeling across modals and views', () => {
     const regionsGroup = screen.getByRole('group', { name: /regions/i });
     expect(within(regionsGroup).getByRole('button', { name: 'us-east' })).toHaveAttribute('aria-pressed', 'false');
 
-    // Empty required field shows inline error + aria-invalid + aria-describedby
+    // No premature role="alert" error storm on initial mount
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(serviceInput).not.toHaveAttribute('aria-invalid');
+
+    // Boolean checkbox text label toggles the checkbox when clicked
+    const dryRunCheckbox = screen.getByLabelText(/dry run/i) as HTMLInputElement;
+    expect(dryRunCheckbox.checked).toBe(false);
+    fireEvent.click(screen.getByText('Disabled (false)'));
+    expect(dryRunCheckbox.checked).toBe(true);
+
+    // Blurring an empty required field shows inline error + aria-invalid + aria-describedby
+    fireEvent.blur(serviceInput);
     expect(serviceInput).toHaveAttribute('aria-invalid', 'true');
     const serviceDesc = serviceInput.getAttribute('aria-describedby') ?? '';
     const serviceErr = document.getElementById(serviceDesc);
@@ -678,9 +689,9 @@ describe('Accessible form labeling across modals and views', () => {
     const portErr = document.getElementById(portDesc);
     expect(portErr).toHaveTextContent(/enter a whole number/i);
 
-    // Multi-choice group with 1 of minItems=2 selected exposes error on fieldset
+    // Multi-choice group with 1 of minItems=2 selected exposes error via aria-describedby (no invalid aria-invalid on fieldset)
     fireEvent.click(within(regionsGroup).getByRole('button', { name: 'us-east' }));
-    expect(regionsGroup).toHaveAttribute('aria-invalid', 'true');
+    expect(regionsGroup).not.toHaveAttribute('aria-invalid');
     const regionsDesc = regionsGroup.getAttribute('aria-describedby') ?? '';
     const regionsErr = document.getElementById(regionsDesc);
     expect(regionsErr).toHaveTextContent(/select at least 2 options/i);

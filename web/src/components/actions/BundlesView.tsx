@@ -30,7 +30,7 @@ import {
 } from '../../utils/agentVisuals';
 import { describeCronExpression } from '../../utils/format';
 import { IconButton } from '../IconButton';
-import { ConfirmDialog } from '../ConfirmDialog';
+import { useConfirmDialog } from '../ConfirmDialog';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 interface BundlesViewProps {
@@ -432,12 +432,7 @@ export function BundlesView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const [packOpen, setPackOpen] = useState(false);
-  const [confirmState, setConfirmState] = useState<{
-    title: string;
-    message: string;
-    confirmLabel: string;
-    run: () => Promise<void>;
-  } | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   async function loadBundles() {
     setLoading(true);
@@ -527,12 +522,12 @@ export function BundlesView({
   }
 
   function handleRemove(bundle: WorkflowBundle) {
-    setConfirmState({
+    confirm({
       title: 'Remove Bundle Items',
       message: `Remove installed items belonging to "${bundle.name}"?`,
       confirmLabel: 'Remove',
-      run: async () => {
-        setConfirmState(null);
+      destructive: true,
+      onConfirm: async () => {
         setBusyId(bundle.id);
         setToast(null);
         try {
@@ -564,12 +559,12 @@ export function BundlesView({
   }
 
   function handleDeleteCustom(bundle: WorkflowBundle) {
-    setConfirmState({
+    confirm({
       title: 'Delete Custom Bundle',
       message: `Delete custom bundle definition "${bundle.name}"?`,
       confirmLabel: 'Delete',
-      run: async () => {
-        setConfirmState(null);
+      destructive: true,
+      onConfirm: async () => {
         setBusyId(bundle.id);
         try {
           await client.deleteCustomBundle(bundle.id);
@@ -1036,16 +1031,7 @@ export function BundlesView({
         />
       )}
 
-      {confirmState && (
-        <ConfirmDialog
-          title={confirmState.title}
-          message={confirmState.message}
-          confirmLabel={confirmState.confirmLabel}
-          destructive
-          onConfirm={() => void confirmState.run()}
-          onCancel={() => setConfirmState(null)}
-        />
-      )}
+      {confirmDialog}
     </div>
   );
 }
