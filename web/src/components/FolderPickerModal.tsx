@@ -14,6 +14,7 @@ import type { GatewayClient } from '../api/client';
 import type { DirectoryListResponse } from '../api/types';
 import { pathBasename } from '../utils/format';
 import { IconButton } from './IconButton';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 
 interface FolderPickerModalProps {
   client: GatewayClient;
@@ -73,11 +74,19 @@ export function FolderPickerModal({
   const currentPath = dirList?.path || initialPath || '';
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-2xl bg-stratum-base border border-hairline overflow-hidden">
-        <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-ink-primary truncate">{title}</h3>
+    <AccessibleDialog
+      onClose={onClose}
+      variant="modal"
+      backdropClassName="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4"
+      panelClassName="w-full max-w-lg max-h-[82vh] flex flex-col rounded-2xl bg-stratum-base border border-hairline overflow-hidden"
+    >
+      {({ titleId }) => (
+        <>
+          <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 id={titleId} className="text-sm font-semibold text-ink-primary truncate">
+                {title}
+              </h3>
             {currentPath && (
               <p className="text-[11px] font-mono text-ink-muted truncate">{currentPath}</p>
             )}
@@ -240,7 +249,8 @@ export function FolderPickerModal({
             <Check className="w-3.5 h-3.5" /> Select &ldquo;{pathBasename(currentPath)}&rdquo;
           </button>
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }

@@ -33,6 +33,7 @@ import { formatBytes, formatRelativeTime } from '../utils/format';
 import { useConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 import { MarkdownMessage } from './MarkdownMessage';
 
 export type ToolTab = 'git' | 'search' | 'btw' | 'subagents' | 'artifacts';
@@ -307,8 +308,14 @@ export function SessionToolsDrawer({
   }, [artifacts]);
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/60 flex justify-end">
-      <div className="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col">
+    <>
+      <AccessibleDialog
+        onClose={onClose}
+        variant="drawer"
+        ariaLabel="Session Tools"
+        backdropClassName="fixed inset-0 z-40 bg-black/60 flex justify-end"
+        panelClassName="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-hairline">
           <div className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 overflow-x-auto">
@@ -1078,9 +1085,9 @@ export function SessionToolsDrawer({
             </div>
           )}
         </div>
-      </div>
+      </AccessibleDialog>
 
       {gitConfirmDialog}
-    </div>
+    </>
   );
 }

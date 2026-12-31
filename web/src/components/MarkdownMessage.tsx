@@ -16,7 +16,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
-import { Check, Code2, Copy, Eye, WrapText } from 'lucide-react';
+import { Check, Code2, Copy, WrapText } from 'lucide-react';
 import {
   getAppThemeOption,
   getCurrentDocumentTheme,
@@ -72,6 +72,87 @@ function setCachedMermaidSvg(themeId: AppThemeId, code: string, svg: string): vo
 export function _resetMermaidCacheForTest(): void {
   mermaidSvgCache.clear();
   lastMermaidThemeId = null;
+}
+
+const MERMAID_DIAGRAM_LABELS: Record<string, string> = {
+  flowchart: 'Mermaid flowchart diagram',
+  graph: 'Mermaid flowchart diagram',
+  sequencediagram: 'Mermaid sequence diagram',
+  classdiagram: 'Mermaid class diagram',
+  'classdiagram-v2': 'Mermaid class diagram',
+  statediagram: 'Mermaid state diagram',
+  'statediagram-v2': 'Mermaid state diagram',
+  erdiagram: 'Mermaid entity relationship diagram',
+  gantt: 'Mermaid Gantt chart',
+  pie: 'Mermaid pie chart',
+  journey: 'Mermaid user journey diagram',
+  gitgraph: 'Mermaid git graph',
+  mindmap: 'Mermaid mindmap',
+  timeline: 'Mermaid timeline',
+  quadrantchart: 'Mermaid quadrant chart',
+  requirementdiagram: 'Mermaid requirement diagram',
+  c4context: 'Mermaid C4 diagram',
+  c4container: 'Mermaid C4 diagram',
+  c4component: 'Mermaid C4 diagram',
+  c4dynamic: 'Mermaid C4 diagram',
+  c4deployment: 'Mermaid C4 diagram',
+  'sankey-beta': 'Mermaid Sankey diagram',
+  'xychart-beta': 'Mermaid XY chart',
+  'block-beta': 'Mermaid block diagram',
+  'packet-beta': 'Mermaid packet diagram',
+  kanban: 'Mermaid kanban board',
+  'architecture-beta': 'Mermaid architecture diagram',
+  zenuml: 'Mermaid ZenUML diagram',
+  'radar-beta': 'Mermaid radar chart',
+  'treemap-beta': 'Mermaid treemap',
+};
+
+function decodeBasicHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+/**
+ * Derives a concise accessible label for a Mermaid diagram from `accTitle:`,
+ * an existing SVG `<title>` element, or the Mermaid diagram type keyword,
+ * falling back to `"Mermaid diagram"`.
+ */
+export function getMermaidAccessibleLabel(code: string, svg?: string | null): string {
+  const accTitleMatch = code.match(/^\s*accTitle\s*:\s*(.+)$/im);
+  const accTitle = accTitleMatch?.[1]?.trim();
+  if (accTitle) {
+    return accTitle;
+  }
+
+  if (svg) {
+    const svgTitleMatch = svg.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+    const svgTitle = svgTitleMatch?.[1]
+      ? decodeBasicHtmlEntities(svgTitleMatch[1]).replace(/\s+/g, ' ').trim()
+      : '';
+    if (svgTitle) {
+      return svgTitle;
+    }
+  }
+
+  const withoutFrontmatter = code.replace(/^\s*---\r?\n[\s\S]*?\r?\n---\s*(?:\r?\n|$)/, '');
+  const withoutMultilineAccDescr = withoutFrontmatter.replace(/^\s*accDescr\s*\{[\s\S]*?\}/gim, '');
+  for (const rawLine of withoutMultilineAccDescr.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('%%') || /^acc(?:Title|Descr)\b/i.test(line)) {
+      continue;
+    }
+    const token = line.split(/[\s:(;{]/, 1)[0]?.toLowerCase();
+    if (token && MERMAID_DIAGRAM_LABELS[token]) {
+      return MERMAID_DIAGRAM_LABELS[token];
+    }
+    break;
+  }
+
+  return 'Mermaid diagram';
 }
 
 function FencedBlockShell({
@@ -140,11 +221,11 @@ function FencedBlockShell({
           >
             {copied ? (
               <>
-                <Check className="w-3 h-3 text-signal-emerald" /> Copied
+                <Check className="w-3 h-3 text-signal-emerald" aria-hidden="true" /> Copied
               </>
             ) : (
               <>
-                <Copy className="w-3 h-3" /> Copy
+                <Copy className="w-3 h-3" aria-hidden="true" /> Copy
               </>
             )}
           </button>
@@ -157,28 +238,21 @@ function FencedBlockShell({
 
 function SourcePreviewToggle({
   showSource,
-  previewLabel,
   onToggle,
 }: {
   showSource: boolean;
-  previewLabel: string;
   onToggle: () => void;
 }) {
   return (
     <button
       type="button"
+      aria-pressed={showSource}
       onClick={onToggle}
-      className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
+      className={`inline-flex items-center gap-1 text-[11px] font-mono ${
+        showSource ? 'text-signal-cyan' : 'text-ink-secondary hover:text-ink-primary'
+      }`}
     >
-      {showSource ? (
-        <>
-          <Eye className="w-3 h-3" /> {previewLabel}
-        </>
-      ) : (
-        <>
-          <Code2 className="w-3 h-3" /> Source
-        </>
-      )}
+      <Code2 className="w-3 h-3" aria-hidden="true" /> Source
     </button>
   );
 }
@@ -253,6 +327,7 @@ function MermaidDiagramBlock({
   }, [code, isStreaming, showSource, reactId, themeId]);
 
   const displayingSource = isStreaming || showSource || !svg;
+  const diagramLabel = useMemo(() => getMermaidAccessibleLabel(code, svg), [code, svg]);
 
   return (
     <FencedBlockShell
@@ -264,7 +339,6 @@ function MermaidDiagramBlock({
         !isStreaming && svg ? (
           <SourcePreviewToggle
             showSource={showSource}
-            previewLabel="Diagram"
             onToggle={() => setShowSource((v) => !v)}
           />
         ) : undefined
@@ -283,6 +357,8 @@ function MermaidDiagramBlock({
         </div>
       ) : (
         <div
+          role="img"
+          aria-label={diagramLabel}
           className="p-3 overflow-x-auto flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
           dangerouslySetInnerHTML={{ __html: svg }}
         />
@@ -310,12 +386,13 @@ function CodeBlock({
       actions={
         <button
           type="button"
+          aria-pressed={wrapped}
           onClick={() => setWrapped((v) => !v)}
           className={`inline-flex items-center gap-1 text-[11px] font-mono ${
             wrapped ? 'text-signal-cyan' : 'text-ink-secondary hover:text-ink-primary'
           }`}
         >
-          <WrapText className="w-3 h-3" /> {wrapped ? 'Unwrap' : 'Wrap'}
+          <WrapText className="w-3 h-3" aria-hidden="true" /> Wrap
         </button>
       }
     >
@@ -364,7 +441,6 @@ function KatexMathBlock({
         !isStreaming && renderedHtml ? (
           <SourcePreviewToggle
             showSource={showSource}
-            previewLabel="Rendered"
             onToggle={() => setShowSource((v) => !v)}
           />
         ) : undefined
@@ -496,6 +572,25 @@ const MARKDOWN_COMPONENTS: Components = {
       <a href={safeHref} target="_blank" rel="noopener noreferrer" {...props}>
         {children as ReactNode}
       </a>
+    );
+  },
+  table({ children, node: _node, ...props }) {
+    return (
+      <div
+        className="overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-signal-cyan/60"
+        role="region"
+        aria-label="Table"
+        tabIndex={0}
+      >
+        <table {...props}>{children as ReactNode}</table>
+      </div>
+    );
+  },
+  th({ children, scope, node: _node, ...props }) {
+    return (
+      <th scope={scope ?? 'col'} {...props}>
+        {children as ReactNode}
+      </th>
     );
   },
   pre({ children }) {

@@ -276,12 +276,6 @@ data class SubmitPromptResponse(
 )
 
 @Serializable
-data class EnqueueRequest(
-    val text: String,
-    @SerialName("attachment_ids") val attachmentIds: List<String> = emptyList(),
-)
-
-@Serializable
 data class EditQueueItemRequest(
     val text: String,
 )

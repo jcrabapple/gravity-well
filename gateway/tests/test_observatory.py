@@ -31,6 +31,9 @@ def _install_observatory_agy_shim(sandbox: SandboxEnv, tmp_path: Path) -> tuple[
                 "remote_name": None,
                 "usage_calls": 0,
                 "usage_fail": False,
+                "credits_calls": 0,
+                "credits_fail": False,
+                "credits_invalid_json": False,
             }
         ),
         encoding="utf-8",
@@ -101,6 +104,29 @@ if argv == ["-p", "/usage", "--output-format", "json"]:
                         ],
                     }}
                 ],
+            }},
+        }},
+    }}
+    print(json.dumps(payload))
+    sys.exit(0)
+
+if argv == ["-p", "/credits", "--output-format", "json"]:
+    st["credits_calls"] = int(st.get("credits_calls", 0)) + 1
+    STATE.write_text(json.dumps(st), encoding="utf-8")
+    if st.get("credits_fail"):
+        sys.stderr.write("upstream credits error\\n")
+        sys.exit(1)
+    if st.get("credits_invalid_json"):
+        print("not valid json")
+        sys.exit(0)
+    payload = {{
+        "conversation_id": "",
+        "status": "SUCCESS",
+        "command": {{
+            "name": "credits",
+            "data": {{
+                "remaining_credits": 420,
+                "upgrade_uri": "https://example.invalid/upgrade",
             }},
         }},
     }}
@@ -197,6 +223,81 @@ def test_observatory_usage_ttl_cache_and_refresh_bypass(
         r5 = tc.get("/api/observatory/usage?refresh=true", headers=auth_headers)
         assert r5.status_code == 502
         assert r5.json()["error"]["code"] == "acp_upstream_error"
+
+
+def test_observatory_credits_ttl_cache_refresh_and_stale_fallback(
+    sandbox: SandboxEnv,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    trace_file, state_file = _install_observatory_agy_shim(sandbox, tmp_path)
+    app = create_app(config=GatewayConfig.from_env())
+
+    with TestClient(app) as tc:
+        # Requires auth
+        assert tc.get("/api/observatory/credits").status_code == 401
+
+        # Upstream error with no prior cache returns 502
+        st = json.loads(state_file.read_text(encoding="utf-8"))
+        st["credits_fail"] = True
+        state_file.write_text(json.dumps(st), encoding="utf-8")
+        r_err = tc.get("/api/observatory/credits", headers=auth_headers)
+        assert r_err.status_code == 502
+        assert r_err.json()["error"]["code"] == "acp_upstream_error"
+
+        # Restore upstream and populate cache
+        st["credits_fail"] = False
+        state_file.write_text(json.dumps(st), encoding="utf-8")
+        r1 = tc.get("/api/observatory/credits", headers=auth_headers)
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["status"] == "SUCCESS"
+        assert d1["remaining_credits"] == 420
+        assert d1["upgrade_uri"] == "https://example.invalid/upgrade"
+        assert d1["stale"] is False
+        assert isinstance(d1["cached_at"], str) and d1["cached_at"]
+
+        # Second call hits TTL cache (no new `agy -p /credits` invocation)
+        r2 = tc.get("/api/observatory/credits", headers=auth_headers)
+        assert r2.status_code == 200
+        assert r2.json()["cached_at"] == d1["cached_at"]
+        assert r2.json()["stale"] is False
+        credits_traces = [t for t in _read_trace(trace_file) if t["argv"][:2] == ["-p", "/credits"]]
+        assert len(credits_traces) == 2  # initial failed call + first successful call
+
+        # refresh=true bypasses TTL cache
+        r3 = tc.get("/api/observatory/credits?refresh=true", headers=auth_headers)
+        assert r3.status_code == 200
+        credits_traces_after = [t for t in _read_trace(trace_file) if t["argv"][:2] == ["-p", "/credits"]]
+        assert len(credits_traces_after) == 3
+
+        # When cache expires and upstream fails on refresh=false, serves stale cache; refresh=true errors 502
+        app.state.observatory._usage_ttl = 0.0
+        st["credits_fail"] = True
+        state_file.write_text(json.dumps(st), encoding="utf-8")
+
+        r4 = tc.get("/api/observatory/credits", headers=auth_headers)
+        assert r4.status_code == 200
+        assert r4.json()["stale"] is True
+        assert r4.json()["remaining_credits"] == 420
+        assert app.state.observatory._credits_cache["stale"] is False
+
+        r5 = tc.get("/api/observatory/credits?refresh=true", headers=auth_headers)
+        assert r5.status_code == 502
+        assert r5.json()["error"]["code"] == "acp_upstream_error"
+
+        # Invalid JSON also falls back to stale cache on refresh=false and 502s on refresh=true
+        st["credits_fail"] = False
+        st["credits_invalid_json"] = True
+        state_file.write_text(json.dumps(st), encoding="utf-8")
+
+        r6 = tc.get("/api/observatory/credits", headers=auth_headers)
+        assert r6.status_code == 200
+        assert r6.json()["stale"] is True
+
+        r7 = tc.get("/api/observatory/credits?refresh=true", headers=auth_headers)
+        assert r7.status_code == 502
+        assert r7.json()["error"]["code"] == "acp_upstream_error"
 
 
 def test_observatory_status_vitals_presence_radar_ignores_stale_locks(
