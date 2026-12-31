@@ -48,6 +48,9 @@ export function ActionMenu({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const pendingFocusEdgeRef = useRef<'first' | 'last'>('first');
+  const prevOpenRef = useRef(false);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -88,14 +91,33 @@ export function ActionMenu({
     [items]
   );
 
-  // Move focus into the menu when opened
+  // Move focus into the menu only on the false -> true open transition
   useEffect(() => {
-    if (!open) return;
-    const targetIdx = findEdgeEnabled(pendingFocusEdgeRef.current === 'last');
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
+    const currentItems = itemsRef.current;
+    const fromEnd = pendingFocusEdgeRef.current === 'last';
+    let targetIdx = -1;
+    if (fromEnd) {
+      for (let i = currentItems.length - 1; i >= 0; i--) {
+        if (!currentItems[i]?.disabled) {
+          targetIdx = i;
+          break;
+        }
+      }
+    } else {
+      for (let i = 0; i < currentItems.length; i++) {
+        if (!currentItems[i]?.disabled) {
+          targetIdx = i;
+          break;
+        }
+      }
+    }
     if (targetIdx !== -1) {
       itemRefs.current[targetIdx]?.focus();
     }
-  }, [open, findEdgeEnabled]);
+  }, [open]);
 
   // Outside pointer-down dismissal
   useEffect(() => {
@@ -130,6 +152,7 @@ export function ActionMenu({
       setOpen(true);
     } else if (e.key === 'Escape' && open) {
       e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
     }
   }
@@ -153,6 +176,7 @@ export function ActionMenu({
       if (last !== -1) itemRefs.current[last]?.focus();
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
     } else if (e.key === 'Tab') {
@@ -186,6 +210,7 @@ export function ActionMenu({
               onClick={(e) => {
                 if (stopPropagation) e.stopPropagation();
                 if (item.disabled) return;
+                triggerRef.current?.focus();
                 setOpen(false);
                 item.onSelect();
               }}

@@ -172,6 +172,50 @@ describe('ActionMenu primitive', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside target' }));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('does not reset focus to first item on parent re-render and restores focus to trigger on item select', () => {
+    const onRename = vi.fn();
+    const onDelete = vi.fn();
+
+    function ReRenderHarness({ tick }: { tick: number }) {
+      // Fresh items array on every render mimics SessionsPanel live updates
+      const items = [
+        { id: 'rename', label: `Rename (${tick})`, onSelect: onRename },
+        { id: 'delete', label: 'Delete', onSelect: onDelete },
+      ];
+      return (
+        <ActionMenu
+          menuLabel="Live actions"
+          items={items}
+          renderTrigger={(props) => (
+            <button type="button" {...props}>
+              Open live menu
+            </button>
+          )}
+        />
+      );
+    }
+
+    const { rerender } = render(<ReRenderHarness tick={1} />);
+    const trigger = screen.getByRole('button', { name: 'Open live menu' });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const renameItem = screen.getByRole('menuitem', { name: 'Rename (1)' });
+    const deleteItem = screen.getByRole('menuitem', { name: 'Delete' });
+    expect(document.activeElement).toBe(renameItem);
+
+    fireEvent.keyDown(renameItem, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(deleteItem);
+
+    // Re-render with brand-new items array while open -> focus stays on Delete
+    rerender(<ReRenderHarness tick={2} />);
+    expect(document.activeElement).toBe(deleteItem);
+
+    // Selecting an item closes menu, restores focus to trigger, and calls onSelect
+    fireEvent.click(deleteItem);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Integrated ARIA states across views', () => {
@@ -288,8 +332,8 @@ describe('Integrated ARIA states across views', () => {
     expect(screen.getByRole('tabpanel', { name: 'Report' })).toBeInTheDocument();
 
     const toolsClient = {
-      getGitStatus: vi.fn().mockResolvedValue({ is_git_repo: true, branch: 'main', files: [] }),
-      searchWorkspace: vi.fn().mockResolvedValue({ hits: [] }),
+      getGitChanges: vi.fn().mockResolvedValue({ is_git_repo: true, branch: 'main', files: [] }),
+      searchWorkspaceCode: vi.fn().mockResolvedValue({ items: [], matches: [] }),
       listSubagents: vi.fn().mockResolvedValue({ items: [] }),
       listArtifacts: vi.fn().mockResolvedValue({ items: [] }),
     } as unknown as GatewayClient;
@@ -354,7 +398,7 @@ describe('Integrated ARIA states across views', () => {
       }),
       getCredits: vi.fn().mockResolvedValue(null),
       getObservatoryStatus: vi.fn().mockResolvedValue(null),
-      getLogs: vi.fn().mockResolvedValue({ lines: [], file: 'cli.log' }),
+      getObservatoryLogs: vi.fn().mockResolvedValue({ lines: [], file: 'cli.log' }),
     } as unknown as GatewayClient;
 
     render(<StatusView client={statusClient} hostname="devbox" agyVersion="1.0.0" />);
@@ -505,22 +549,25 @@ describe('Integrated ARIA states across views', () => {
 
     // Autocomplete listbox with ArrowDown, Enter selection (no submit), Escape dismissal, and normal Enter submit
     const textarea = screen.getByPlaceholderText(/Message Antigravity/i) as HTMLTextAreaElement;
-    expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    expect(textarea).not.toHaveAttribute('aria-expanded');
+    expect(textarea).not.toHaveAttribute('aria-activedescendant');
 
     fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } });
     const listbox = await screen.findByRole('listbox', { name: 'Slash commands' });
-    expect(textarea).toHaveAttribute('aria-expanded', 'true');
     expect(textarea).toHaveAttribute('aria-controls', listbox.id);
+    expect(textarea).not.toHaveAttribute('aria-expanded');
+    expect(textarea).not.toHaveAttribute('aria-activedescendant');
 
     const options = within(listbox).getAllByRole('option');
     expect(options.length).toBeGreaterThan(1);
     expect(options[0]).toHaveAttribute('aria-selected', 'true');
-    expect(textarea).toHaveAttribute('aria-activedescendant', options[0].id);
+    const liveStatus = screen.getByRole('status');
+    expect(liveStatus).toHaveTextContent(`1 of ${options.length}`);
 
-    // ArrowDown highlights second option
+    // ArrowDown highlights second option and updates live region announcement
     fireEvent.keyDown(textarea, { key: 'ArrowDown' });
     expect(options[1]).toHaveAttribute('aria-selected', 'true');
-    expect(textarea).toHaveAttribute('aria-activedescendant', options[1].id);
+    expect(liveStatus).toHaveTextContent(`2 of ${options.length}`);
 
     // Enter selects highlighted option without submitting message
     fireEvent.keyDown(textarea, { key: 'Enter' });

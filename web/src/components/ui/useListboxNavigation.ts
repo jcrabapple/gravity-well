@@ -7,6 +7,7 @@ export interface UseListboxNavigationOptions {
   onSelect: (index: number) => void;
   onClose: () => void;
   idPrefix?: string;
+  resetKey?: string;
 }
 
 export interface UseListboxNavigationResult {
@@ -24,13 +25,18 @@ export function useListboxNavigation({
   onSelect,
   onClose,
   idPrefix,
+  resetKey,
 }: UseListboxNavigationOptions): UseListboxNavigationResult {
   const autoId = useId();
   const prefix = idPrefix ?? autoId;
   const listboxId = `${prefix}-listbox`;
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // Reset highlight to first item whenever the popup opens or item count changes
+  // Reset highlight to first item whenever the popup opens, query changes, or item count drops
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [isOpen, resetKey]);
+
   useEffect(() => {
     if (!isOpen || itemCount === 0) {
       setActiveIndex(0);
@@ -48,9 +54,19 @@ export function useListboxNavigation({
   const activeDescendantId =
     isOpen && clampedIndex >= 0 ? getOptionId(clampedIndex) : undefined;
 
+  useEffect(() => {
+    if (!activeDescendantId || typeof document === 'undefined') return;
+    const el = document.getElementById(activeDescendantId);
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeDescendantId]);
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent): boolean => {
       if (!isOpen || itemCount <= 0) {
+        return false;
+      }
+
+      if (e.nativeEvent.isComposing || e.keyCode === 229) {
         return false;
       }
 
@@ -66,7 +82,7 @@ export function useListboxNavigation({
         return true;
       }
 
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         onSelect(clampedIndex >= 0 ? clampedIndex : 0);
         return true;
@@ -74,8 +90,14 @@ export function useListboxNavigation({
 
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
         return true;
+      }
+
+      if (e.key === 'Tab') {
+        onClose();
+        return false;
       }
 
       return false;

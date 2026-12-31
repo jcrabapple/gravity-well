@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { GatewayClient } from '../../api/client';
 import { formatModelFamilyLabel } from '../../utils/format';
+import { FormField } from '../ui/FormField';
 import type {
   AgentColorId,
   AgentIconId,
@@ -559,12 +560,10 @@ export function AgentStudioModal({
               </div>
 
               {scope === 'team' && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                      Team Repository Path
-                    </label>
-                    {!isEditingExisting && (
+                <FormField
+                  label="Team Repository Path"
+                  labelAction={
+                    !isEditingExisting ? (
                       <button
                         type="button"
                         onClick={() => setFolderTarget('project')}
@@ -572,85 +571,106 @@ export function AgentStudioModal({
                       >
                         <FolderOpen className="w-3 h-3" /> Browse
                       </button>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    readOnly={isEditingExisting}
-                    disabled={isEditingExisting}
-                    value={projectPath}
-                    onChange={(e) => setProjectPath(e.target.value)}
-                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary disabled:opacity-60"
-                  />
-                  {!isEditingExisting && availProjects.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {availProjects.slice(0, 6).map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => setProjectPath(p.path)}
-                          className="px-2 py-0.5 rounded-full bg-stratum-raised border border-hairline text-[10.5px] font-mono text-ink-secondary hover:text-signal-cyan"
-                        >
-                          {p.name}
-                        </button>
-                      ))}
-                    </div>
+                    ) : undefined
+                  }
+                >
+                  {(field) => (
+                    <>
+                      <input
+                        {...field}
+                        type="text"
+                        readOnly={isEditingExisting}
+                        disabled={isEditingExisting}
+                        value={projectPath}
+                        onChange={(e) => setProjectPath(e.target.value)}
+                        className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary disabled:opacity-60"
+                      />
+                      {!isEditingExisting && availProjects.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {availProjects.slice(0, 6).map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setProjectPath(p.path)}
+                              className="px-2 py-0.5 rounded-full bg-stratum-raised border border-hairline text-[10.5px] font-mono text-ink-secondary hover:text-signal-cyan"
+                            >
+                              {p.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
-                </div>
+                </FormField>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                    Display Name *
-                  </label>
+                <FormField label="Display Name" required className="space-y-1">
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => {
+                        setDisplayName(e.target.value);
+                        if (!isEditingExisting && !slugTouched) setSlug(toSlug(e.target.value));
+                      }}
+                      placeholder="Code Reviewer"
+                      className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label={
+                    <>
+                      Agent Slug {isEditingExisting && <span className="text-ink-muted">(locked)</span>}
+                    </>
+                  }
+                  required
+                  error={
+                    slug && !slugValid
+                      ? 'Use lowercase letters, numbers, hyphens, or underscores.'
+                      : null
+                  }
+                  className="space-y-1"
+                >
+                  {(field) => (
+                    <input
+                      {...field}
+                      type="text"
+                      readOnly={isEditingExisting}
+                      disabled={isEditingExisting}
+                      value={slug}
+                      onChange={(e) => {
+                        setSlug(e.target.value);
+                        setSlugTouched(true);
+                      }}
+                      placeholder="code-reviewer"
+                      className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 font-mono text-xs text-ink-primary disabled:opacity-60 ${
+                        slug && !slugValid ? 'border-signal-crimson' : 'border-hairline'
+                      }`}
+                    />
+                  )}
+                </FormField>
+              </div>
+
+              <FormField label="Short Description" className="space-y-1">
+                {(field) => (
                   <input
+                    {...field}
                     type="text"
-                    value={displayName}
-                    onChange={(e) => {
-                      setDisplayName(e.target.value);
-                      if (!isEditingExisting && !slugTouched) setSlug(toSlug(e.target.value));
-                    }}
-                    placeholder="Code Reviewer"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="One-sentence summary shown in pickers"
                     className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
                   />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                    Agent Slug * {isEditingExisting && <span className="text-ink-muted">(locked)</span>}
-                  </label>
-                  <input
-                    type="text"
-                    readOnly={isEditingExisting}
-                    disabled={isEditingExisting}
-                    value={slug}
-                    onChange={(e) => {
-                      setSlug(e.target.value);
-                      setSlugTouched(true);
-                    }}
-                    placeholder="code-reviewer"
-                    className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 font-mono text-xs text-ink-primary disabled:opacity-60 ${
-                      slug && !slugValid ? 'border-signal-crimson' : 'border-hairline'
-                    }`}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] font-mono uppercase text-ink-secondary">Short Description</label>
-                <input
-                  type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="One-sentence summary shown in pickers"
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
-                />
-              </div>
+                )}
+              </FormField>
 
               {/* 12 Icons */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-mono uppercase text-ink-secondary">Icon (12)</label>
-                <div role="group" aria-label="Agent icon" className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
+              <fieldset className="space-y-1.5 border-0 p-0 m-0 min-w-0">
+                <legend className="text-[11px] font-mono uppercase text-ink-secondary">Icon (12)</legend>
+                <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
                   {AGENT_ICON_LIST.map((item) => {
                     const Ic = item.icon;
                     const active = icon === item.id;
@@ -673,12 +693,12 @@ export function AgentStudioModal({
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
 
               {/* 5 Accent Colors */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-mono uppercase text-ink-secondary">Accent Color (5)</label>
-                <div role="group" aria-label="Accent color" className="flex flex-wrap gap-2">
+              <fieldset className="space-y-1.5 border-0 p-0 m-0 min-w-0">
+                <legend className="text-[11px] font-mono uppercase text-ink-secondary">Accent Color (5)</legend>
+                <div className="flex flex-wrap gap-2">
                   {AGENT_COLOR_LIST.map((c) => (
                     <button
                       key={c.id}
@@ -696,17 +716,15 @@ export function AgentStudioModal({
                     </button>
                   ))}
                 </div>
-              </div>
+              </fieldset>
             </div>
           )}
 
           {step === 2 && (
             <div className="space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                    Goal (Plain English)
-                  </label>
+              <FormField
+                label="Goal (Plain English)"
+                labelAction={
                   <button
                     type="button"
                     disabled={!goal.trim() || drafting}
@@ -720,30 +738,35 @@ export function AgentStudioModal({
                     )}
                     Draft instructions with AI
                   </button>
-                </div>
-                <textarea
-                  rows={2}
-                  value={goal}
-                  onChange={(e) => setGoal(e.target.value)}
-                  placeholder="Describe what this agent should specialize in, then click 'Draft instructions with AI'…"
-                  className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
-                />
-                {aiDraftBanner && (
-                  <div className="rounded-lg bg-signal-emerald-dim/50 border border-signal-emerald/40 px-3 py-1.5 text-[11px] font-mono text-signal-emerald flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> {aiDraftBanner}
-                  </div>
+                }
+              >
+                {(field) => (
+                  <>
+                    <textarea
+                      {...field}
+                      rows={2}
+                      value={goal}
+                      onChange={(e) => setGoal(e.target.value)}
+                      placeholder="Describe what this agent should specialize in, then click 'Draft instructions with AI'…"
+                      className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                    />
+                    {aiDraftBanner && (
+                      <div className="rounded-lg bg-signal-emerald-dim/50 border border-signal-emerald/40 px-3 py-1.5 text-[11px] font-mono text-signal-emerald flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> {aiDraftBanner}
+                      </div>
+                    )}
+                  </>
                 )}
-              </div>
+              </FormField>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                    System Instructions (Markdown) *
-                  </label>
-                  {(selectedSkills.length > 0 ||
-                    selectedRules.length > 0 ||
-                    selectedMcp.length > 0 ||
-                    workspace.trim()) && (
+              <FormField
+                label="System Instructions (Markdown)"
+                required
+                labelAction={
+                  selectedSkills.length > 0 ||
+                  selectedRules.length > 0 ||
+                  selectedMcp.length > 0 ||
+                  workspace.trim() ? (
                     <button
                       type="button"
                       onClick={insertResourceGuide}
@@ -751,26 +774,28 @@ export function AgentStudioModal({
                     >
                       + Insert resource guide
                     </button>
-                  )}
-                </div>
-                <textarea
-                  rows={10}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="You are a specialized agent..."
-                  className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 font-mono text-xs leading-relaxed text-ink-primary placeholder:text-ink-muted"
-                />
-              </div>
+                  ) : undefined
+                }
+              >
+                {(field) => (
+                  <textarea
+                    {...field}
+                    rows={10}
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    placeholder="You are a specialized agent..."
+                    className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 font-mono text-xs leading-relaxed text-ink-primary placeholder:text-ink-muted"
+                  />
+                )}
+              </FormField>
             </div>
           )}
 
           {step === 3 && (
             <div className="space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                    Default Workspace Folder (optional)
-                  </label>
+              <FormField
+                label="Default Workspace Folder (optional)"
+                labelAction={
                   <div className="flex items-center gap-2">
                     {workspace && (
                       <button
@@ -789,35 +814,39 @@ export function AgentStudioModal({
                       <FolderOpen className="w-3 h-3" /> Browse
                     </button>
                   </div>
-                </div>
-                <input
-                  type="text"
-                  value={workspace}
-                  onChange={(e) => setWorkspace(e.target.value)}
-                  placeholder={defaultCwd}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
-                />
-                {availProjects.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {availProjects.slice(0, 6).map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setWorkspace(p.path)}
-                        className="px-2 py-0.5 rounded-full bg-stratum-raised border border-hairline text-[10.5px] font-mono text-ink-secondary hover:text-signal-cyan"
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </div>
+                }
+              >
+                {(field) => (
+                  <>
+                    <input
+                      {...field}
+                      type="text"
+                      value={workspace}
+                      onChange={(e) => setWorkspace(e.target.value)}
+                      placeholder={defaultCwd}
+                      className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                    />
+                    {availProjects.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {availProjects.slice(0, 6).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setWorkspace(p.path)}
+                            className="px-2 py-0.5 rounded-full bg-stratum-raised border border-hairline text-[10.5px] font-mono text-ink-secondary hover:text-signal-cyan"
+                          >
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
-              </div>
+              </FormField>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                    Extra Folders (--add-dir)
-                  </label>
+              <FormField
+                label="Extra Folders (--add-dir)"
+                labelAction={
                   <button
                     type="button"
                     onClick={() => setFolderTarget('extra')}
@@ -825,51 +854,57 @@ export function AgentStudioModal({
                   >
                     <FolderOpen className="w-3 h-3" /> Browse
                   </button>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={extraDirInput}
-                    onChange={(e) => setExtraDirInput(e.target.value)}
-                    placeholder="/path/to/reference-repo"
-                    className="flex-1 h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                  />
-                  <IconButton
-                    size="md"
-                    label="Add extra folder"
-                    onClick={() => {
-                      const v = extraDirInput.trim();
-                      if (v && !extraDirs.includes(v)) {
-                        setExtraDirs((p) => [...p, v]);
-                        setExtraDirInput('');
-                      }
-                    }}
-                    className="h-9 px-3 rounded-[8px] bg-stratum-raised border border-hairline text-ink-primary"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </IconButton>
-                </div>
-                {extraDirs.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {extraDirs.map((d) => (
-                      <span
-                        key={d}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary"
+                }
+              >
+                {(field) => (
+                  <>
+                    <div className="flex gap-2">
+                      <input
+                        {...field}
+                        type="text"
+                        value={extraDirInput}
+                        onChange={(e) => setExtraDirInput(e.target.value)}
+                        placeholder="/path/to/reference-repo"
+                        className="flex-1 h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                      />
+                      <IconButton
+                        size="md"
+                        label="Add extra folder"
+                        onClick={() => {
+                          const v = extraDirInput.trim();
+                          if (v && !extraDirs.includes(v)) {
+                            setExtraDirs((p) => [...p, v]);
+                            setExtraDirInput('');
+                          }
+                        }}
+                        className="h-9 px-3 rounded-[8px] bg-stratum-raised border border-hairline text-ink-primary"
                       >
-                        {d}
-                        <IconButton
-                          size="compact"
-                          onClick={() => setExtraDirs((p) => p.filter((x) => x !== d))}
-                          label={`Remove extra folder ${d}`}
-                          className="-mr-1.5 -my-1 rounded-full hover:text-signal-crimson"
-                        >
-                          <X className="w-3 h-3" />
-                        </IconButton>
-                      </span>
-                    ))}
-                  </div>
+                        <Plus className="w-4 h-4" />
+                      </IconButton>
+                    </div>
+                    {extraDirs.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {extraDirs.map((d) => (
+                          <span
+                            key={d}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary"
+                          >
+                            {d}
+                            <IconButton
+                              size="compact"
+                              onClick={() => setExtraDirs((p) => p.filter((x) => x !== d))}
+                              label={`Remove extra folder ${d}`}
+                              className="-mr-1.5 -my-1 rounded-full hover:text-signal-crimson"
+                            >
+                              <X className="w-3 h-3" />
+                            </IconButton>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
-              </div>
+              </FormField>
 
               {[
                 {
@@ -938,66 +973,68 @@ export function AgentStudioModal({
 
           {step === 4 && (
             <div className="space-y-4">
-              <div className="space-y-2">
-                <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                  Default Model (optional)
-                </label>
-                {uniqueModelFamilies.length > 0 && (
-                  <div role="group" aria-label="Default model" className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      aria-pressed={!defaultModel}
-                      onClick={() => setDefaultModel('')}
-                      className={`px-3 py-1.5 rounded-full text-xs font-mono border ${
-                        !defaultModel
-                          ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
-                          : 'bg-stratum-raised border-hairline text-ink-secondary'
-                      }`}
-                    >
-                      Host default{hostDefaultModel ? ` (${hostDefaultModel})` : ''}
-                    </button>
-                    {uniqueModelFamilies.map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        aria-pressed={defaultModel === id}
-                        onClick={() => setDefaultModel(id)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-mono border ${
-                          defaultModel === id
-                            ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
-                            : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+              <FormField label="Default Model (optional)" className="space-y-2">
+                {(field) => (
+                  <>
+                    {uniqueModelFamilies.length > 0 && (
+                      <div role="group" aria-label="Default model" className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={!defaultModel}
+                          onClick={() => setDefaultModel('')}
+                          className={`px-3 py-1.5 rounded-full text-xs font-mono border ${
+                            !defaultModel
+                              ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
+                              : 'bg-stratum-raised border-hairline text-ink-secondary'
+                          }`}
+                        >
+                          Host default{hostDefaultModel ? ` (${hostDefaultModel})` : ''}
+                        </button>
+                        {uniqueModelFamilies.map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={defaultModel === id}
+                            onClick={() => setDefaultModel(id)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-mono border ${
+                              defaultModel === id
+                                ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
+                                : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <input
+                      {...field}
+                      type="text"
+                      value={defaultModel}
+                      onChange={(e) => setDefaultModel(e.target.value)}
+                      placeholder="Or enter a custom model ID…"
+                      className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                    />
+                  </>
                 )}
-                <input
-                  type="text"
-                  value={defaultModel}
-                  onChange={(e) => setDefaultModel(e.target.value)}
-                  placeholder="Or enter a custom model ID…"
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                />
-              </div>
+              </FormField>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-mono uppercase text-ink-secondary">
-                  Default Thought Level
-                </label>
-                <select
-                  value={defaultThought}
-                  onChange={(e) => setDefaultThought(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
-                >
-                  <option value="">Gateway default</option>
-                  <option value="low">low</option>
-                  <option value="medium">medium</option>
-                  <option value="high">high</option>
-                  <option value="xhigh">xhigh</option>
-                </select>
-              </div>
+              <FormField label="Default Thought Level" className="space-y-1">
+                {(field) => (
+                  <select
+                    {...field}
+                    value={defaultThought}
+                    onChange={(e) => setDefaultThought(e.target.value)}
+                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  >
+                    <option value="">Gateway default</option>
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                    <option value="xhigh">xhigh</option>
+                  </select>
+                )}
+              </FormField>
 
               <label className="flex items-center gap-2.5 text-sm text-ink-secondary cursor-pointer">
                 <input

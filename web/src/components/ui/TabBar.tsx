@@ -77,6 +77,7 @@ export function TabBar<T extends string = string>({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     let nextIndex = -1;
     if (e.key === 'ArrowRight') {
       nextIndex = findNextEnabled(currentIndex, 1);
@@ -119,7 +120,7 @@ export function TabBar<T extends string = string>({
             type="button"
             role="tab"
             aria-selected={isSelected}
-            aria-controls={getTabPanelId(prefix, item.id)}
+            aria-controls={isSelected ? getTabPanelId(prefix, item.id) : undefined}
             tabIndex={isFocusable && !item.disabled ? 0 : -1}
             disabled={item.disabled}
             onClick={() => {

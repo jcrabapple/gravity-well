@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GatewayClient } from '../../api/client';
+import { FormField } from '../ui/FormField';
 import type {
   ActionJob,
   AgentSummary,
@@ -29,7 +30,7 @@ import {
 } from '../../utils/agentVisuals';
 import { describeCronExpression } from '../../utils/format';
 import { IconButton } from '../IconButton';
-import { ConfirmDialog } from '../ConfirmDialog';
+import { useConfirmDialog } from '../ConfirmDialog';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
 interface BundlesViewProps {
@@ -202,54 +203,77 @@ function PackSetupModal({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase text-ink-secondary">Bundle Name *</label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setName(val);
-                  if (!idManuallyEdited) setId(autoSlug(val));
-                }}
-                placeholder="My Full-Stack Pack"
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-mono uppercase text-ink-secondary">Bundle ID *</label>
-              <input
-                type="text"
-                required
-                value={id}
-                onChange={(e) => {
-                  setId(e.target.value);
-                  setIdManuallyEdited(true);
-                }}
-                placeholder="my-fullstack-pack"
-                className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 font-mono text-xs text-ink-primary ${
-                  id && !idValid ? 'border-signal-crimson' : 'border-hairline'
-                }`}
-              />
-            </div>
+            <FormField label="Bundle Name" required className="space-y-1">
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setName(val);
+                    if (!idManuallyEdited) setId(autoSlug(val));
+                  }}
+                  placeholder="My Full-Stack Pack"
+                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Bundle ID"
+              required
+              error={
+                id && !idValid
+                  ? 'Use lowercase letters, numbers, hyphens, or underscores.'
+                  : null
+              }
+              className="space-y-1"
+            >
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  required
+                  value={id}
+                  onChange={(e) => {
+                    setId(e.target.value);
+                    setIdManuallyEdited(true);
+                  }}
+                  placeholder="my-fullstack-pack"
+                  className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 font-mono text-xs text-ink-primary ${
+                    id && !idValid ? 'border-signal-crimson' : 'border-hairline'
+                  }`}
+                />
+              )}
+            </FormField>
           </div>
 
-          <input
-            type="text"
-            value={tagline}
-            onChange={(e) => setTagline(e.target.value)}
-            placeholder="One-line tagline (optional)"
-            className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary placeholder:text-ink-muted"
-          />
+          <FormField label="Tagline (optional)" hideLabel>
+            {(field) => (
+              <input
+                {...field}
+                type="text"
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                placeholder="One-line tagline (optional)"
+                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
 
-          <textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Description (optional)"
-            className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
-          />
+          <FormField label="Description (optional)" hideLabel>
+            {(field) => (
+              <textarea
+                {...field}
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Description (optional)"
+                className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+              />
+            )}
+          </FormField>
 
           {/* All 12 Icons & 5 Colors */}
           <div className="space-y-2">
@@ -408,12 +432,7 @@ export function BundlesView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const [packOpen, setPackOpen] = useState(false);
-  const [confirmState, setConfirmState] = useState<{
-    title: string;
-    message: string;
-    confirmLabel: string;
-    run: () => Promise<void>;
-  } | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   async function loadBundles() {
     setLoading(true);
@@ -503,12 +522,12 @@ export function BundlesView({
   }
 
   function handleRemove(bundle: WorkflowBundle) {
-    setConfirmState({
+    confirm({
       title: 'Remove Bundle Items',
       message: `Remove installed items belonging to "${bundle.name}"?`,
       confirmLabel: 'Remove',
-      run: async () => {
-        setConfirmState(null);
+      destructive: true,
+      onConfirm: async () => {
         setBusyId(bundle.id);
         setToast(null);
         try {
@@ -540,12 +559,12 @@ export function BundlesView({
   }
 
   function handleDeleteCustom(bundle: WorkflowBundle) {
-    setConfirmState({
+    confirm({
       title: 'Delete Custom Bundle',
       message: `Delete custom bundle definition "${bundle.name}"?`,
       confirmLabel: 'Delete',
-      run: async () => {
-        setConfirmState(null);
+      destructive: true,
+      onConfirm: async () => {
         setBusyId(bundle.id);
         try {
           await client.deleteCustomBundle(bundle.id);
@@ -629,13 +648,18 @@ export function BundlesView({
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Search bundles…"
-              className="h-9 w-44 sm:w-52 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted"
-            />
+            <FormField label="Search bundles" hideLabel>
+              {(field) => (
+                <input
+                  {...field}
+                  type="search"
+                  value={searchQ}
+                  onChange={(e) => setSearchQ(e.target.value)}
+                  placeholder="Search bundles…"
+                  className="h-9 w-44 sm:w-52 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted"
+                />
+              )}
+            </FormField>
             {searchQ && (
               <IconButton
                 size="compact"
@@ -1007,16 +1031,7 @@ export function BundlesView({
         />
       )}
 
-      {confirmState && (
-        <ConfirmDialog
-          title={confirmState.title}
-          message={confirmState.message}
-          confirmLabel={confirmState.confirmLabel}
-          destructive
-          onConfirm={() => void confirmState.run()}
-          onCancel={() => setConfirmState(null)}
-        />
-      )}
+      {confirmDialog}
     </div>
   );
 }
