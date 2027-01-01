@@ -23,6 +23,7 @@ import {
   subscribeThemeChange,
   type AppThemeId,
 } from '../utils/theme';
+import { useCopyFeedback } from './ui/useCopyFeedback';
 
 interface MarkdownMessageProps {
   content: string;
@@ -170,32 +171,8 @@ function FencedBlockShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 1800);
-    } catch {
-      // ignore clipboard denial
-    }
-  }
+  const { isCopied, copy } = useCopyFeedback(1800);
+  const copied = isCopied();
 
   return (
     <div className="my-2.5 rounded-[10px] bg-stratum-well border border-hairline overflow-hidden">
@@ -216,7 +193,7 @@ function FencedBlockShell({
           {actions}
           <button
             type="button"
-            onClick={() => void handleCopy()}
+            onClick={() => void copy(code)}
             className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
           >
             {copied ? (
