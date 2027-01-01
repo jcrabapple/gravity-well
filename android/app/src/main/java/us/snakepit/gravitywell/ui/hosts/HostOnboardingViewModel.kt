@@ -104,6 +104,7 @@ class HostOnboardingController(
                 baseUrl = value,
                 urlValidationError = urlErr,
                 showDebugCleartextWarning = cleartextWarn,
+                pairingStatusMessage = null,
                 legs = if (invalidated) HostOnboardingUiState.defaultLegMap() else prev.legs,
                 lastReport = if (invalidated) null else prev.lastReport,
                 verifiedSignature = if (invalidated) null else prev.verifiedSignature,
@@ -117,6 +118,7 @@ class HostOnboardingController(
             val invalidated = HostOnboardingUiState.currentSignature(prev.baseUrl, value) != prev.verifiedSignature
             prev.copy(
                 bearerToken = value,
+                pairingStatusMessage = null,
                 legs = if (invalidated) HostOnboardingUiState.defaultLegMap() else prev.legs,
                 lastReport = if (invalidated) null else prev.lastReport,
                 verifiedSignature = if (invalidated) null else prev.verifiedSignature,
@@ -318,6 +320,7 @@ class HostOnboardingController(
                 it.copy(
                     urlValidationError = err.message ?: "Invalid gateway URL",
                     showDebugCleartextWarning = false,
+                    pairingStatusMessage = null,
                     legs = HostOnboardingUiState.defaultLegMap(),
                     lastReport = null,
                     verifiedSignature = null,
@@ -368,6 +371,7 @@ class HostOnboardingController(
                 cur.copy(
                     label = autoLabel,
                     isRunningPreflight = false,
+                    pairingStatusMessage = null,
                     legs = if (stillMatchesTestedInputs) report.legs else HostOnboardingUiState.defaultLegMap(),
                     lastReport = if (stillMatchesTestedInputs) report else null,
                     verifiedSignature = if (report.isAllVerified && stillMatchesTestedInputs) testedSignature else null,
