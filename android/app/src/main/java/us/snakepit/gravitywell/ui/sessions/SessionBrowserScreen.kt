@@ -83,7 +83,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -96,6 +95,7 @@ import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
 import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.deck.AgentItemDto
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1544,8 +1544,7 @@ private val shortDateFormatter: DateTimeFormatter =
 
 internal fun compactTimestamp(iso: String): String {
     if (iso.isBlank()) return ""
-    val parsed = runCatching { Instant.parse(iso) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+    val parsed = IsoTimestamps.parseIsoInstantOrNull(iso)
     if (parsed != null) {
         val elapsed = Duration.between(parsed, Instant.now())
         val mins = elapsed.toMinutes()
