@@ -361,12 +361,12 @@ describe('Accessible form labeling across modals and views', () => {
     render(<SettingsView client={client} info={SAMPLE_INFO} onDisconnect={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/agentMode/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/agent mode/i)).toBeInTheDocument();
     });
-    expect(screen.getByLabelText(/toolPermission/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/artifactReviewPolicy/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/queuedMessages/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/verbosity/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/tool permissions/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/artifact review/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/follow-up messages/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/output detail/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/custom model id/i)).toBeInTheDocument();
   });
 
@@ -434,9 +434,9 @@ describe('Accessible form labeling across modals and views', () => {
     expect(screen.getByLabelText(/default thought level/i)).toBeInTheDocument();
   });
 
-  it('OnboardingScreen labels Gateway Access Token input', () => {
+  it('OnboardingScreen labels unified pairing and access token input', () => {
     render(<OnboardingScreen onConnected={vi.fn()} />);
-    expect(screen.getByLabelText(/gateway access token/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/pairing code, link, or access token/i)).toBeInTheDocument();
   });
 
   it('SessionToolsDrawer labels Commit message, Search workspace code, and Quick side question', async () => {
@@ -488,7 +488,8 @@ describe('Accessible form labeling across modals and views', () => {
     fireEvent.click(screen.getByRole('button', { name: /gemini-2\.5-pro/i }));
     expect(screen.getByLabelText(/^model$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/thought level/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^mode$/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^mode$/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /Approval mode:/i })).toBeInTheDocument();
 
     const composer = screen.getByLabelText(/message antigravity/i);
     fireEvent.change(composer, { target: { value: 'Hello agent' } });

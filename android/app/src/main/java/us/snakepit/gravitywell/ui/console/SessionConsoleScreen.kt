@@ -45,15 +45,12 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,9 +76,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.DeleteChatDialog
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
-import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
+import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
+import us.snakepit.gravitywell.ui.components.RenameChatDialog
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserItem
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
 import us.snakepit.gravitywell.ui.sessions.basenameOfPath
@@ -131,6 +130,8 @@ fun SessionConsoleScreen(
     onSubmitPrompt: () -> Unit,
     onDismissErrorBanner: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryError: () -> Unit = {},
+    onCheckHost: () -> Unit = {},
     onTogglePin: () -> Unit = {},
     onToggleArchive: () -> Unit = {},
     onDeleteSession: () -> Unit = {},
@@ -183,6 +184,8 @@ fun SessionConsoleScreen(
     onMicPermissionDenied: (VoiceRecoveryMode, Boolean) -> Unit = { _, _ -> },
     onDismissVoiceRecoveryBanner: () -> Unit = {},
     onSelectAtMention: (AtMentionCandidate) -> Unit = {},
+    onReverifyHost: () -> Unit = {},
+    onReconnectNow: () -> Unit = {},
     hostLabel: String = "",
 ) {
     val colors = GravityWellTheme.colors
@@ -526,6 +529,8 @@ fun SessionConsoleScreen(
             onToggleArchive = onToggleArchive,
             onRequestDelete = { showDeleteConfirm = true },
             onOpenConfigSheet = onOpenConfigSheet,
+            onReverifyHost = onReverifyHost,
+            onReconnectNow = onReconnectNow,
             onQuickSwitchMode = onQuickSwitchMode,
             onToggleVoiceMode = { requestOrRunMicAction(VoiceRecoveryMode.VOICE) },
             onCancelTurn = onCancelTurn,
@@ -565,36 +570,14 @@ fun SessionConsoleScreen(
         }
 
         // Optional inline error banner
-        if (state.errorBanner != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.md, vertical = spacing.xs)
-                    .clip(shapes.sm)
-                    .background(colors.signalCrimsonDim)
-                    .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
-                    .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = state.errorBanner,
-                    style = type.bodyCompact,
-                    color = colors.signalCrimson,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = onDismissErrorBanner,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss error",
-                        tint = colors.signalCrimson,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+        state.errorBanner?.let { banner ->
+            RecoveryErrorBanner(
+                banner = banner,
+                onRetry = onRetryError,
+                onCheckHost = onCheckHost,
+                onDismiss = onDismissErrorBanner,
+                modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
+            )
         }
 
         // 3. Airy Chat Message Stream + Floating Jump-to-Latest Button
@@ -999,81 +982,24 @@ fun SessionConsoleScreen(
     }
 
     if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            containerColor = colors.stratumBase,
-            tonalElevation = spacing.elevationZero,
-            shape = shapes.lg,
-            title = {
-                Text("Delete chat?", style = type.titleBar, color = colors.inkPrimary)
+        DeleteChatDialog(
+            sessionTitle = state.session.title,
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteSession()
             },
-            text = {
-                Text(
-                    text = "Permanently remove \"${state.session.title}\" from Gravity Well? This cannot be undone.",
-                    style = type.bodyCompact,
-                    color = colors.inkSecondary,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDeleteSession()
-                    },
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text("Delete", style = type.labelUi, color = colors.signalCrimson)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDeleteConfirm = false },
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
-                }
-            },
+            onDismiss = { showDeleteConfirm = false },
         )
     }
 
     // ── Sheets & Rename Dialog ───────────────────────────────────────────────
 
     if (state.showRenameDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissRename,
-            containerColor = colors.stratumBase,
-            tonalElevation = spacing.elevationZero,
-            shape = shapes.lg,
-            title = {
-                Text("Rename chat", style = type.titleBar, color = colors.inkPrimary)
-            },
-            text = {
-                OutlinedTextField(
-                    value = state.renameDraft,
-                    onValueChange = onUpdateRenameDraft,
-                    singleLine = true,
-                    textStyle = type.bodyProse,
-                    shape = shapes.sm,
-                    colors = gravityWellOutlinedTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = onSubmitRename,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text("Save", style = type.labelUi, color = colors.signalCyan)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = onDismissRename,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
-                }
-            },
+        RenameChatDialog(
+            draft = state.renameDraft,
+            onDraftChange = onUpdateRenameDraft,
+            onConfirm = onSubmitRename,
+            onDismiss = onDismissRename,
         )
     }
 
@@ -1084,6 +1010,7 @@ fun SessionConsoleScreen(
             hostAvailableModels = state.hostAvailableModels,
             onUpdateConfig = onUpdateLiveConfig,
             onCompactNow = onCompactNow,
+            onReverifyHost = onReverifyHost,
             onDismiss = onDismissConfigSheet,
         )
     }

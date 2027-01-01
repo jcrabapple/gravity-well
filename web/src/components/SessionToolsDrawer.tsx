@@ -39,6 +39,7 @@ import { IconButton } from './IconButton';
 import { ScrollableRegion } from './ScrollableRegion';
 import { AccessibleDialog } from './ui/AccessibleDialog';
 import { getTabId, getTabPanelId, TabBar } from './ui/TabBar';
+import { useCopyFeedback } from './ui/useCopyFeedback';
 import { MarkdownMessage } from './MarkdownMessage';
 
 export type ToolTab = 'git' | 'search' | 'btw' | 'subagents' | 'artifacts';
@@ -112,7 +113,7 @@ export function SessionToolsDrawer({
   const [localBtwHistory, setLocalBtwHistory] = useState<BtwEntry[]>([]);
   const btwHistory = btwHistoryProp ?? localBtwHistory;
   const [btwLoading, setBtwLoading] = useState(false);
-  const [copiedIdx, setCopiedIdx] = useState<string | null>(null);
+  const { isCopied, copy } = useCopyFeedback();
 
   // Subagents state
   const [subagents, setSubagents] = useState<SubagentItem[]>([]);
@@ -298,16 +299,6 @@ export function SessionToolsDrawer({
       setSelectedSubagent(tr);
     } catch {
       setSelectedSubagent(null);
-    }
-  }
-
-  async function copyText(key: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedIdx(key);
-      window.setTimeout(() => setCopiedIdx(null), 1500);
-    } catch {
-      // ignore
     }
   }
 
@@ -666,14 +657,17 @@ export function SessionToolsDrawer({
                         Push
                       </button>
                     </div>
-                    <label className="flex items-center gap-1.5 text-xs font-mono text-ink-secondary cursor-pointer">
+                    <label
+                      className="flex items-center gap-1.5 text-xs font-mono text-ink-secondary cursor-pointer"
+                      title="Update the most recent commit instead of creating a new one"
+                    >
                       <input
                         type="checkbox"
                         checked={commitAmend}
                         onChange={(e) => setCommitAmend(e.target.checked)}
                         className="accent-signal-cyan"
                       />
-                      --amend
+                      Amend last commit
                     </label>
                   </div>
                 </div>
@@ -696,7 +690,7 @@ export function SessionToolsDrawer({
                       type="text"
                       value={searchQ}
                       onChange={(e) => setSearchQ(e.target.value)}
-                      placeholder="ripgrep workspace code…"
+                      placeholder="Search workspace code…"
                       className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
                     />
                   )}
@@ -809,10 +803,10 @@ export function SessionToolsDrawer({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => void copyText(`btw-${idx}`, item.a)}
+                          onClick={() => void copy(item.a, `btw-${idx}`)}
                           className="text-[10.5px] font-mono text-ink-secondary hover:text-ink-primary inline-flex items-center gap-1"
                         >
-                          {copiedIdx === `btw-${idx}` ? (
+                          {isCopied(`btw-${idx}`) ? (
                             <Check className="w-3 h-3 text-signal-emerald" />
                           ) : (
                             <Copy className="w-3 h-3" />
@@ -1103,11 +1097,11 @@ export function SessionToolsDrawer({
                         <button
                           type="button"
                           onClick={() =>
-                            void copyText('artifact', selectedArtifact.preview.content)
+                            void copy(selectedArtifact.preview.content, 'artifact')
                           }
                           className="h-7 px-2.5 rounded-full bg-stratum-raised border border-hairline text-[11px] font-mono text-ink-secondary hover:text-ink-primary inline-flex items-center gap-1"
                         >
-                          {copiedIdx === 'artifact' ? (
+                          {isCopied('artifact') ? (
                             <Check className="w-3 h-3 text-signal-emerald" />
                           ) : (
                             <Copy className="w-3 h-3" />
@@ -1183,7 +1177,7 @@ export function SessionToolsDrawer({
                 </div>
               ) : artifacts.length === 0 ? (
                 <p className="text-xs text-ink-muted text-center py-6">
-                  No brain/ artifacts found for this session.
+                  No saved artifacts found for this session.
                 </p>
               ) : (
                 <div className="space-y-3">

@@ -318,6 +318,10 @@ class ObservatoryControllerTest {
             controller.confirmAndRunUpdate()
             assertFalse(recordedPaths.any { it.startsWith("/api/observatory/update") })
             assertNotNull(controller.state.value.errorBanner)
+            assertEquals(
+                us.snakepit.gravitywell.net.ErrorRecoveryAction.NONE,
+                controller.state.value.errorBanner?.action,
+            )
 
             // Step 1: Open confirm sheet -> Step 2: Confirm & Run Update
             controller.openUpdateConfirmSheet()
@@ -352,6 +356,95 @@ class ObservatoryControllerTest {
             )
             assertEquals(0, controller.state.value.status?.activeExternalCount)
             assertNull(controller.state.value.status?.externalSessions?.firstOrNull())
+        } finally {
+            scope.cancel()
+            dbHelper.close()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `transient error sets RETRY banner and retryLastAction replays failed request and 401 sets CHECK_HOST`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(tempFolder.root, "observatory_retry_test.db")
+        val dbHelper = GravityWellDbHelper(context, dbFile.absolutePath)
+        val cacheStore = OfflineCacheStore(dbHelper)
+        val server = MockWebServer()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val logsAttempts = java.util.concurrent.atomic.AtomicInteger(0)
+        val mode = java.util.concurrent.atomic.AtomicReference("503")
+
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    return when (request.url.encodedPath) {
+                        "/api/observatory/logs" -> {
+                            val attempt = logsAttempts.incrementAndGet()
+                            when (mode.get()) {
+                                "503" -> if (attempt == 1) {
+                                    MockResponse.Builder()
+                                        .code(503)
+                                        .body("""{"error":{"code":"upstream_unavailable","message":"gateway starting","status":503}}""")
+                                        .build()
+                                } else {
+                                    MockResponse.Builder()
+                                        .code(200)
+                                        .body("""{"source":"cli","file":"cli.log","files":["cli.log"],"lines":["INFO recovered"],"total_matched":1}""")
+                                        .build()
+                                }
+                                "401" -> MockResponse.Builder()
+                                    .code(401)
+                                    .body("""{"error":{"code":"unauthorized","message":"token expired","status":401}}""")
+                                    .build()
+                                else -> MockResponse.Builder().code(200).body("""{"source":"cli","file":"cli.log","files":[],"lines":[],"total_matched":0}""").build()
+                            }
+                        }
+                        else -> MockResponse.Builder().code(404).build()
+                    }
+                }
+            }
+            server.start()
+
+            val host = CachedHost(
+                hostId = "h_obs_retry",
+                label = "aurora",
+                baseUrl = server.url("/").toString(),
+                defaultCwd = "/home/jason",
+                isActive = true,
+                createdAt = "2026-11-23T15:00:00Z",
+                lastVerifiedAt = "2026-11-23T15:00:00Z",
+            )
+            cacheStore.upsertHost(host)
+            val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_tok" })
+            val api = ObservatoryApi.create(server.url("/"), okHttp)
+            val controller = ObservatoryController(
+                host = host,
+                api = api,
+                cacheStore = cacheStore,
+                scope = scope,
+            )
+
+            // 1. Transient 503 produces RETRY banner with plain-language message (no raw 503 or snake_case)
+            controller.fetchLogsNow()
+            awaitCondition { controller.state.value.errorBanner != null && !controller.state.value.isLogsLoading }
+            val retryBanner = controller.state.value.errorBanner!!
+            assertEquals(us.snakepit.gravitywell.net.ErrorRecoveryAction.RETRY, retryBanner.action)
+            assertFalse(retryBanner.message.contains("503"))
+            assertFalse(retryBanner.message.contains("upstream_unavailable"))
+
+            // 2. retryLastAction clears banner and replays fetchLogsNow() to success
+            controller.retryLastAction()
+            awaitCondition { controller.state.value.logLines == listOf("INFO recovered") }
+            assertNull(controller.state.value.errorBanner)
+            assertEquals(2, logsAttempts.get())
+
+            // 3. 401 produces CHECK_HOST banner
+            mode.set("401")
+            controller.fetchLogsNow()
+            awaitCondition { controller.state.value.errorBanner != null && !controller.state.value.isLogsLoading }
+            val authBanner = controller.state.value.errorBanner!!
+            assertEquals(us.snakepit.gravitywell.net.ErrorRecoveryAction.CHECK_HOST, authBanner.action)
+            assertFalse(authBanner.message.contains("401"))
         } finally {
             scope.cancel()
             dbHelper.close()

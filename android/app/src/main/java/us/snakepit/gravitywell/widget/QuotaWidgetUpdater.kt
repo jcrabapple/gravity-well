@@ -229,21 +229,15 @@ object QuotaWidgetUpdater {
         }
         views.setTextColor(percentViewId, ContextCompat.getColor(context, pctColorRes))
 
-        val activeBarId = when {
-            !bucket.hasData -> healthyBarId
-            bucket.tier == QuotaHealthTier.HEALTHY -> healthyBarId
-            bucket.tier == QuotaHealthTier.WARNING -> warningBarId
-            else -> criticalBarId
-        }
-        val progressVal = if (bucket.hasData) bucket.progress else 0
-
-        listOf(healthyBarId, warningBarId, criticalBarId).forEach { barId ->
-            val visible = barId == activeBarId
-            views.setViewVisibility(barId, if (visible) View.VISIBLE else View.GONE)
-            if (visible) {
-                views.setProgressBar(barId, 100, progressVal, false)
-            }
-        }
+        WidgetFormatting.bindTieredProgressBar(
+            views = views,
+            progress = bucket.progress,
+            tier = bucket.tier,
+            hasData = bucket.hasData,
+            healthyBarId = healthyBarId,
+            warningBarId = warningBarId,
+            criticalBarId = criticalBarId,
+        )
     }
 
     private data class CachedUsageRecord(

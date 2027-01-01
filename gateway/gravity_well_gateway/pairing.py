@@ -35,6 +35,12 @@ def build_pairing_uri(
     return f"gravitywell://pair?{urlencode(params)}"
 
 
+def build_web_pairing_url(base_url: str, code: str) -> str:
+    """Build a clickable browser pairing URL (`<base_url>/?pair=<code>`)."""
+    clean_url = base_url.strip().rstrip("/")
+    return f"{clean_url}/?{urlencode([('pair', code.strip())])}"
+
+
 def render_terminal_qr(uri: str) -> str:
     """Render a compact UTF-8 half-block QR code for terminal display."""
     try:
@@ -175,7 +181,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: failed to contact gateway at {issue_endpoint}: {exc}", file=sys.stderr)
         return 1
 
-    uri = str(payload.get("uri") or build_pairing_uri(public_url, str(payload["code"]), host_name))
+    code = str(payload["code"])
+    uri = str(payload.get("uri") or build_pairing_uri(public_url, code, host_name))
+    web_url = str(payload.get("web_url") or build_web_pairing_url(public_url, code))
     expires_at = str(payload.get("expires_at") or "")
     ttl_s = int(payload.get("ttl_seconds") or args.ttl)
 
@@ -184,8 +192,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if qr_text:
         print(qr_text)
         print()
+    print(f"Web Pairing URL: {web_url}")
     print(f"Pairing URI: {uri}")
-    print("Scan with Gravity Well ('Scan QR Code') or your phone camera. Single-use only.\n")
+    print(
+        "Open the Web Pairing URL in a browser, or scan the QR code with Gravity Well "
+        "('Scan QR Code') / phone camera. Single-use only.\n"
+    )
     return 0
 
 

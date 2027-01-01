@@ -247,6 +247,18 @@ fun AddMcpServerSheet(
                 )
             }
 
+            if (!form.formError.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.compactRow)
+                        .background(colors.signalCrimsonDim)
+                        .padding(spacing.md),
+                ) {
+                    Text(form.formError, style = type.bodyCompact, color = colors.signalCrimson)
+                }
+            }
+
             if (form.type == "http") {
                 Button(
                     onClick = onSubmitAndAuthenticate,

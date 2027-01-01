@@ -2,14 +2,14 @@ package us.snakepit.gravitywell.ui.observatory
 
 import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
-import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import us.snakepit.gravitywell.net.ErrorBannerState
 import us.snakepit.gravitywell.ui.sessions.ExternalSessionPresenceDto
 import us.snakepit.gravitywell.ui.sessions.HostVitalsSummaryDto
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 @Keep
 @Serializable
@@ -187,7 +187,7 @@ object ObservatoryTelemetryMath {
     fun formatResetCountdown(resetTimeIso: String?, nowEpochMillis: Long): String {
         val raw = resetTimeIso?.trim().orEmpty()
         if (raw.isEmpty()) return "NO RESET WINDOW"
-        val targetMillis = parseIsoMillisOrNull(raw) ?: return raw
+        val targetMillis = IsoTimestamps.parseIsoMillisOrNull(raw) ?: return raw
         val remainingSec = ((targetMillis - nowEpochMillis) / 1_000L)
         if (remainingSec <= 0L) return "T-00h 00m 00s"
 
@@ -246,11 +246,6 @@ object ObservatoryTelemetryMath {
         }
         return out
     }
-
-    private fun parseIsoMillisOrNull(iso: String): Long? {
-        return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
-            ?: runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
-    }
 }
 
 @Immutable
@@ -279,5 +274,5 @@ data class ObservatoryUiState(
     val logTotalMatched: Int = 0,
     val activeLogFile: String? = null,
     val showExpandedLogSheet: Boolean = false,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
 )

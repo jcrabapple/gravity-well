@@ -291,6 +291,40 @@ def _derive_conversation_title(
     return "Untitled Conversation", "acp"
 
 
+_CONVERSATION_SUMMARY_COLUMNS = (
+    "conversation_id, title, preview, step_count, last_modified_time, workspace_uris"
+)
+
+
+def _list_sqlite_tables(conn: sqlite3.Connection) -> set[str]:
+    """Return the set of table names present in a SQLite connection."""
+    return {
+        str(r["name"])
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+
+
+def _build_search_summary_row(
+    row: sqlite3.Row,
+    *,
+    snippet: str | None = None,
+    archived: bool = True,
+) -> dict[str, Any]:
+    """Map a conversation_summaries row to the raw dictionary shape used by search_conversations."""
+    return {
+        "conversation_id": row["conversation_id"],
+        "title": row["title"],
+        "preview": row["preview"],
+        "snippet": snippet or row["preview"] or "",
+        "workspace_uris": row["workspace_uris"],
+        "step_count": row["step_count"],
+        "last_modified_time": row["last_modified_time"],
+        "archived": archived,
+    }
+
+
 def _top_level_conversation_where(
     conn: sqlite3.Connection,
     tables: set[str],
@@ -464,17 +498,12 @@ class StorageManager:
         if conn is None:
             return None
         try:
-            tables = {
-                r["name"]
-                for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
+            tables = _list_sqlite_tables(conn)
             if "conversation_summaries" not in tables:
                 return None
             row = conn.execute(
-                """
-                SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
+                f"""
+                SELECT {_CONVERSATION_SUMMARY_COLUMNS}
                 FROM conversation_summaries
                 WHERE conversation_id = ?
                 """,
@@ -518,12 +547,7 @@ class StorageManager:
         if conn is None:
             return []
         try:
-            tables = {
-                r["name"]
-                for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
+            tables = _list_sqlite_tables(conn)
             if "conversation_summaries" not in tables:
                 return []
 
@@ -692,12 +716,7 @@ class StorageManager:
 
         overrides = self.get_title_overrides()
         try:
-            tables = {
-                r["name"]
-                for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
+            tables = _list_sqlite_tables(conn)
             if "conversation_summaries" not in tables:
                 return {"items": [], "total": 0, "limit": clamped_limit or 0, "offset": clamped_offset}
 
@@ -736,7 +755,7 @@ class StorageManager:
                         str(r["conversation_id"]): r
                         for r in conn.execute(
                             f"""
-                            SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
+                            SELECT {_CONVERSATION_SUMMARY_COLUMNS}
                             FROM conversation_summaries
                             WHERE conversation_id IN ({placeholders}) AND {top_level_where}
                             """,
@@ -750,16 +769,11 @@ class StorageManager:
                         hit = best_by_cid[cid]
                         seen_ids.add(cid)
                         raw_rows.append(
-                            {
-                                "conversation_id": cid,
-                                "title": cs["title"],
-                                "preview": cs["preview"],
-                                "snippet": hit["match_snippet"] or cs["preview"] or "",
-                                "workspace_uris": cs["workspace_uris"],
-                                "step_count": cs["step_count"],
-                                "last_modified_time": cs["last_modified_time"],
-                                "archived": True if hit["archived_flag"] is None else bool(hit["archived_flag"]),
-                            }
+                            _build_search_summary_row(
+                                cs,
+                                snippet=hit["match_snippet"],
+                                archived=True if hit["archived_flag"] is None else bool(hit["archived_flag"]),
+                            )
                         )
 
                 # Also match gateway custom title overrides that may not appear in FTS5
@@ -775,7 +789,7 @@ class StorageManager:
                     placeholders = ",".join("?" for _ in matching_override_ids)
                     extra_rows = conn.execute(
                         f"""
-                        SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
+                        SELECT {_CONVERSATION_SUMMARY_COLUMNS}
                         FROM conversation_summaries
                         WHERE conversation_id IN ({placeholders}) AND {top_level_where}
                         ORDER BY last_modified_time DESC
@@ -783,23 +797,12 @@ class StorageManager:
                         matching_override_ids,
                     ).fetchall()
                     for r in extra_rows:
-                        raw_rows.append(
-                            {
-                                "conversation_id": r["conversation_id"],
-                                "title": r["title"],
-                                "preview": r["preview"],
-                                "snippet": r["preview"] or "",
-                                "workspace_uris": r["workspace_uris"],
-                                "step_count": r["step_count"],
-                                "last_modified_time": r["last_modified_time"],
-                                "archived": True,
-                            }
-                        )
+                        raw_rows.append(_build_search_summary_row(r))
             elif q and q.strip():
                 like_pat = f"%{q.strip()}%"
                 rows = conn.execute(
                     f"""
-                    SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
+                    SELECT {_CONVERSATION_SUMMARY_COLUMNS}
                     FROM conversation_summaries
                     WHERE (title LIKE ? OR preview LIKE ?) AND {top_level_where}
                     ORDER BY last_modified_time DESC
@@ -807,40 +810,18 @@ class StorageManager:
                     (like_pat, like_pat),
                 ).fetchall()
                 for r in rows:
-                    raw_rows.append(
-                        {
-                            "conversation_id": r["conversation_id"],
-                            "title": r["title"],
-                            "preview": r["preview"],
-                            "snippet": r["preview"] or "",
-                            "workspace_uris": r["workspace_uris"],
-                            "step_count": r["step_count"],
-                            "last_modified_time": r["last_modified_time"],
-                            "archived": True,
-                        }
-                    )
+                    raw_rows.append(_build_search_summary_row(r))
             else:
                 rows = conn.execute(
                     f"""
-                    SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris
+                    SELECT {_CONVERSATION_SUMMARY_COLUMNS}
                     FROM conversation_summaries
                     WHERE {top_level_where}
                     ORDER BY last_modified_time DESC
                     """
                 ).fetchall()
                 for r in rows:
-                    raw_rows.append(
-                        {
-                            "conversation_id": r["conversation_id"],
-                            "title": r["title"],
-                            "preview": r["preview"],
-                            "snippet": r["preview"] or "",
-                            "workspace_uris": r["workspace_uris"],
-                            "step_count": r["step_count"],
-                            "last_modified_time": r["last_modified_time"],
-                            "archived": True,
-                        }
-                    )
+                    raw_rows.append(_build_search_summary_row(r))
 
             items: list[dict[str, Any]] = []
             for r in raw_rows:

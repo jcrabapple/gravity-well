@@ -681,4 +681,164 @@ describe('Migrated overlays accessibility & keyboard behavior', () => {
     expect(screen.queryByRole('dialog', { name: 'Confirm Discard' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Parent Drawer' }));
   });
+
+  it('dismisses modal and drawer overlays on backdrop click while keeping fullscreen and submitting ConfirmDialog guarded', async () => {
+    const client = createMockClient();
+
+    // 1. FolderPickerModal (modal -> closes on backdrop click, ignores panel click)
+    const onClosePicker = vi.fn();
+    render(
+      <FolderPickerModal
+        client={client}
+        initialPath="/home/dev"
+        onSelect={vi.fn()}
+        onClose={onClosePicker}
+      />
+    );
+    fireEvent.click(screen.getByRole('dialog', { name: 'Browse Host Directories' }));
+    expect(onClosePicker).not.toHaveBeenCalled();
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="modal"]')!);
+    expect(onClosePicker).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // 2. NewSessionModal (modal -> closes on backdrop click)
+    const onCloseNewSession = vi.fn();
+    render(
+      <NewSessionModal
+        client={client}
+        defaultCwd="/home/dev/project"
+        defaultConfigOptions={[]}
+        recentWorkspaces={[]}
+        onClose={onCloseNewSession}
+        onCreated={vi.fn()}
+      />
+    );
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="modal"]')!);
+    expect(onCloseNewSession).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // 3. QuickNotesDrawer (drawer -> closes on backdrop click)
+    const onCloseNotes = vi.fn();
+    render(
+      <QuickNotesDrawer
+        notes={[]}
+        onChange={vi.fn()}
+        onStartChatFromNote={vi.fn()}
+        onClose={onCloseNotes}
+      />
+    );
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="drawer"]')!);
+    expect(onCloseNotes).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // 4. SessionToolsDrawer (drawer -> closes on backdrop click)
+    const onCloseTools = vi.fn();
+    render(
+      <SessionToolsDrawer
+        client={client}
+        sessionId="sess-1"
+        onJumpToTool={vi.fn()}
+        onInsertToComposer={vi.fn()}
+        onSendPrompt={vi.fn()}
+        onClose={onCloseTools}
+      />
+    );
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="drawer"]')!);
+    expect(onCloseTools).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // 5. Idle ConfirmDialog closes on backdrop click; submitting ConfirmDialog ignores backdrop click
+    let resolveConfirm!: () => void;
+    const onCancelConfirm = vi.fn();
+    render(
+      <ConfirmDialog
+        title="Delete Session?"
+        message="This cannot be undone."
+        destructive
+        onConfirm={() =>
+          new Promise<void>((resolve) => {
+            resolveConfirm = resolve;
+          })
+        }
+        onCancel={onCancelConfirm}
+      />
+    );
+    // Start submitting
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="modal"]')!);
+    expect(onCancelConfirm).not.toHaveBeenCalled();
+
+    // Finish submitting -> idle again -> backdrop click now dismisses
+    resolveConfirm();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Confirm' })).not.toBeDisabled();
+    });
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="modal"]')!);
+    expect(onCancelConfirm).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // 6. ChatConsole: Project Permission Rules & Turn Outline close on backdrop click; Fullscreen Composer ignores it
+    const session: SessionSnapshot = {
+      session_id: 'sess-backdrop',
+      title: 'Backdrop Test',
+      cwd: '/home/dev/project',
+      status: 'idle',
+      is_live: true,
+    };
+    render(
+      <ChatConsole
+        client={client}
+        session={session}
+        events={[
+          {
+            seq: 1,
+            cursor: 1,
+            session_id: 'sess-backdrop',
+            type: 'user_message_chunk',
+            ts: new Date().toISOString(),
+            payload: { text: 'First prompt' },
+          },
+          {
+            seq: 2,
+            cursor: 2,
+            session_id: 'sess-backdrop',
+            type: 'agent_message_chunk',
+            ts: new Date().toISOString(),
+            payload: { text: 'First answer' },
+          },
+          {
+            seq: 3,
+            cursor: 3,
+            session_id: 'sess-backdrop',
+            type: 'user_message_chunk',
+            ts: new Date().toISOString(),
+            payload: { text: 'Second prompt' },
+          },
+        ]}
+        streamState="live"
+        latestCursor={3}
+        onSessionUpdated={vi.fn()}
+        onRefreshEvents={vi.fn()}
+      />
+    );
+
+    // Project Permission Rules -> closes on backdrop click
+    fireEvent.click(screen.getByRole('button', { name: /Console actions/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Project Rules/i }));
+    await screen.findByRole('dialog', { name: 'Project Permission Rules' });
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="modal"]')!);
+    expect(screen.queryByRole('dialog', { name: 'Project Permission Rules' })).toBeNull();
+
+    // Turn Outline -> closes on backdrop click
+    fireEvent.click(screen.getByRole('button', { name: /Open turn outline/i }));
+    expect(screen.getByRole('dialog', { name: 'Turn Outline' })).toBeInTheDocument();
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="modal"]')!);
+    expect(screen.queryByRole('dialog', { name: 'Turn Outline' })).toBeNull();
+
+    // Fullscreen Composer -> ignores backdrop click
+    fireEvent.click(screen.getByRole('button', { name: /Expand fullscreen composer/i }));
+    expect(screen.getByRole('dialog', { name: 'Compose message' })).toBeInTheDocument();
+    fireEvent.click(document.querySelector('[data-accessible-dialog-backdrop="fullscreen"]')!);
+    expect(screen.getByRole('dialog', { name: 'Compose message' })).toBeInTheDocument();
+  });
 });
