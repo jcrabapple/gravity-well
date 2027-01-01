@@ -625,6 +625,7 @@ data class AddMcpFormState(
     val headerLines: String = "",
     val oauthClientId: String = "",
     val oauthClientSecret: String = "",
+    val formError: String? = null,
 )
 
 @Immutable
@@ -770,6 +771,7 @@ data class SkillEditorFormState(
     val slug: String = "",
     val description: String = "",
     val content: String = "",
+    val formError: String? = null,
 )
 
 @Immutable
@@ -777,6 +779,7 @@ data class RuleEditorFormState(
     val isEditingExisting: Boolean = false,
     val slug: String = "",
     val content: String = "",
+    val formError: String? = null,
 )
 
 @Immutable
