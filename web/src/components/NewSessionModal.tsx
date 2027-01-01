@@ -251,9 +251,9 @@ export function NewSessionModal({
               <button
                 type="button"
                 onClick={() => setFolderPickerTarget('cwd')}
-                className="text-xs font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+                className="text-xs font-mono text-signal-cyan hover:underline inline-flex items-center gap-1 min-h-6 min-w-6"
               >
-                <FolderOpen className="w-3.5 h-3.5" /> Browse host
+                <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" /> Browse host
               </button>
             }
           >
@@ -442,9 +442,9 @@ export function NewSessionModal({
                 <button
                   type="button"
                   onClick={() => setFolderPickerTarget('add_dir')}
-                  className="text-xs font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+                  className="text-xs font-mono text-signal-cyan hover:underline inline-flex items-center gap-1 min-h-6 min-w-6"
                 >
-                  <FolderOpen className="w-3.5 h-3.5" /> Browse
+                  <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" /> Browse
                 </button>
               }
             >

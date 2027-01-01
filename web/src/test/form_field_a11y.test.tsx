@@ -256,6 +256,27 @@ describe('FormField primitive', () => {
     const label = document.querySelector(`label[for="${input.id}"]`);
     expect(label).toHaveClass('sr-only');
   });
+
+  it('enforces 24px minimum target size classes on labelAction row and slotted buttons', () => {
+    render(
+      <FormField
+        label="Workspace Path"
+        labelAction={<button type="button">Browse</button>}
+      >
+        {(props) => <input {...props} type="text" />}
+      </FormField>
+    );
+
+    const browseButton = screen.getByRole('button', { name: 'Browse' });
+    const actionRow = browseButton.parentElement;
+    expect(actionRow).toHaveClass(
+      'min-h-6',
+      '[&_button]:min-h-6',
+      '[&_button]:min-w-6',
+      '[&_button]:inline-flex',
+      '[&_button]:items-center'
+    );
+  });
 });
 
 describe('Accessible form labeling across modals and views', () => {
@@ -353,6 +374,78 @@ describe('Accessible form labeling across modals and views', () => {
     expect(screen.getByLabelText(/max secs/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/max tool calls/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/pre-flight gate command/i)).toBeInTheDocument();
+  });
+
+  it('ActionJobEditorModal enforces 24px Browse target size and omits m-0 on Session Mode fieldset', () => {
+    const client = createMockClient();
+
+    render(
+      <ActionJobEditorModal
+        client={client}
+        defaultCwd="/workspace"
+        agents={[SAMPLE_AGENT]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    );
+
+    const sessionModeFieldset = screen.getByRole('group', { name: /session mode/i });
+    expect(sessionModeFieldset).toHaveClass('mx-0');
+    expect(sessionModeFieldset).not.toHaveClass('m-0');
+
+    const browseButton = screen.getByRole('button', { name: /^browse$/i });
+    expect(browseButton).toHaveClass('min-h-6', 'min-w-6', 'px-1.5', '-mr-1.5', 'rounded');
+    const icon = browseButton.querySelector('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('NewSessionModal and AgentStudioModal enforce 24px minimum target size on inline labelAction buttons', () => {
+    const client = createMockClient();
+
+    const { unmount } = render(
+      <NewSessionModal
+        client={client}
+        defaultCwd="/workspace"
+        defaultConfigOptions={DEFAULT_CONFIG_OPTIONS}
+        recentWorkspaces={['/workspace']}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: /browse host/i })).toHaveClass('min-h-6', 'min-w-6');
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }));
+    expect(screen.getByRole('button', { name: /^browse$/i })).toHaveClass('min-h-6', 'min-w-6');
+
+    unmount();
+
+    render(
+      <AgentStudioModal
+        client={client}
+        defaultCwd="/workspace"
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    );
+
+    // Step 1: Team scope Browse button
+    fireEvent.click(screen.getByRole('button', { name: /for my team/i }));
+    expect(screen.getByRole('button', { name: /^browse$/i })).toHaveClass('min-h-6', 'min-w-6');
+
+    // Step 3: Workspace Clear + Browse and Extra Folders Browse
+    fireEvent.click(screen.getByRole('button', { name: /^3\./i }));
+    const workspaceInput = screen.getByLabelText(/default workspace folder/i);
+    fireEvent.change(workspaceInput, { target: { value: '/workspace' } });
+
+    const clearButton = screen.getByRole('button', { name: /^clear$/i });
+    expect(clearButton).toHaveClass('min-h-6', 'min-w-6');
+    expect(clearButton.parentElement).toHaveClass('gap-2');
+
+    const browseButtons = screen.getAllByRole('button', { name: /^browse$/i });
+    expect(browseButtons).toHaveLength(2);
+    for (const btn of browseButtons) {
+      expect(btn).toHaveClass('min-h-6', 'min-w-6');
+    }
   });
 
   it('SettingsView labels all Antigravity CLI selects and custom model input', async () => {

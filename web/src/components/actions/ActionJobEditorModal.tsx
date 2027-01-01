@@ -395,7 +395,7 @@ export function ActionJobEditorModal({
           </FormField>
 
           {/* Session Mode */}
-          <fieldset className="space-y-1.5 border-0 p-0 m-0 min-w-0">
+          <fieldset className="space-y-1.5 border-0 p-0 mx-0 min-w-0">
             <legend className="text-[11px] font-mono uppercase text-ink-secondary">Session Mode</legend>
             <div className="grid grid-cols-2 gap-2">
               {(
@@ -429,9 +429,9 @@ export function ActionJobEditorModal({
                 <button
                   type="button"
                   onClick={() => setFolderPickerOpen(true)}
-                  className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+                  className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1 min-h-6 min-w-6 px-1.5 -mr-1.5 rounded"
                 >
-                  <FolderOpen className="w-3 h-3" /> Browse
+                  <FolderOpen className="w-3 h-3" aria-hidden="true" /> Browse
                 </button>
               }
             >
