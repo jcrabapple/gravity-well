@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { AlertCircle, ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
 import { FormField } from './ui/FormField';
 import { TextInput } from './ui/FormControls';
 import type {
@@ -8,6 +8,7 @@ import type {
   PendingQuestion,
   QuestionPropertySchema,
 } from '../api/types';
+import { formatUserError } from '../utils/errors';
 import { pathBasename } from '../utils/format';
 
 export interface AutoReviewDisplay {
@@ -143,6 +144,30 @@ function resolveQuestionChoices(schema?: QuestionPropertySchema): {
   return { isMulti: false, options };
 }
 
+function formatMultiSelectConstraintHint(minItems?: number, maxItems?: number): string | undefined {
+  const hasMin = typeof minItems === 'number' && minItems > 0;
+  const hasMax = typeof maxItems === 'number' && maxItems > 0;
+  if (hasMin && hasMax) {
+    if (minItems === maxItems) {
+      return `Select ${minItems} option${minItems === 1 ? '' : 's'}`;
+    }
+    return `Select ${minItems}–${maxItems} options`;
+  }
+  if (hasMin) {
+    return `Select at least ${minItems} option${minItems === 1 ? '' : 's'}`;
+  }
+  if (hasMax) {
+    return `Select up to ${maxItems} option${maxItems === 1 ? '' : 's'}`;
+  }
+  return undefined;
+}
+
+function formatNumericConstraintHint(type?: string): string | undefined {
+  if (type === 'integer') return 'Whole number';
+  if (type === 'number') return 'Decimal number';
+  return undefined;
+}
+
 function QuestionCard({
   question,
   onResolve,
@@ -172,9 +197,19 @@ function QuestionCard({
     return init;
   });
   const cardId = useId();
+  const fieldControlRefs = useRef<Record<string, HTMLElement | null>>({});
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [lastFailedAction, setLastFailedAction] = useState<'accept' | 'decline' | 'cancel' | null>(
+    null
+  );
+
+  const clearSubmitError = () => {
+    setSubmitError(null);
+    setLastFailedAction(null);
+  };
 
   const markTouched = (k: string) => {
     setTouched((prev) => (prev[k] ? prev : { ...prev, [k]: true }));
@@ -187,6 +222,14 @@ function QuestionCard({
     if (schema?.type === 'boolean') return null;
     if (isMulti || schema?.type === 'array') {
       const arr = Array.isArray(val) ? val : [];
+      if (
+        typeof schema?.minItems === 'number' &&
+        schema.minItems > 1 &&
+        (required.has(k) || arr.length > 0) &&
+        arr.length < schema.minItems
+      ) {
+        return `Select at least ${schema.minItems} options.`;
+      }
       if (required.has(k) && arr.length === 0) return 'Select at least one option.';
       if (
         typeof schema?.minItems === 'number' &&
@@ -211,10 +254,6 @@ function QuestionCard({
     }
     return null;
   };
-
-  const isFieldValid = (k: string): boolean => getFieldError(k) === null;
-
-  const canAccept = keys.every(isFieldValid);
 
   function buildTypedPayload(): Record<string, unknown> {
     const out: Record<string, unknown> = {};
@@ -246,13 +285,21 @@ function QuestionCard({
   }
 
   async function submit(action: 'accept' | 'decline' | 'cancel') {
+    clearSubmitError();
     if (action === 'accept') {
       setAttemptedSubmit(true);
-      if (!canAccept) return;
+      const firstInvalidKey = keys.find((k) => getFieldError(k) !== null);
+      if (firstInvalidKey) {
+        fieldControlRefs.current[firstInvalidKey]?.focus();
+        return;
+      }
     }
     setBusy(true);
     try {
       await onResolve(question.request_id, action, action === 'accept' ? buildTypedPayload() : {});
+    } catch (err) {
+      setSubmitError(formatUserError(err, 'Failed to submit answer.'));
+      setLastFailedAction(action);
     } finally {
       setBusy(false);
     }
@@ -300,11 +347,15 @@ function QuestionCard({
                     <div className="inline-flex items-center gap-2 text-xs font-mono text-ink-primary pt-0.5">
                       <input
                         {...field}
+                        ref={(el) => {
+                          fieldControlRefs.current[key] = el;
+                        }}
                         type="checkbox"
                         checked={Boolean(answers[key])}
-                        onChange={(e) =>
-                          setAnswers((prev) => ({ ...prev, [key]: e.target.checked }))
-                        }
+                        onChange={(e) => {
+                          clearSubmitError();
+                          setAnswers((prev) => ({ ...prev, [key]: e.target.checked }));
+                        }}
                         className="accent-signal-cyan w-4 h-4 cursor-pointer"
                       />
                       <label htmlFor={field.id} className="cursor-pointer">
@@ -321,6 +372,9 @@ function QuestionCard({
               const hintId = fieldHint ? `${cardId}-${safeKey}-hint` : undefined;
               const errorId = fieldError ? `${cardId}-${safeKey}-error` : undefined;
               const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
+              const selectionHint = isMulti
+                ? formatMultiSelectConstraintHint(schema.minItems, schema.maxItems)
+                : undefined;
 
               return (
                 <fieldset
@@ -328,11 +382,18 @@ function QuestionCard({
                   aria-describedby={describedBy}
                   className="space-y-1 border-0 p-0 m-0 min-w-0"
                 >
-                  <legend className="block text-xs text-ink-secondary">
-                    {fieldLabel}
-                    {isRequired && (
-                      <span aria-hidden="true" className="text-signal-amber ml-1">
-                        *
+                  <legend className="w-full flex items-center justify-between gap-2 text-xs text-ink-secondary">
+                    <span>
+                      {fieldLabel}
+                      {isRequired && (
+                        <span aria-hidden="true" className="text-signal-amber ml-1">
+                          *
+                        </span>
+                      )}
+                    </span>
+                    {selectionHint && (
+                      <span className="text-[11px] text-ink-muted font-normal">
+                        {selectionHint}
                       </span>
                     )}
                   </legend>
@@ -343,7 +404,7 @@ function QuestionCard({
                   )}
                   <div className="flex flex-wrap gap-1.5">
                     {isMulti
-                      ? options.map((opt) => {
+                      ? options.map((opt, optIdx) => {
                           const currentArr = Array.isArray(answers[key])
                             ? (answers[key] as string[])
                             : [];
@@ -351,9 +412,17 @@ function QuestionCard({
                           return (
                             <button
                               key={opt.value}
+                              ref={
+                                optIdx === 0
+                                  ? (el) => {
+                                      fieldControlRefs.current[key] = el;
+                                    }
+                                  : undefined
+                              }
                               type="button"
                               aria-pressed={active}
                               onClick={() => {
+                                clearSubmitError();
                                 markTouched(key);
                                 setAnswers((prev) => {
                                   const existing = Array.isArray(prev[key])
@@ -381,14 +450,22 @@ function QuestionCard({
                             </button>
                           );
                         })
-                      : options.map((opt) => {
+                      : options.map((opt, optIdx) => {
                           const active = String(answers[key] ?? '') === opt.value;
                           return (
                             <button
                               key={opt.value}
+                              ref={
+                                optIdx === 0
+                                  ? (el) => {
+                                      fieldControlRefs.current[key] = el;
+                                    }
+                                  : undefined
+                              }
                               type="button"
                               aria-pressed={active}
                               onClick={() => {
+                                clearSubmitError();
                                 markTouched(key);
                                 setAnswers((prev) => ({
                                   ...prev,
@@ -419,6 +496,8 @@ function QuestionCard({
               );
             }
 
+            const numericHint = isNumeric ? formatNumericConstraintHint(schema.type) : undefined;
+
             return (
               <FormField
                 key={key}
@@ -426,28 +505,63 @@ function QuestionCard({
                 required={isRequired}
                 hint={fieldHint}
                 error={fieldError}
+                labelAction={
+                  numericHint ? (
+                    <span className="text-[11px] text-ink-muted">{numericHint}</span>
+                  ) : undefined
+                }
                 className="space-y-1"
                 labelClassName="block text-xs text-ink-secondary"
               >
                 {(field) => (
                   <TextInput
                     {...field}
+                    ref={(el) => {
+                      fieldControlRefs.current[key] = el;
+                    }}
                     invalid={Boolean(fieldError)}
                     type={isNumeric ? 'number' : 'text'}
                     step={schema.type === 'integer' ? '1' : 'any'}
                     value={String(answers[key] ?? '')}
                     onBlur={() => markTouched(key)}
                     onChange={(e) => {
+                      clearSubmitError();
                       markTouched(key);
                       setAnswers((prev) => ({ ...prev, [key]: e.target.value }));
                     }}
-                    placeholder={isNumeric ? 'Enter a number…' : 'Type answer…'}
+                    placeholder={
+                      schema.type === 'integer'
+                        ? 'Enter a whole number…'
+                        : isNumeric
+                          ? 'Enter a number…'
+                          : 'Type answer…'
+                    }
                     className="w-full h-10 rounded-[10px] px-3 text-xs"
                   />
                 )}
               </FormField>
             );
           })}
+        </div>
+      )}
+
+      {submitError && (
+        <div
+          role="alert"
+          className="rounded-lg bg-signal-crimson-dim/60 border border-signal-crimson/50 px-3 py-2 flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-signal-crimson shrink-0" />
+            <span className="text-xs text-signal-crimson break-words">{submitError}</span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void submit(lastFailedAction ?? 'accept')}
+            className="shrink-0 h-7 px-3 rounded-full border border-signal-crimson/60 text-[11px] font-mono text-signal-crimson hover:bg-signal-crimson/10 transition-colors disabled:opacity-45"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -470,7 +584,7 @@ function QuestionCard({
         </button>
         <button
           type="button"
-          disabled={busy || !canAccept}
+          disabled={busy}
           onClick={() => void submit('accept')}
           className="h-9 px-4 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold disabled:opacity-40"
         >
@@ -479,6 +593,12 @@ function QuestionCard({
       </div>
     </div>
   );
+}
+
+interface PermissionErrorState {
+  message: string;
+  decision: 'allow_once' | 'allow_rule' | 'deny';
+  optionId?: string | null;
 }
 
 export function DockedApprovals({
@@ -490,6 +610,7 @@ export function DockedApprovals({
 }: DockedApprovalsProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
+  const [permErrors, setPermErrors] = useState<Record<string, PermissionErrorState>>({});
 
   if (permissions.length === 0 && questions.length === 0) return null;
 
@@ -498,9 +619,24 @@ export function DockedApprovals({
     decision: 'allow_once' | 'allow_rule' | 'deny',
     optionId?: string | null
   ) {
+    setPermErrors((prev) => {
+      if (!prev[requestId]) return prev;
+      const next = { ...prev };
+      delete next[requestId];
+      return next;
+    });
     setBusyId(requestId);
     try {
       await onResolvePermission(requestId, decision, optionId);
+    } catch (err) {
+      setPermErrors((prev) => ({
+        ...prev,
+        [requestId]: {
+          message: formatUserError(err, 'Failed to resolve permission.'),
+          decision,
+          optionId,
+        },
+      }));
     } finally {
       setBusyId(null);
     }
@@ -605,6 +741,33 @@ export function DockedApprovals({
               >
                 {inputText}
               </pre>
+            )}
+
+            {permErrors[perm.request_id] && (
+              <div
+                role="alert"
+                className="rounded-lg bg-signal-crimson-dim/60 border border-signal-crimson/50 px-3 py-2 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 text-signal-crimson shrink-0" />
+                  <span className="text-xs text-signal-crimson break-words">
+                    {permErrors[perm.request_id].message}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    const failed = permErrors[perm.request_id];
+                    if (failed) {
+                      void handleDecision(perm.request_id, failed.decision, failed.optionId);
+                    }
+                  }}
+                  className="shrink-0 h-7 px-3 rounded-full border border-signal-crimson/60 text-[11px] font-mono text-signal-crimson hover:bg-signal-crimson/10 transition-colors disabled:opacity-45"
+                >
+                  Retry
+                </button>
+              </div>
             )}
 
             <div className="flex flex-wrap gap-2 justify-center pt-2">
