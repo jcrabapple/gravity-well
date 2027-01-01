@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
 import { FormField } from './ui/FormField';
 import { TextInput } from './ui/FormControls';
+import { ScrollableRegion } from './ScrollableRegion';
 import type {
   AutoReviewMetadata,
   PendingPermission,
@@ -734,13 +735,19 @@ export function DockedApprovals({
             </div>
 
             {inputText && (
-              <pre
+              <ScrollableRegion
+                as="pre"
+                label={
+                  perm.tool_call?.title
+                    ? `Approval payload for ${perm.tool_call.title}`
+                    : 'Approval payload'
+                }
                 className={`rounded-[10px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-secondary overflow-x-auto m-0 ${
                   isExpanded ? 'max-h-72' : 'max-h-24'
                 }`}
               >
                 {inputText}
-              </pre>
+              </ScrollableRegion>
             )}
 
             {permErrors[perm.request_id] && (

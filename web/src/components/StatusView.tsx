@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { GatewayClient } from '../api/client';
 import { IconButton } from './IconButton';
+import { ScrollableRegion } from './ScrollableRegion';
 import { ProgressBar } from './ui/ProgressBar';
 import type {
   ExternalSession,
@@ -318,9 +319,13 @@ export function StatusView({
               </IconButton>
             </div>
             {updateResult.output && (
-              <pre className="rounded-lg bg-stratum-well border border-hairline p-2.5 text-[11px] text-ink-secondary overflow-x-auto max-h-40 whitespace-pre-wrap m-0">
+              <ScrollableRegion
+                as="pre"
+                label="CLI update output"
+                className="rounded-lg bg-stratum-well border border-hairline p-2.5 text-[11px] text-ink-secondary overflow-x-auto max-h-40 whitespace-pre-wrap m-0"
+              >
                 {updateResult.output}
-              </pre>
+              </ScrollableRegion>
             )}
           </div>
         )}
@@ -782,13 +787,16 @@ export function StatusView({
             </div>
           </div>
 
-          <div className="py-2 bg-stratum-well font-mono text-[11.5px] leading-[18px] overflow-x-auto max-h-80">
+          <ScrollableRegion
+            label="Gateway logs"
+            className="py-2 bg-stratum-well font-mono text-[11.5px] leading-[18px] overflow-x-auto max-h-80"
+          >
             {logLines.length > 0 ? (
               logLines.map((line, i) => renderHighlightedLogLine(line, i + 1))
             ) : (
               <div className="px-4 py-4 text-ink-muted">No log lines returned.</div>
             )}
-          </div>
+          </ScrollableRegion>
         </div>
       </div>
 
@@ -815,13 +823,16 @@ export function StatusView({
                   <X className="w-4 h-4" />
                 </IconButton>
               </div>
-              <div className="flex-1 overflow-auto py-2 bg-stratum-well font-mono text-[12px] leading-[18px]">
+              <ScrollableRegion
+                label="Expanded gateway logs"
+                className="flex-1 overflow-auto py-2 bg-stratum-well font-mono text-[12px] leading-[18px]"
+              >
                 {logLines.length > 0 ? (
                   logLines.map((line, i) => renderHighlightedLogLine(line, i + 1))
                 ) : (
                   <div className="px-4 py-6 text-ink-muted">No log lines returned.</div>
                 )}
-              </div>
+              </ScrollableRegion>
             </>
           )}
         </AccessibleDialog>

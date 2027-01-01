@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
+import { ScrollableRegion } from './ScrollableRegion';
+import { useCopyFeedback } from './ui/useCopyFeedback';
 import {
   Archive,
   ArrowDown,
@@ -22,7 +24,6 @@ import {
   GitBranch,
   GitFork,
   Image as ImageIcon,
-  ListChecks,
   Loader2,
   Maximize2,
   Mic,
@@ -38,7 +39,6 @@ import {
   Shield,
   ShieldAlert,
   Slash,
-  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -748,17 +748,27 @@ function CollapsibleToolCard({
           {inputStr && inputStr !== '{}' && (
             <div>
               <div className="text-[10px] font-mono uppercase text-ink-muted mb-1">Input</div>
-              <pre className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-secondary overflow-x-auto max-h-40 m-0">
+              <ScrollableRegion
+                as="pre"
+                role="group"
+                label={entry.toolTitle ? `${entry.toolTitle} input` : 'Tool input'}
+                className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-secondary overflow-x-auto max-h-40 m-0"
+              >
                 {inputStr}
-              </pre>
+              </ScrollableRegion>
             </div>
           )}
           {outputStr && outputStr !== '{}' && (
             <div>
               <div className="text-[10px] font-mono uppercase text-ink-muted mb-1">Output</div>
-              <pre className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-primary overflow-x-auto max-h-48 m-0">
+              <ScrollableRegion
+                as="pre"
+                role="group"
+                label={entry.toolTitle ? `${entry.toolTitle} output` : 'Tool output'}
+                className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-primary overflow-x-auto max-h-48 m-0"
+              >
                 {outputStr}
-              </pre>
+              </ScrollableRegion>
             </div>
           )}
         </div>
@@ -797,7 +807,7 @@ export function ChatConsole({
   const [sending, setSending] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachmentItem[]>([]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [copiedEntryId, setCopiedEntryId] = useState<string | null>(null);
+  const { isCopied, copy } = useCopyFeedback();
 
   const [configOpen, setConfigOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
@@ -849,6 +859,35 @@ export function ChatConsole({
   const stickToBottomRef = useRef(true);
   const modeMenuRef = useRef<HTMLDivElement | null>(null);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const configTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const configPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!configOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        configPopoverRef.current &&
+        !configPopoverRef.current.contains(target) &&
+        configTriggerRef.current &&
+        !configTriggerRef.current.contains(target)
+      ) {
+        setConfigOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfigOpen(false);
+        configTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [configOpen]);
 
   useEffect(() => {
     if (!modeMenuOpen) return;
@@ -1478,16 +1517,6 @@ export function ChatConsole({
     }
   }
 
-  async function handleCopyEntry(id: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedEntryId(id);
-      window.setTimeout(() => setCopiedEntryId(null), 1500);
-    } catch {
-      // ignore
-    }
-  }
-
   function handleQuoteEntry(text: string) {
     const quoted = text
       .trim()
@@ -1682,18 +1711,35 @@ export function ChatConsole({
   const currentModeTone = modePillTone(currentMode);
   const currentModeLabel =
     modeChoices.find((m) => m.value === currentMode)?.name || currentMode;
+  const modelChipLabel = modelOpt?.currentValue || 'Model';
+  const contextPctTextColor =
+    usagePct >= 90
+      ? 'text-signal-crimson'
+      : usagePct >= 75
+        ? 'text-signal-amber'
+        : 'text-ink-secondary';
+  const hasActivity = planSteps.length > 0 || liveDelegations.length > 0;
+  const activeBanner: 'error' | 'stall' | 'context' | 'archived' | null = errorBanner
+    ? 'error'
+    : activeStallAlert && activeStallAlert.key !== dismissedStallKey
+      ? 'stall'
+      : contextRescue
+        ? 'context'
+        : !session.is_live
+          ? 'archived'
+          : null;
 
   return (
     <div className="flex flex-col h-full bg-chassis-void relative">
-      {/* Top Bar (52px) */}
-      <div className="h-[52px] shrink-0 px-3 bg-stratum-base border-b border-hairline flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Consolidated Top Bar (52px) */}
+      <div className="h-[52px] shrink-0 px-2.5 sm:px-4 bg-stratum-base border-b border-hairline flex items-center justify-between gap-1.5 sm:gap-2 relative z-20">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           {onBack && (
             <IconButton
               size="md"
               onClick={onBack}
               label="Back to chats"
-              className="w-9 h-9 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised md:hidden"
+              className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised md:hidden"
             >
               <ArrowLeft className="w-4 h-4" />
             </IconButton>
@@ -1703,12 +1749,12 @@ export function ChatConsole({
             type="button"
             onClick={() => (onRenameSession ? onRenameSession() : setRenameDialogOpen(true))}
             title="Click to rename session"
-            className="text-[15px] font-medium text-ink-primary truncate hover:text-signal-cyan transition-colors text-left"
+            className="text-[14px] sm:text-[15px] font-medium text-ink-primary truncate hover:text-signal-cyan transition-colors text-left"
           >
             {session.title || 'Untitled session'}
           </button>
           <span
-            className={`hidden sm:inline-block text-[10.5px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-stratum-raised border border-hairline ${statusTextClass(
+            className={`hidden lg:inline-block text-[10.5px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-stratum-raised border border-hairline ${statusTextClass(
               session.status
             )}`}
           >
@@ -1716,14 +1762,14 @@ export function ChatConsole({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {isRunning && (
             <button
               type="button"
               onClick={() => void handleCancelTurn()}
               title="Stop response"
               aria-label="Stop response"
-              className="h-8 px-3 rounded-full border border-signal-crimson/60 text-signal-crimson bg-signal-crimson-dim hover:bg-signal-crimson/20 hover:border-signal-crimson text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-8 px-2.5 sm:px-3 rounded-full border border-signal-crimson/60 text-signal-crimson bg-signal-crimson-dim hover:bg-signal-crimson/20 hover:border-signal-crimson text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Square className="w-3 h-3 fill-current shrink-0" />
               <span>Stop</span>
@@ -1735,15 +1781,19 @@ export function ChatConsole({
             <div ref={modeMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setModeMenuOpen((v) => !v)}
+                onClick={() => {
+                  setConfigOpen(false);
+                  setHeaderMenuOpen(false);
+                  setModeMenuOpen((v) => !v);
+                }}
                 aria-haspopup="menu"
                 aria-expanded={modeMenuOpen}
                 aria-label={`Approval mode: ${currentModeLabel}`}
                 title="Approval mode"
-                className={`h-8 px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer ${currentModeTone.pill}`}
+                className={`h-8 px-2 sm:px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${currentModeTone.pill}`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentModeTone.dot}`} />
-                <span className="truncate max-w-[104px]">{currentModeLabel}</span>
+                <span className="truncate max-w-[56px] sm:max-w-[104px]">{currentModeLabel}</span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
                     modeMenuOpen ? 'rotate-180' : ''
@@ -1800,11 +1850,40 @@ export function ChatConsole({
             </div>
           )}
 
+          {/* Compact Model & Context Trigger Chip */}
+          <button
+            ref={configTriggerRef}
+            type="button"
+            aria-expanded={configOpen}
+            aria-controls={configPanelId}
+            onClick={() => {
+              setModeMenuOpen(false);
+              setHeaderMenuOpen(false);
+              setConfigOpen((v) => !v);
+            }}
+            title="Model and context settings"
+            className={`h-8 px-2 sm:px-3 rounded-full border text-xs font-mono tnum inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${
+              configOpen
+                ? 'bg-signal-cyan-dim border-signal-cyan text-ink-primary'
+                : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <span className="text-signal-cyan truncate max-w-[68px] sm:max-w-[150px]">
+              {modelChipLabel}
+            </span>
+            {usageSize > 0 && (
+              <>
+                <span className="text-ink-muted" aria-hidden="true">·</span>
+                <span className={contextPctTextColor}>{Math.round(usagePct)}%</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setVoiceModeOpen((v) => !v)}
             title="Hands-free Voice Mode"
-            className={`h-8 px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1.5 ${
+            className={`h-8 px-2 sm:px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1.5 ${
               voiceModeOpen
                 ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
                 : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
@@ -1818,7 +1897,7 @@ export function ChatConsole({
             type="button"
             onClick={() => openToolsTab('git')}
             title="Git, Search, /btw, Subagents & Artifacts"
-            className="h-8 px-2.5 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-xs font-mono text-ink-secondary hover:text-ink-primary inline-flex items-center gap-1.5"
+            className="h-8 px-2 sm:px-2.5 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong text-xs font-mono text-ink-secondary hover:text-ink-primary inline-flex items-center gap-1.5"
           >
             <GitBranch className="w-3.5 h-3.5 text-signal-cyan" />
             <span className="hidden sm:inline">Tools</span>
@@ -1828,7 +1907,11 @@ export function ChatConsole({
           <div ref={headerMenuRef} className="relative">
             <IconButton
               size="sm"
-              onClick={() => setHeaderMenuOpen((v) => !v)}
+              onClick={() => {
+                setModeMenuOpen(false);
+                setConfigOpen(false);
+                setHeaderMenuOpen((v) => !v);
+              }}
               label="Console actions"
               aria-haspopup="menu"
               aria-expanded={headerMenuOpen}
@@ -1971,338 +2054,259 @@ export function ChatConsole({
             )}
           </div>
         </div>
-      </div>
 
-      {/* Persistent 2px Full-Width Context Hairline Bar */}
-      {usageSize > 0 && (
-        <div aria-hidden="true" className="h-[2px] w-full bg-stratum-well shrink-0">
-          <div className={`h-full transition-all ${contextBarColor}`} style={{ width: `${usagePct}%` }} />
-        </div>
-      )}
+        {/* Anchored Model & Context Settings Popover */}
+        {configOpen && (
+          <div
+            ref={configPopoverRef}
+            id={configPanelId}
+            className="absolute right-3 sm:right-4 top-[56px] z-30 w-[min(360px,calc(100vw-1.5rem))] rounded-2xl bg-stratum-base border border-hairline-strong shadow-2xl p-4 space-y-3.5"
+          >
+            {/* Context Window Card */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-ink-primary">Context Window</span>
+                <button
+                  type="button"
+                  disabled={!session.is_live || sending}
+                  onClick={() => {
+                    setConfigOpen(false);
+                    setErrorBanner(null);
+                    stickToBottomRef.current = true;
+                    void sendTextPrompt('/compact').catch((err) => {
+                      setErrorBanner(err instanceof Error ? err.message : 'Failed to run /compact');
+                    });
+                  }}
+                  className="min-h-8 pointer-coarse:min-h-11 px-3 rounded-full bg-signal-cyan-dim text-signal-cyan hover:bg-signal-cyan hover:text-ink-inverse text-[11px] font-mono inline-flex items-center transition-colors disabled:opacity-40"
+                >
+                  /compact context
+                </button>
+              </div>
+              {usageSize > 0 && (
+                <div className="space-y-1.5 text-[11px] font-mono">
+                  <ProgressBar
+                    value={Math.round(usagePct)}
+                    min={0}
+                    max={100}
+                    label="Context window usage"
+                    valueText={`${Math.round(usagePct)}% (${formatTokenCount(usageUsed)} of ${formatTokenCount(usageSize)} tokens)`}
+                    className="h-1.5 rounded-full bg-stratum-well overflow-hidden"
+                    barClassName={`h-full ${contextBarColor}`}
+                  />
+                  <div className="text-ink-secondary tnum">
+                    {Math.round(usagePct)}% used · {formatTokenCount(usageUsed)} /{' '}
+                    {formatTokenCount(usageSize)} tokens ·{' '}
+                    {formatTokenCount(Math.max(0, usageSize - usageUsed))} free
+                  </div>
+                  <div className="text-[10.5px] text-ink-muted tnum">
+                    {timelineStats.users} user · {timelineStats.replies} replies · {timelineStats.tools}{' '}
+                    tools · {timelineStats.thoughts} thoughts
+                  </div>
+                </div>
+              )}
+            </div>
 
-      {/* Telemetry Sub-Header (28px) */}
-      <div className="h-7 shrink-0 px-3 bg-stratum-raised border-b border-hairline flex items-center justify-between gap-2 text-[10.5px] font-mono">
-        <button
-          type="button"
-          aria-expanded={configOpen}
-          aria-controls={configPanelId}
-          onClick={() => setConfigOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary truncate"
-        >
-          <SlidersHorizontal className="w-3 h-3 text-signal-cyan shrink-0" />
-          <span className="truncate">
-            {[modelOpt?.currentValue, thoughtOpt?.currentValue, currentMode]
-              .filter(Boolean)
-              .join(' · ') || 'Configure model'}
-          </span>
-        </button>
+            {/* Sandbox + Workspace + Stream Cursor */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-stratum-raised border border-hairline text-[11px] font-mono">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded shrink-0 ${
+                    session.sandbox
+                      ? 'bg-signal-emerald-dim text-signal-emerald'
+                      : 'bg-stratum-well text-ink-muted'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      session.sandbox ? 'bg-signal-emerald' : 'bg-ink-muted'
+                    }`}
+                  />
+                  Sandbox {session.sandbox ? 'ON' : 'OFF'}
+                </span>
+                <span className="text-ink-muted truncate" title={session.cwd}>
+                  {session.cwd}
+                </span>
+              </div>
+              <div className="shrink-0 tnum">
+                {streamState === 'live' && (
+                  <span className="text-signal-emerald">LIVE #{latestCursor}</span>
+                )}
+                {streamState === 'replaying' && <span className="text-signal-cyan">REPLAYING</span>}
+                {streamState === 'reconnecting' && (
+                  <span className="text-signal-amber">RECONNECTING</span>
+                )}
+                {streamState === 'resynced' && <span className="text-signal-violet">RESYNCED</span>}
+                {streamState === 'auth_failed' && (
+                  <span className="text-signal-crimson">AUTH FAILED</span>
+                )}
+                {(streamState === 'connecting' || streamState === 'disconnected') && (
+                  <span className="text-ink-muted">{streamState.toUpperCase()}</span>
+                )}
+              </div>
+            </div>
 
-        {usageSize > 0 && (
-          <div className="flex items-center gap-2 shrink-0">
-            <ProgressBar
-              value={Math.round(usagePct)}
-              min={0}
-              max={100}
-              label="Context window usage"
-              valueText={`${Math.round(usagePct)}% (${formatTokenCount(usageUsed)} of ${formatTokenCount(usageSize)} tokens)`}
-              className="hidden sm:block w-20 h-1.5 rounded-full bg-stratum-well border border-hairline overflow-hidden"
-              barClassName={`h-full ${contextBarColor}`}
-            />
-            <span className="text-ink-muted tnum">
-              {formatTokenCount(usageUsed)}/{formatTokenCount(usageSize)}
-            </span>
-          </div>
-        )}
+            {isRunning && (
+              <div className="text-[11px] font-mono text-signal-amber">
+                Turn in progress — model changes take effect on the next turn.
+              </div>
+            )}
 
-        <div className="shrink-0 tnum">
-          {streamState === 'live' && (
-            <span className="text-signal-emerald">LIVE #{latestCursor}</span>
-          )}
-          {streamState === 'replaying' && <span className="text-signal-cyan">REPLAYING</span>}
-          {streamState === 'reconnecting' && <span className="text-signal-amber">RECONNECTING</span>}
-          {streamState === 'resynced' && <span className="text-signal-violet">RESYNCED</span>}
-          {streamState === 'auth_failed' && <span className="text-signal-crimson">AUTH FAILED</span>}
-          {(streamState === 'connecting' || streamState === 'disconnected') && (
-            <span className="text-ink-muted">{streamState.toUpperCase()}</span>
-          )}
-        </div>
-      </div>
-
-      {/* Rich Chat Settings Sheet / Popover */}
-      {configOpen && (
-        <div
-          id={configPanelId}
-          className="px-4 py-3.5 bg-stratum-base border-b border-hairline space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span
-                className={`px-2 py-0.5 rounded-full border ${
-                  session.sandbox
-                    ? 'bg-signal-emerald-dim border-signal-emerald/40 text-signal-emerald'
-                    : 'bg-stratum-raised border-hairline text-ink-muted'
-                }`}
+            {/* Model & Thought Level Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <FormField
+                label="Model"
+                className="space-y-1"
+                labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
               >
-                Sandbox {session.sandbox ? 'ON' : 'OFF'}
-              </span>
-              <span className="text-ink-muted truncate">{session.cwd}</span>
-              <span className="text-ink-muted tnum">Cursor #{latestCursor}</span>
-            </div>
-            <button
-              type="button"
-              disabled={!session.is_live || sending}
-              onClick={() => {
-                setConfigOpen(false);
-                setErrorBanner(null);
-                stickToBottomRef.current = true;
-                void sendTextPrompt('/compact').catch((err) => {
-                  setErrorBanner(err instanceof Error ? err.message : 'Failed to run /compact');
-                });
-              }}
-              className="h-7 px-3 rounded-full bg-signal-cyan-dim text-signal-cyan hover:bg-signal-cyan hover:text-ink-inverse transition-colors disabled:opacity-40"
-            >
-              /compact context
-            </button>
-          </div>
+                {(field) =>
+                  modelChoices.length > 0 ? (
+                    <select
+                      {...field}
+                      value={modelOpt?.currentValue || ''}
+                      onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
+                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
+                    >
+                      {modelChoices.map((ch) => (
+                        <option key={ch.value} value={ch.value}>
+                          {ch.name || ch.label || ch.value}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      {...field}
+                      type="text"
+                      defaultValue={modelOpt?.currentValue || ''}
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
+                      }}
+                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
+                    />
+                  )
+                }
+              </FormField>
 
-          {usageSize > 0 && (
-            <div className="rounded-xl bg-chassis-void border border-hairline p-2.5 space-y-1.5 text-[11px] font-mono">
-              <div className="flex items-center justify-between text-ink-secondary tnum">
-                <span>
-                  Context Window: {Math.round(usagePct)}% used ({formatTokenCount(usageUsed)} /{' '}
-                  {formatTokenCount(usageSize)})
-                </span>
-                <span className="text-ink-muted">
-                  {formatTokenCount(Math.max(0, usageSize - usageUsed))} free
-                </span>
-              </div>
-              <ProgressBar
-                value={Math.round(usagePct)}
-                min={0}
-                max={100}
-                label="Context window usage"
-                valueText={`${Math.round(usagePct)}% (${formatTokenCount(usageUsed)} of ${formatTokenCount(usageSize)} tokens)`}
-                className="h-1.5 rounded-full bg-stratum-well overflow-hidden"
-                barClassName={`h-full ${contextBarColor}`}
-              />
-              <div className="text-[10.5px] text-ink-muted tnum">
-                {timelineStats.users} user · {timelineStats.replies} replies · {timelineStats.tools}{' '}
-                tools · {timelineStats.thoughts} thoughts
-              </div>
-            </div>
-          )}
-
-          {isRunning && (
-            <div className="text-[11px] font-mono text-signal-amber">
-              Turn in progress — model/mode changes take effect on the next turn.
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <FormField
-              label="Model"
-              className="space-y-1"
-              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
-            >
-              {(field) =>
-                modelChoices.length > 0 ? (
+              <FormField
+                label="Thought Level"
+                className="space-y-1"
+                labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
+              >
+                {(field) => (
                   <select
                     {...field}
-                    value={modelOpt?.currentValue || ''}
-                    onChange={(e) => void handleConfigUpdate({ model: e.target.value })}
+                    value={thoughtOpt?.currentValue || 'high'}
+                    onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
                     className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
                   >
-                    {modelChoices.map((ch) => (
+                    {thoughtChoices.map((ch) => (
                       <option key={ch.value} value={ch.value}>
                         {ch.name || ch.label || ch.value}
                       </option>
                     ))}
                   </select>
-                ) : (
-                  <input
-                    {...field}
-                    type="text"
-                    defaultValue={modelOpt?.currentValue || ''}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (v && v !== modelOpt?.currentValue) void handleConfigUpdate({ model: v });
-                    }}
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2.5 text-xs font-mono text-ink-primary"
-                  />
-                )
-              }
-            </FormField>
-
-            <FormField
-              label="Thought Level"
-              className="space-y-1"
-              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
-            >
-              {(field) => (
-                <select
-                  {...field}
-                  value={thoughtOpt?.currentValue || 'high'}
-                  onChange={(e) => void handleConfigUpdate({ thought_level: e.target.value })}
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-control-border px-2 text-xs font-mono text-ink-primary"
-                >
-                  {thoughtChoices.map((ch) => (
-                    <option key={ch.value} value={ch.value}>
-                      {ch.name || ch.label || ch.value}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </FormField>
-
-            <FormField
-              label="Mode"
-              className="space-y-1"
-              labelClassName="block text-[10px] font-mono uppercase text-ink-muted"
-            >
-              {(field) => (
-                <select
-                  {...field}
-                  value={currentMode}
-                  onChange={(e) => void handleConfigUpdate({ mode: e.target.value })}
-                  className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2 text-xs font-mono ${
-                    currentMode === 'auto'
-                      ? 'border-signal-amber text-signal-amber'
-                      : 'border-control-border text-ink-primary'
-                  }`}
-                >
-                  {modeChoices.map((ch) => (
-                    <option key={ch.value} value={ch.value}>
-                      {ch.name || ch.label || ch.value}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </FormField>
+                )}
+              </FormField>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Live Swarm / Subagent Progress Strip */}
-      {liveDelegations.length > 0 && (
-        <div className="px-3 py-1.5 bg-signal-violet-dim/35 border-b border-hairline flex items-center justify-between gap-2 text-[11px] font-mono overflow-x-auto">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Bot className="w-3.5 h-3.5 text-signal-violet" />
-            <span className="text-signal-violet">{liveDelegations.length} agents</span>
-            <button
-              type="button"
-              onClick={() => openToolsTab('subagents')}
-              className="px-2 py-0.5 rounded-full bg-stratum-base border border-hairline text-ink-primary hover:border-signal-violet/60"
-            >
-              Board
-            </button>
-          </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            {liveDelegations.slice(-5).map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => {
-                  if (!w.toolCallId) return;
-                  setForcedOpenToolId(w.toolCallId);
-                  document
-                    .getElementById(`tool-${w.toolCallId}`)
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }}
-                className="shrink-0 px-2 py-0.5 rounded-full bg-stratum-base border border-hairline text-ink-secondary hover:text-signal-cyan"
-              >
-                {w.name}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Live Agent Step Checklist Bar (update_steps) */}
-      {planSteps.length > 0 && (
-        <div className="bg-stratum-base border-b border-hairline">
+      {/* Combined Collapsible Activity Strip (plan steps + live delegations) */}
+      {hasActivity && (
+        <div className="shrink-0 bg-stratum-base border-b border-hairline">
           <button
             type="button"
             aria-expanded={stepsExpanded}
             aria-controls={planStepsPanelId}
             onClick={() => setStepsExpanded((v) => !v)}
-            className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
+            className="w-full min-h-8 pointer-coarse:min-h-11 px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2 text-[11px] font-mono tnum text-ink-secondary hover:text-ink-primary transition-colors"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <ListChecks className="w-3.5 h-3.5 text-signal-cyan" />
-              PLAN · {planSteps.filter((s) => s.status === 'done').length}/{planSteps.length} steps
+            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  planSteps.length > 0 ? 'bg-signal-cyan' : 'bg-signal-violet'
+                }`}
+              />
+              <span className="truncate">
+                {[
+                  planSteps.length > 0
+                    ? `PLAN · ${planSteps.filter((s) => s.status === 'done').length}/${planSteps.length} steps`
+                    : null,
+                  liveDelegations.length > 0
+                    ? `${liveDelegations.length} ${liveDelegations.length === 1 ? 'agent' : 'agents'} active`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
             </span>
-            {stepsExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+            {stepsExpanded ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            )}
           </button>
           {stepsExpanded && (
-            <div id={planStepsPanelId} className="px-3 pb-2.5 space-y-1">
-              {planSteps.slice(0, 7).map((st, idx) => (
-                <div key={idx} className="flex items-center gap-2 text-xs">
-                  {st.status === 'done' ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-signal-emerald shrink-0" />
-                  ) : st.status === 'in_progress' ? (
-                    <Loader2 className="w-3.5 h-3.5 text-signal-cyan animate-spin shrink-0" />
-                  ) : st.status === 'failed' ? (
-                    <X className="w-3.5 h-3.5 text-signal-crimson shrink-0" />
-                  ) : (
-                    <Circle className="w-3.5 h-3.5 text-ink-muted shrink-0" />
-                  )}
-                  <span
-                    className={
-                      st.status === 'done'
-                        ? 'text-ink-muted line-through'
-                        : st.status === 'in_progress'
-                          ? 'text-ink-primary font-medium'
-                          : 'text-ink-secondary'
-                    }
-                  >
-                    {st.title}
-                  </span>
+            <div id={planStepsPanelId} className="px-3 sm:px-4 pb-2.5 space-y-2">
+              {planSteps.length > 0 && (
+                <div className="space-y-1">
+                  {planSteps.slice(0, 7).map((st, idx) => (
+                    <div key={idx} className="flex items-center gap-2 text-xs">
+                      {st.status === 'done' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-signal-emerald shrink-0" />
+                      ) : st.status === 'in_progress' ? (
+                        <Loader2 className="w-3.5 h-3.5 text-signal-cyan animate-spin shrink-0" />
+                      ) : st.status === 'failed' ? (
+                        <X className="w-3.5 h-3.5 text-signal-crimson shrink-0" />
+                      ) : (
+                        <Circle className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                      )}
+                      <span
+                        className={
+                          st.status === 'done'
+                            ? 'text-ink-muted line-through'
+                            : st.status === 'in_progress'
+                              ? 'text-ink-primary font-medium'
+                              : 'text-ink-secondary'
+                        }
+                      >
+                        {st.title}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+              {liveDelegations.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-mono">
+                  <Bot className="w-3.5 h-3.5 text-signal-violet shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => openToolsTab('subagents')}
+                    className="min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-full bg-stratum-raised border border-hairline text-ink-primary hover:border-signal-violet/60 inline-flex items-center"
+                  >
+                    Board
+                  </button>
+                  {liveDelegations.slice(-5).map((w) => (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => {
+                        if (!w.toolCallId) return;
+                        setForcedOpenToolId(w.toolCallId);
+                        document
+                          .getElementById(`tool-${w.toolCallId}`)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }}
+                      className="shrink-0 min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-signal-cyan inline-flex items-center"
+                    >
+                      {w.name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
-
-      {/* Archived Resume Banner */}
-      {!session.is_live && (
-        <div className="px-4 py-2.5 bg-signal-amber-dim/60 border-b border-signal-amber/40 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-signal-amber font-mono">
-            ARCHIVED SESSION · Resume to reconnect this session
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={resuming}
-              onClick={() => void handleResume(false)}
-              className="h-8 px-3 rounded-full bg-stratum-raised border border-hairline text-ink-primary text-xs font-medium inline-flex items-center gap-1"
-            >
-              {resuming ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
-              Quick Resume
-            </button>
-            <button
-              type="button"
-              disabled={resuming}
-              onClick={() => void handleResume(true)}
-              className="h-8 px-3 rounded-full bg-signal-amber text-ink-inverse text-xs font-semibold"
-            >
-              Resume + Load History
-            </button>
-          </div>
-        </div>
-      )}
-
-      {errorBanner && (
-        <div className="px-4 py-2 bg-signal-crimson-dim border-b border-signal-crimson/40 flex items-center justify-between gap-2 text-xs font-mono text-signal-crimson">
-          <span className="truncate">{errorBanner}</span>
-          <IconButton
-            size="compact"
-            onClick={() => setErrorBanner(null)}
-            label="Dismiss error banner"
-            className="-mr-1 rounded-full hover:bg-signal-crimson/15"
-          >
-            <X className="w-3.5 h-3.5" />
-          </IconButton>
         </div>
       )}
 
@@ -2406,13 +2410,13 @@ export function ChatConsole({
                         {entry.text && <div>{entry.text}</div>}
                       </div>
                       {entry.text && (
-                        <div className="flex justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                        <div className="flex justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                           <button
                             type="button"
                             onClick={() => handleQuoteEntry(entry.text)}
-                            className="text-[10.5px] font-mono text-ink-muted hover:text-signal-cyan inline-flex items-center gap-1 px-1.5 py-0.5"
+                            className="min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-lg bg-stratum-base border border-hairline text-xs font-mono text-ink-secondary hover:text-signal-cyan hover:border-hairline-strong inline-flex items-center gap-1.5 transition-colors"
                           >
-                            <Quote className="w-3 h-3" /> Quote
+                            <Quote className="w-3.5 h-3.5" /> Quote
                           </button>
                         </div>
                       )}
@@ -2441,28 +2445,28 @@ export function ChatConsole({
               return (
                 <div key={entry.id} className="w-full py-1 group space-y-1">
                   <MarkdownMessage content={entry.text} streaming={isRunning && isLast} />
-                  <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                     <button
                       type="button"
-                      onClick={() => void handleCopyEntry(entry.id, entry.text)}
-                      className="text-[10.5px] font-mono text-ink-muted hover:text-ink-primary inline-flex items-center gap-1 px-1.5 py-0.5"
+                      onClick={() => void copy(entry.text, entry.id)}
+                      className="min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-lg bg-stratum-base border border-hairline text-xs font-mono text-ink-secondary hover:text-ink-primary hover:border-hairline-strong inline-flex items-center gap-1.5 transition-colors"
                     >
-                      {copiedEntryId === entry.id ? (
+                      {isCopied(entry.id) ? (
                         <>
-                          <Check className="w-3 h-3 text-signal-emerald" /> Copied
+                          <Check className="w-3.5 h-3.5 text-signal-emerald" /> Copied
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3 h-3" /> Copy
+                          <Copy className="w-3.5 h-3.5" /> Copy
                         </>
                       )}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleQuoteEntry(entry.text)}
-                      className="text-[10.5px] font-mono text-ink-muted hover:text-signal-cyan inline-flex items-center gap-1 px-1.5 py-0.5"
+                      className="min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-lg bg-stratum-base border border-hairline text-xs font-mono text-ink-secondary hover:text-signal-cyan hover:border-hairline-strong inline-flex items-center gap-1.5 transition-colors"
                     >
-                      <Quote className="w-3 h-3" /> Quote
+                      <Quote className="w-3.5 h-3.5" /> Quote
                     </button>
                   </div>
                 </div>
@@ -2684,9 +2688,30 @@ export function ChatConsole({
         />
       )}
 
-      {/* Task Stall Alert Banner */}
-      {activeStallAlert && activeStallAlert.key !== dismissedStallKey && (
-        <div className="shrink-0 px-3 sm:px-4 py-2 border-t bg-signal-amber-dim/50 border-signal-amber/40 flex items-center justify-between gap-2">
+      {/* Priority-Ranked Single Banner Slot (error > stall > context > archived) */}
+      {activeBanner === 'error' && errorBanner && (
+        <div
+          role="alert"
+          data-priority-banner="error"
+          className="shrink-0 px-3 sm:px-4 py-2 bg-signal-crimson-dim border-t border-signal-crimson/40 flex items-center justify-between gap-2 text-xs font-mono text-signal-crimson"
+        >
+          <span className="truncate">{errorBanner}</span>
+          <IconButton
+            size="compact"
+            onClick={() => setErrorBanner(null)}
+            label="Dismiss error banner"
+            className="-mr-1 rounded-full hover:bg-signal-crimson/15"
+          >
+            <X className="w-3.5 h-3.5" />
+          </IconButton>
+        </div>
+      )}
+
+      {activeBanner === 'stall' && activeStallAlert && (
+        <div
+          data-priority-banner="stall"
+          className="shrink-0 px-3 sm:px-4 py-2 border-t bg-signal-amber-dim/50 border-signal-amber/40 flex items-center justify-between gap-2"
+        >
           <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert className="w-4 h-4 text-signal-amber shrink-0" />
             <span className="text-xs font-mono text-ink-primary truncate">{activeStallAlert.message}</span>
@@ -2701,7 +2726,7 @@ export function ChatConsole({
                 });
               }}
               aria-label="Cancel stalled turn"
-              className="h-7 px-3 rounded-full bg-signal-crimson text-ink-inverse text-[11px] font-mono font-semibold"
+              className="min-h-8 pointer-coarse:min-h-11 px-3 rounded-full bg-signal-crimson text-ink-inverse text-[11px] font-mono font-semibold inline-flex items-center"
             >
               Cancel turn
             </button>
@@ -2717,9 +2742,9 @@ export function ChatConsole({
         </div>
       )}
 
-      {/* Context-Limit /compact Rescue Card */}
-      {contextRescue && (
+      {activeBanner === 'context' && contextRescue && (
         <div
+          data-priority-banner="context"
           className={`shrink-0 px-3 sm:px-4 py-2 border-t flex items-center justify-between gap-2 ${
             contextRescue.isCritical
               ? 'bg-signal-crimson-dim/60 border-signal-crimson/50'
@@ -2750,7 +2775,7 @@ export function ChatConsole({
                 });
                 jumpToLatest();
               }}
-              className={`h-7 px-3 rounded-full text-[11px] font-mono font-semibold text-ink-inverse ${
+              className={`min-h-8 pointer-coarse:min-h-11 px-3 rounded-full text-[11px] font-mono font-semibold text-ink-inverse inline-flex items-center ${
                 contextRescue.isCritical ? 'bg-signal-crimson' : 'bg-signal-amber'
               }`}
             >
@@ -2764,6 +2789,36 @@ export function ChatConsole({
             >
               <X className="w-3.5 h-3.5" />
             </IconButton>
+          </div>
+        </div>
+      )}
+
+      {activeBanner === 'archived' && (
+        <div
+          data-priority-banner="archived"
+          className="shrink-0 px-3 sm:px-4 py-2.5 bg-signal-amber-dim/60 border-t border-signal-amber/40 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <span className="text-signal-amber font-mono">
+            ARCHIVED SESSION · Resume to reconnect this session
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={resuming}
+              onClick={() => void handleResume(false)}
+              className="min-h-8 pointer-coarse:min-h-11 px-3 rounded-full bg-stratum-raised border border-hairline text-ink-primary text-xs font-medium inline-flex items-center gap-1"
+            >
+              {resuming ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+              Quick Resume
+            </button>
+            <button
+              type="button"
+              disabled={resuming}
+              onClick={() => void handleResume(true)}
+              className="min-h-8 pointer-coarse:min-h-11 px-3 rounded-full bg-signal-amber text-ink-inverse text-xs font-semibold inline-flex items-center"
+            >
+              Resume + Load History
+            </button>
           </div>
         </div>
       )}
@@ -2828,7 +2883,7 @@ export function ChatConsole({
                   setCursorPos(item.prompt.length);
                   window.setTimeout(() => textareaRef.current?.focus(), 0);
                 }}
-                className="shrink-0 h-7 px-2.5 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong hover:bg-stratum-well text-xs font-mono text-ink-secondary hover:text-ink-primary transition-colors cursor-pointer"
+                className="shrink-0 min-h-8 pointer-coarse:min-h-11 px-3 rounded-full bg-stratum-raised border border-hairline hover:border-hairline-strong hover:bg-stratum-well text-xs font-mono text-ink-secondary hover:text-ink-primary inline-flex items-center transition-colors cursor-pointer"
               >
                 {item.label}
               </button>

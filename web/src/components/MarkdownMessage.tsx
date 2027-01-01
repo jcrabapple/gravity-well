@@ -23,6 +23,8 @@ import {
   subscribeThemeChange,
   type AppThemeId,
 } from '../utils/theme';
+import { ScrollableRegion } from './ScrollableRegion';
+import { useCopyFeedback } from './ui/useCopyFeedback';
 
 interface MarkdownMessageProps {
   content: string;
@@ -170,32 +172,8 @@ function FencedBlockShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 1800);
-    } catch {
-      // ignore clipboard denial
-    }
-  }
+  const { isCopied, copy } = useCopyFeedback(1800);
+  const copied = isCopied();
 
   return (
     <div className="my-2.5 rounded-[10px] bg-stratum-well border border-hairline overflow-hidden">
@@ -216,7 +194,7 @@ function FencedBlockShell({
           {actions}
           <button
             type="button"
-            onClick={() => void handleCopy()}
+            onClick={() => void copy(code)}
             className="inline-flex items-center gap-1 text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
           >
             {copied ? (
@@ -351,14 +329,19 @@ function MermaidDiagramBlock({
               Diagram preview unavailable — showing Mermaid source.
             </div>
           )}
-          <pre className="font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 overflow-x-auto">
+          <ScrollableRegion
+            as="pre"
+            role="group"
+            label="Mermaid diagram source"
+            className="font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 overflow-x-auto"
+          >
             <code>{code}</code>
-          </pre>
+          </ScrollableRegion>
         </div>
       ) : (
-        <div
+        <ScrollableRegion
           role="img"
-          aria-label={diagramLabel}
+          label={diagramLabel}
           className="p-3 overflow-x-auto flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
           dangerouslySetInnerHTML={{ __html: svg }}
         />
@@ -396,13 +379,17 @@ function CodeBlock({
         </button>
       }
     >
-      <pre
+      <ScrollableRegion
+        as="pre"
+        role="group"
+        label={language ? `${language} code block` : 'Code block'}
+        focusable={!wrapped}
         className={`p-3 font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 ${
           wrapped ? 'whitespace-pre-wrap break-words' : 'overflow-x-auto'
         }`}
       >
         <code>{code}</code>
-      </pre>
+      </ScrollableRegion>
     </FencedBlockShell>
   );
 }
@@ -447,11 +434,18 @@ function KatexMathBlock({
       }
     >
       {displayingSource ? (
-        <pre className="p-3 font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 overflow-x-auto">
+        <ScrollableRegion
+          as="pre"
+          role="group"
+          label="Math equation source"
+          className="p-3 font-mono text-[12.5px] leading-[18px] text-ink-primary m-0 overflow-x-auto"
+        >
           <code>{code}</code>
-        </pre>
+        </ScrollableRegion>
       ) : (
-        <div
+        <ScrollableRegion
+          role="group"
+          label="Math equation"
           className="p-3 overflow-x-auto text-center text-ink-primary"
           dangerouslySetInnerHTML={{ __html: renderedHtml }}
         />
@@ -562,8 +556,47 @@ function MarkdownCodeNode({
   );
 }
 
+interface HastNode {
+  type?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+}
+
+function rehypeScrollableKatexDisplay() {
+  return (tree: HastNode) => {
+    const visit = (node: HastNode) => {
+      if (node.type === 'element' && node.properties) {
+        const rawClass = node.properties.className;
+        const classes = Array.isArray(rawClass)
+          ? rawClass.map(String)
+          : typeof rawClass === 'string'
+            ? rawClass.split(/\s+/).filter(Boolean)
+            : [];
+        if (classes.includes('katex-display')) {
+          if (!classes.includes('gw-scroll-region')) {
+            classes.push('gw-scroll-region');
+          }
+          node.properties.className = classes;
+          node.properties.tabIndex = 0;
+          node.properties.role = 'group';
+          node.properties.ariaLabel = 'Math equation';
+        }
+      }
+      if (Array.isArray(node.children)) {
+        for (const child of node.children) {
+          visit(child);
+        }
+      }
+    };
+    visit(tree);
+  };
+}
+
 const REMARK_PLUGINS = [remarkGfm, remarkMath];
-const REHYPE_PLUGINS = [[rehypeKatex, { strict: false, throwOnError: false }]] as const;
+const REHYPE_PLUGINS = [
+  [rehypeKatex, { strict: false, throwOnError: false }],
+  rehypeScrollableKatexDisplay,
+] as const;
 
 const MARKDOWN_COMPONENTS: Components = {
   a({ href, children, ...props }) {
@@ -576,14 +609,9 @@ const MARKDOWN_COMPONENTS: Components = {
   },
   table({ children, node: _node, ...props }) {
     return (
-      <div
-        className="overflow-x-auto focus-visible:ring-1 focus-visible:ring-signal-cyan/60"
-        role="region"
-        aria-label="Table"
-        tabIndex={0}
-      >
+      <ScrollableRegion label="Table" className="overflow-x-auto">
         <table {...props}>{children as ReactNode}</table>
-      </div>
+      </ScrollableRegion>
     );
   },
   th({ children, scope, node: _node, ...props }) {

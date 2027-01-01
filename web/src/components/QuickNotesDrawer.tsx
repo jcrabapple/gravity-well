@@ -15,6 +15,7 @@ import {
 import { formatRelativeTime, formatReminderTarget } from '../utils/format';
 import { IconButton } from './IconButton';
 import { AccessibleDialog } from './ui/AccessibleDialog';
+import { useCopyFeedback } from './ui/useCopyFeedback';
 
 export interface QuickNote {
   id: string;
@@ -72,7 +73,7 @@ export function QuickNotesDrawer({
 }: QuickNotesDrawerProps) {
   const [text, setText] = useState('');
   const [reminderHours, setReminderHours] = useState(4);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { isCopied, copy } = useCopyFeedback();
   const [notifPerm, setNotifPerm] = useState<string>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
@@ -108,16 +109,6 @@ export function QuickNotesDrawer({
     onChange(
       notes.map((n) => (n.id === id ? { ...n, remindAt: nextIso, notified: false } : n))
     );
-  }
-
-  async function handleCopy(note: QuickNote) {
-    try {
-      await navigator.clipboard.writeText(note.text);
-      setCopiedId(note.id);
-      window.setTimeout(() => setCopiedId(null), 1500);
-    } catch {
-      // ignore
-    }
   }
 
   const nowMs = Date.now();
@@ -241,10 +232,10 @@ export function QuickNotesDrawer({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleCopy(highlightedNote)}
+                    onClick={() => void copy(highlightedNote.text, highlightedNote.id)}
                     className="h-8 px-2.5 rounded-full bg-stratum-base border border-hairline text-[11px] font-mono text-ink-secondary hover:text-ink-primary"
                   >
-                    {copiedId === highlightedNote.id ? 'Copied' : 'Copy'}
+                    {isCopied(highlightedNote.id) ? 'Copied' : 'Copy'}
                   </button>
                   <IconButton
                     size="sm"
@@ -308,12 +299,12 @@ export function QuickNotesDrawer({
                       </button>
                       <IconButton
                         size="sm"
-                        onClick={() => void handleCopy(note)}
+                        onClick={() => void copy(note.text, note.id)}
                         className="w-7 h-7 rounded-full text-ink-secondary hover:text-ink-primary"
                         label="Copy note"
                         tooltip="Copy"
                       >
-                        {copiedId === note.id ? (
+                        {isCopied(note.id) ? (
                           <Check className="w-3.5 h-3.5 text-signal-emerald" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />

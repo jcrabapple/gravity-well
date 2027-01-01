@@ -568,9 +568,9 @@ export function AgentStudioModal({
                       <button
                         type="button"
                         onClick={() => setFolderTarget('project')}
-                        className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+                        className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1 min-h-6 min-w-6"
                       >
-                        <FolderOpen className="w-3 h-3" /> Browse
+                        <FolderOpen className="w-3 h-3" aria-hidden="true" /> Browse
                       </button>
                     ) : undefined
                   }
@@ -770,7 +770,7 @@ export function AgentStudioModal({
                     <button
                       type="button"
                       onClick={insertResourceGuide}
-                      className="text-[11px] font-mono text-signal-cyan hover:underline"
+                      className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center min-h-6 min-w-6"
                     >
                       + Insert resource guide
                     </button>
@@ -801,7 +801,7 @@ export function AgentStudioModal({
                       <button
                         type="button"
                         onClick={() => setWorkspace('')}
-                        className="text-[11px] font-mono text-ink-muted hover:text-signal-crimson"
+                        className="text-[11px] font-mono text-ink-muted hover:text-signal-crimson inline-flex items-center min-h-6 min-w-6"
                       >
                         Clear
                       </button>
@@ -809,9 +809,9 @@ export function AgentStudioModal({
                     <button
                       type="button"
                       onClick={() => setFolderTarget('workspace')}
-                      className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+                      className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1 min-h-6 min-w-6"
                     >
-                      <FolderOpen className="w-3 h-3" /> Browse
+                      <FolderOpen className="w-3 h-3" aria-hidden="true" /> Browse
                     </button>
                   </div>
                 }
@@ -850,9 +850,9 @@ export function AgentStudioModal({
                   <button
                     type="button"
                     onClick={() => setFolderTarget('extra')}
-                    className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1"
+                    className="text-[11px] font-mono text-signal-cyan hover:underline inline-flex items-center gap-1 min-h-6 min-w-6"
                   >
-                    <FolderOpen className="w-3 h-3" /> Browse
+                    <FolderOpen className="w-3 h-3" aria-hidden="true" /> Browse
                   </button>
                 }
               >

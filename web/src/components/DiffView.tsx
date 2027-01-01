@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ScrollableRegion } from './ScrollableRegion';
 
 interface DiffViewProps {
   diffText: string;
@@ -302,7 +303,10 @@ export function DiffView({ diffText, compact = false, filename }: DiffViewProps)
           {wordDiff ? 'Word diff' : 'Unified'}
         </button>
       </div>
-      <div className={`overflow-x-auto font-mono text-[12px] leading-[18px] ${compact ? 'max-h-64' : 'max-h-96'}`}>
+      <ScrollableRegion
+        label={parsed.detectedFile ? `Diff for ${parsed.detectedFile}` : 'Code diff'}
+        className={`overflow-x-auto font-mono text-[12px] leading-[18px] ${compact ? 'max-h-64' : 'max-h-96'}`}
+      >
         {parsed.rows.map((row) => {
           if (row.kind === 'hunk') {
             return (
@@ -368,7 +372,7 @@ export function DiffView({ diffText, compact = false, filename }: DiffViewProps)
             </div>
           );
         })}
-      </div>
+      </ScrollableRegion>
     </div>
   );
 }
