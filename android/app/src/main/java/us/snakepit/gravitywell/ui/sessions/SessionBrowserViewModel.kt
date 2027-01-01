@@ -24,7 +24,10 @@ import us.snakepit.gravitywell.cache.CachedSession
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.CapabilitiesDto
 import us.snakepit.gravitywell.net.CreateSessionRequest
+import us.snakepit.gravitywell.net.ErrorBannerState
+import us.snakepit.gravitywell.net.ErrorRecoveryAction
 import us.snakepit.gravitywell.net.GatewayApi
+import us.snakepit.gravitywell.net.GatewayErrorMapper
 import us.snakepit.gravitywell.net.GatewayHttpException
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.RenameSessionRequest
@@ -126,7 +129,7 @@ data class SessionBrowserUiState(
     val radarExpanded: Boolean = false,
     val quickNotesBannerExpanded: Boolean = false,
     val isLoading: Boolean = false,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
     val infoNotice: String? = null,
     val resumePromptTarget: SessionBrowserItem? = null,
     val isResuming: Boolean = false,
@@ -175,6 +178,7 @@ class SessionBrowserController(
     private var searchJob: Job? = null
     private var refreshJob: Job? = null
     private var silentRefreshJob: Job? = null
+    private var lastFailedAction: (() -> Unit)? = null
 
     init {
         hydrateFromCache()
@@ -301,7 +305,7 @@ class SessionBrowserController(
                         errorBanner = if (silent && it.sessions.isNotEmpty()) {
                             it.errorBanner
                         } else {
-                            t.message ?: "Unable to refresh sessions (showing offline cache)"
+                            mapBannerError(t) { refresh(silent = false) }
                         },
                     )
                 }
@@ -399,7 +403,7 @@ class SessionBrowserController(
                 _state.update {
                     it.copy(
                         isLoadingMore = false,
-                        errorBanner = t.message ?: "Failed to load more chats",
+                        errorBanner = mapBannerError(t) { loadMore() },
                     )
                 }
             }
@@ -440,7 +444,28 @@ class SessionBrowserController(
     }
 
     fun dismissNotices() {
+        lastFailedAction = null
         _state.update { it.copy(errorBanner = null, infoNotice = null) }
+    }
+
+    fun retryLastAction() {
+        val action = lastFailedAction
+        lastFailedAction = null
+        _state.update { it.copy(errorBanner = null) }
+        if (action != null) {
+            action()
+        } else {
+            refresh()
+        }
+    }
+
+    private fun mapBannerError(
+        err: Throwable,
+        retryAction: (() -> Unit)? = null,
+    ): ErrorBannerState {
+        val banner = GatewayErrorMapper.map(err)
+        lastFailedAction = if (banner.action == ErrorRecoveryAction.RETRY) retryAction else null
+        return banner
     }
 
     fun onSessionRowClick(
@@ -499,7 +524,9 @@ class SessionBrowserController(
                 _state.update {
                     it.copy(
                         isResuming = false,
-                        errorBanner = t.message ?: "Failed to resume session",
+                        errorBanner = mapBannerError(t) {
+                            confirmResumeSession(sessionId, cwd, loadHistory, onResumed)
+                        },
                     )
                 }
             }
@@ -546,7 +573,7 @@ class SessionBrowserController(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to rename session") }
+                _state.update { it.copy(errorBanner = mapBannerError(t) { submitRename() }) }
             }
         }
     }
@@ -562,7 +589,7 @@ class SessionBrowserController(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to close session") }
+                _state.update { it.copy(errorBanner = mapBannerError(t) { closeLiveSession(sessionId) }) }
             }
         }
     }
@@ -581,7 +608,7 @@ class SessionBrowserController(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to update pin") }
+                _state.update { it.copy(errorBanner = mapBannerError(t) { togglePinSession(item) }) }
             }
         }
     }
@@ -605,7 +632,7 @@ class SessionBrowserController(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to update archive state") }
+                _state.update { it.copy(errorBanner = mapBannerError(t) { toggleArchiveSession(item) }) }
             }
         }
     }
@@ -642,7 +669,7 @@ class SessionBrowserController(
                     it.copy(
                         isDeleting = false,
                         deleteTarget = null,
-                        errorBanner = t.message ?: "Failed to delete chat",
+                        errorBanner = mapBannerError(t) { refresh() },
                     )
                 }
             }
@@ -678,12 +705,16 @@ class SessionBrowserController(
                         )
                     }
                 } else {
-                    _state.update { it.copy(errorBanner = http.message) }
+                    _state.update {
+                        it.copy(errorBanner = mapBannerError(http) { attemptForkSession(item, onForked) })
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Fork failed") }
+                _state.update {
+                    it.copy(errorBanner = mapBannerError(t) { attemptForkSession(item, onForked) })
+                }
             }
         }
     }

@@ -1258,7 +1258,8 @@ class ConsoleEnginesAndControllerTest {
         ctrl.updateDraft("/btw Second question")
         ctrl.submitComposerPrompt()
         assertEquals("/btw Second question", ctrl.state.value.draftText)
-        assertTrue(ctrl.state.value.errorBanner.orEmpty().contains("already running"))
+        assertTrue(ctrl.state.value.errorBanner?.message.orEmpty().contains("already running"))
+        assertEquals(us.snakepit.gravitywell.net.ErrorRecoveryAction.NONE, ctrl.state.value.errorBanner?.action)
         assertEquals(1, btwCalls.get())
 
         releaseFirstBtw.countDown()

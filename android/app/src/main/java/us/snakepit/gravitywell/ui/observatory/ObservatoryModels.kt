@@ -8,6 +8,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import us.snakepit.gravitywell.net.ErrorBannerState
 import us.snakepit.gravitywell.ui.sessions.ExternalSessionPresenceDto
 import us.snakepit.gravitywell.ui.sessions.HostVitalsSummaryDto
 
@@ -279,5 +280,5 @@ data class ObservatoryUiState(
     val logTotalMatched: Int = 0,
     val activeLogFile: String? = null,
     val showExpandedLogSheet: Boolean = false,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
 )

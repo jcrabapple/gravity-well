@@ -11,8 +11,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import us.snakepit.gravitywell.cache.CachedHost
-import us.snakepit.gravitywell.net.GatewayException
-import us.snakepit.gravitywell.net.GatewayHttpException
+import us.snakepit.gravitywell.net.ErrorBannerState
+import us.snakepit.gravitywell.net.ErrorRecoveryAction
+import us.snakepit.gravitywell.net.GatewayErrorMapper
 import us.snakepit.gravitywell.ui.sessions.FolderPickerState
 import us.snakepit.gravitywell.ui.sessions.FolderPickerTarget
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
@@ -31,7 +32,10 @@ class ControlDeckController(
     private val _state = MutableStateFlow(ControlDeckUiState(hostId = host.hostId))
     val state: StateFlow<ControlDeckUiState> = _state.asStateFlow()
 
+    private var lastFailedAction: (() -> Unit)? = null
+
     fun selectTab(tab: ControlDeckTab) {
+        lastFailedAction = null
         _state.update { it.copy(activeTab = tab, errorBanner = null, infoBanner = null) }
         if (tab == ControlDeckTab.AGENTS_AND_RULES) {
             refreshPermissionRules()
@@ -101,7 +105,7 @@ class ControlDeckController(
                     gatewayDefaultThoughtLevel = settingsDto?.gatewayPrefs?.thoughtLevel
                         ?: modelsDto?.gatewayDefaultThoughtLevel
                         ?: st.gatewayDefaultThoughtLevel,
-                    errorBanner = firstErr?.let(::formatError),
+                    errorBanner = firstErr?.let { err -> mapBannerError(err) { refreshAll() } },
                 )
             }
         }
@@ -133,15 +137,24 @@ class ControlDeckController(
         val cleanTarget = form.target.trim()
         val cleanType = form.type.trim().lowercase()
         if (!ControlDeckValidation.isValidMcpName(cleanName)) {
-            _state.update { it.copy(errorBanner = "Invalid MCP name. Use letters, digits, '.', '_', or '-'.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Invalid MCP name. Use letters, digits, '.', '_', or '-'."))
+            }
             return
         }
         if (cleanTarget.isEmpty() || cleanTarget.startsWith("-")) {
-            _state.update { it.copy(errorBanner = "MCP target command or URL is required and cannot start with '-'.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("MCP target command or URL is required and cannot start with '-'."))
+            }
             return
         }
         if (cleanType == "http" && !cleanTarget.startsWith("https://") && !cleanTarget.startsWith("http://")) {
-            _state.update { it.copy(errorBanner = "HTTP MCP target must start with https:// or http://.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("HTTP MCP target must start with https:// or http://."))
+            }
             return
         }
         val args = if (cleanType == "stdio" && form.argsLine.isNotBlank()) {
@@ -152,7 +165,8 @@ class ControlDeckController(
         val envMap = ControlDeckValidation.parseKeyValueLines(form.envLines, '=')
         for (k in envMap.keys) {
             if (!ControlDeckValidation.isValidEnvKey(k)) {
-                _state.update { it.copy(errorBanner = "Invalid env variable key: $k") }
+                lastFailedAction = null
+                _state.update { it.copy(errorBanner = GatewayErrorMapper.validation("Invalid env variable key: $k")) }
                 return
             }
         }
@@ -194,7 +208,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { submitAddMcpServer(authenticateAfterSave) },
+                    )
+                }
             }
         }
     }
@@ -326,7 +345,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { refreshMcpOAuthToken(serverName) },
+                    )
+                }
             }
         }
     }
@@ -346,7 +370,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { signOutMcpOAuth(serverName) },
+                    )
+                }
             }
         }
     }
@@ -374,7 +403,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { toggleMcpServerEnabled(name, enabled) },
+                    )
+                }
             }
         }
     }
@@ -407,7 +441,7 @@ class ControlDeckController(
                         it.copy(
                             isMutating = false,
                             pendingRemoveMcpName = null,
-                            errorBanner = formatError(err),
+                            errorBanner = mapBannerError(err) { refreshAll() },
                         )
                     }
                 }
@@ -427,7 +461,10 @@ class ControlDeckController(
     fun validatePluginTarget() {
         val target = _state.value.pluginTargetDraft.trim()
         if (target.isEmpty()) {
-            _state.update { it.copy(errorBanner = "Enter a plugin directory path or URL to validate.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Enter a plugin directory path or URL to validate."))
+            }
             return
         }
         val strict = _state.value.pluginValidateStrict
@@ -438,7 +475,12 @@ class ControlDeckController(
             }.onSuccess { result ->
                 _state.update { it.copy(isMutating = false, lastPluginValidation = result) }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { validatePluginTarget() },
+                    )
+                }
             }
         }
     }
@@ -446,7 +488,10 @@ class ControlDeckController(
     fun installPluginTarget() {
         val target = _state.value.pluginTargetDraft.trim()
         if (target.isEmpty()) {
-            _state.update { it.copy(errorBanner = "Enter a plugin directory path or URL to install.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Enter a plugin directory path or URL to install."))
+            }
             return
         }
         scope.launch {
@@ -466,7 +511,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { installPluginTarget() },
+                    )
+                }
             }
         }
     }
@@ -490,7 +540,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { togglePluginEnabled(name, enabled) },
+                    )
+                }
             }
         }
     }
@@ -523,7 +578,7 @@ class ControlDeckController(
                         it.copy(
                             isMutating = false,
                             pendingUninstallPluginName = null,
-                            errorBanner = formatError(err),
+                            errorBanner = mapBannerError(err) { refreshAll() },
                         )
                     }
                 }
@@ -890,9 +945,10 @@ class ControlDeckController(
         }
         if (!ControlDeckValidation.isValidAgentSlug(derivedSlug)) {
             val msg = "Agent ID must start with a lowercase letter or number and use only a-z, 0-9, _ or -."
+            lastFailedAction = null
             _state.update {
                 it.copy(
-                    errorBanner = msg,
+                    errorBanner = GatewayErrorMapper.validation(msg),
                     agentForm = it.agentForm.copy(formError = msg),
                 )
             }
@@ -900,9 +956,10 @@ class ControlDeckController(
         }
         if (form.scope == "team" && form.projectPath.trim().isEmpty() && form.workspace.trim().isEmpty()) {
             val msg = "Choose a project folder to save this shared team agent into (.agents/agents/)."
+            lastFailedAction = null
             _state.update {
                 it.copy(
-                    errorBanner = msg,
+                    errorBanner = GatewayErrorMapper.validation(msg),
                     agentForm = it.agentForm.copy(formError = msg),
                 )
             }
@@ -910,9 +967,10 @@ class ControlDeckController(
         }
         if (form.prompt.isBlank()) {
             val msg = "Add system instructions (or tap Draft with AI) before saving."
+            lastFailedAction = null
             _state.update {
                 it.copy(
-                    errorBanner = msg,
+                    errorBanner = GatewayErrorMapper.validation(msg),
                     agentForm = it.agentForm.copy(formError = msg),
                 )
             }
@@ -966,12 +1024,12 @@ class ControlDeckController(
                 }
                 onAgentsChanged()
             }.onFailure { err ->
-                val formatted = formatError(err)
+                val banner = mapBannerError(err) { submitAgentForm() }
                 _state.update {
                     it.copy(
                         isMutating = false,
-                        errorBanner = formatted,
-                        agentForm = it.agentForm.copy(formError = formatted),
+                        errorBanner = banner,
+                        agentForm = it.agentForm.copy(formError = banner.message),
                     )
                 }
             }
@@ -1048,7 +1106,7 @@ class ControlDeckController(
                             pendingDeleteAgentSlug = null,
                             pendingDeleteAgentScope = "personal",
                             pendingDeleteAgentProjectPath = null,
-                            errorBanner = formatError(err),
+                            errorBanner = mapBannerError(err) { refreshAll() },
                         )
                     }
                 }
@@ -1062,7 +1120,7 @@ class ControlDeckController(
                     _state.update { it.copy(permissionRules = res.items) }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(errorBanner = formatError(err)) }
+                    _state.update { it.copy(errorBanner = mapBannerError(err) { refreshPermissionRules() }) }
                 }
         }
     }
@@ -1081,7 +1139,12 @@ class ControlDeckController(
                     }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                    _state.update {
+                        it.copy(
+                            isMutating = false,
+                            errorBanner = mapBannerError(err) { revokePermissionRule(ruleId) },
+                        )
+                    }
                 }
         }
     }
@@ -1092,7 +1155,10 @@ class ControlDeckController(
         val patchBody = runCatching {
             ControlDeckValidation.buildAllowlistedSettingsPatch(settingKey, enabled)
         }.getOrElse { err ->
-            _state.update { it.copy(errorBanner = err.message) }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation(err.message ?: "Unsupported setting."))
+            }
             return
         }
 
@@ -1111,7 +1177,12 @@ class ControlDeckController(
                     }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                    _state.update {
+                        it.copy(
+                            isMutating = false,
+                            errorBanner = mapBannerError(err) { updateAllowlistedSetting(settingKey, enabled) },
+                        )
+                    }
                 }
         }
     }
@@ -1136,7 +1207,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { updateGatewayDefaultModel(model, thoughtLevel) },
+                    )
+                }
             }
         }
     }
@@ -1156,7 +1232,19 @@ class ControlDeckController(
     }
 
     fun dismissBanners() {
+        lastFailedAction = null
         _state.update { it.copy(errorBanner = null, infoBanner = null) }
+    }
+
+    fun retryLastAction() {
+        val action = lastFailedAction
+        lastFailedAction = null
+        _state.update { it.copy(errorBanner = null) }
+        if (action != null) {
+            action()
+        } else {
+            refreshAll()
+        }
     }
 
     // ── Group 4 & 5: Skills, Rules, CLI Settings, & Discover Plugins ────────
@@ -1200,11 +1288,17 @@ class ControlDeckController(
         val form = _state.value.skillForm
         val slug = form.slug.trim()
         if (!ControlDeckValidation.isValidAgentSlug(slug)) {
-            _state.update { it.copy(errorBanner = "Skill slug must match [a-z0-9][a-z0-9_-]{0,63}.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Skill slug must match [a-z0-9][a-z0-9_-]{0,63}."))
+            }
             return
         }
         if (form.content.isBlank()) {
-            _state.update { it.copy(errorBanner = "Skill SKILL.md instructions cannot be empty.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Skill SKILL.md instructions cannot be empty."))
+            }
             return
         }
         scope.launch {
@@ -1228,7 +1322,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { submitSkillForm() },
+                    )
+                }
             }
         }
     }
@@ -1261,7 +1360,12 @@ class ControlDeckController(
                     }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                    _state.update {
+                        it.copy(
+                            isMutating = false,
+                            errorBanner = mapBannerError(err) { deleteSkill(slug) },
+                        )
+                    }
                 }
         }
     }
@@ -1298,11 +1402,17 @@ class ControlDeckController(
         val form = _state.value.ruleForm
         val slug = form.slug.trim()
         if (slug != "gemini-global" && !ControlDeckValidation.isValidAgentSlug(slug)) {
-            _state.update { it.copy(errorBanner = "Rule slug must match [a-z0-9][a-z0-9_-]{0,63}.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Rule slug must match [a-z0-9][a-z0-9_-]{0,63}."))
+            }
             return
         }
         if (form.content.isBlank()) {
-            _state.update { it.copy(errorBanner = "Rule markdown content cannot be empty.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Rule markdown content cannot be empty."))
+            }
             return
         }
         scope.launch {
@@ -1320,7 +1430,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        errorBanner = mapBannerError(err) { submitRuleForm() },
+                    )
+                }
             }
         }
     }
@@ -1353,7 +1468,12 @@ class ControlDeckController(
                     }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                    _state.update {
+                        it.copy(
+                            isMutating = false,
+                            errorBanner = mapBannerError(err) { deleteRule(slug) },
+                        )
+                    }
                 }
         }
     }
@@ -1432,7 +1552,12 @@ class ControlDeckController(
                     _state.update { it.copy(isMutating = false, cliSettings = res.settings) }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                    _state.update {
+                        it.copy(
+                            isMutating = false,
+                            errorBanner = mapBannerError(err) { updateCliBoolSetting(key, enabled) },
+                        )
+                    }
                 }
         }
     }
@@ -1446,14 +1571,24 @@ class ControlDeckController(
                     _state.update { it.copy(isMutating = false, cliSettings = res.settings) }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                    _state.update {
+                        it.copy(
+                            isMutating = false,
+                            errorBanner = mapBannerError(err) { updateCliEnumSetting(key, value) },
+                        )
+                    }
                 }
         }
     }
 
-    private fun formatError(err: Throwable): String = when (err) {
-        is GatewayHttpException -> "${err.status} ${err.code}: ${err.message}"
-        is GatewayException -> err.message
-        else -> err.message ?: "Control Deck request failed"
+    private fun mapBannerError(
+        err: Throwable,
+        retryAction: (() -> Unit)? = null,
+    ): ErrorBannerState {
+        val banner = GatewayErrorMapper.map(err)
+        lastFailedAction = if (banner.action == ErrorRecoveryAction.RETRY) retryAction else null
+        return banner
     }
+
+    private fun formatError(err: Throwable): String = GatewayErrorMapper.map(err).message
 }
