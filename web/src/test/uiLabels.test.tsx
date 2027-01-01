@@ -447,6 +447,7 @@ describe('Plain-language UI copy across audited views', () => {
     render(<OnboardingScreen onConnected={vi.fn()} />);
     expect(screen.getByText(/Web Console$/)).toBeInTheDocument();
     expect(screen.queryByText(/ACP Web Console/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /connection details/i }));
     expect(screen.getByText('Checking gateway connection')).toBeInTheDocument();
     expect(screen.getByText('Verifying access token')).toBeInTheDocument();
     expect(screen.getByText('Testing real-time updates')).toBeInTheDocument();

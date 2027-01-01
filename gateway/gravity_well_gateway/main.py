@@ -475,7 +475,7 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
         request: Request,
         body: dict[str, Any] = Body(default_factory=dict),
     ) -> dict[str, Any]:
-        from .pairing import build_pairing_uri
+        from .pairing import build_pairing_uri, build_web_pairing_url
 
         auth_mgr: AuthManager = request.app.state.auth
         ttl_raw = body.get("ttl_seconds", 300) if isinstance(body, dict) else 300
@@ -496,7 +496,9 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
         )
         if not base_url:
             base_url = str(request.base_url).rstrip("/")
-        uri = build_pairing_uri(base_url, str(minted["code"]), host_name)
+        code_str = str(minted["code"])
+        uri = build_pairing_uri(base_url, code_str, host_name)
+        web_url = build_web_pairing_url(base_url, code_str)
         return {
             **minted,
             "hostname": host_name,
@@ -504,6 +506,7 @@ def create_fastapi_app(config: GatewayConfig | None = None) -> FastAPI:
             "base_url": base_url.rstrip("/"),
             "uri": uri,
             "pairing_uri": uri,
+            "web_url": web_url,
         }
 
     @fastapi_app.post("/api/pair/redeem")

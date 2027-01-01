@@ -434,9 +434,9 @@ describe('Accessible form labeling across modals and views', () => {
     expect(screen.getByLabelText(/default thought level/i)).toBeInTheDocument();
   });
 
-  it('OnboardingScreen labels Gateway Access Token input', () => {
+  it('OnboardingScreen labels unified pairing and access token input', () => {
     render(<OnboardingScreen onConnected={vi.fn()} />);
-    expect(screen.getByLabelText(/gateway access token/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/pairing code, link, or access token/i)).toBeInTheDocument();
   });
 
   it('SessionToolsDrawer labels Commit message, Search workspace code, and Quick side question', async () => {

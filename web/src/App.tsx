@@ -50,6 +50,7 @@ import {
 import { SessionsPanel, type SessionScope } from './components/SessionsPanel';
 import { formatUserError, isAuthGatewayError } from './utils/errors';
 import { pathBasename, statusColorClass } from './utils/format';
+import { extractAndScrubBootstrapPairing } from './utils/pairing';
 import {
   applyTheme,
   getAppThemeOption,
@@ -72,16 +73,21 @@ type PrimaryTab = 'chats' | 'actions' | 'status' | 'settings';
 const DENSITY_KEY = 'gw_chat_density_v1';
 const PAGE_SIZE = 100;
 
-function readInitialUrlState(): { tab: PrimaryTab; sessionId: string | null } {
+function readInitialUrlState(): {
+  tab: PrimaryTab;
+  sessionId: string | null;
+  pairingInput: string | null;
+} {
   try {
+    const pairingInput = extractAndScrubBootstrapPairing();
     const sp = new URLSearchParams(window.location.search);
     const rawTab = sp.get('tab');
     const tab: PrimaryTab =
       rawTab === 'actions' || rawTab === 'status' || rawTab === 'settings' ? rawTab : 'chats';
     const sessionId = sp.get('session') || null;
-    return { tab, sessionId };
+    return { tab, sessionId, pairingInput };
   } catch {
-    return { tab: 'chats', sessionId: null };
+    return { tab: 'chats', sessionId: null, pairingInput: null };
   }
 }
 
@@ -95,10 +101,13 @@ function loadCompactDensity(): boolean {
 
 export function App() {
   const initialUrl = useMemo(() => readInitialUrlState(), []);
+  const [pendingPairing, setPendingPairing] = useState<string | null>(initialUrl.pairingInput);
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [info, setInfo] = useState<InfoResponse | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [bootstrapping, setBootstrapping] = useState(Boolean(token));
+  const [bootstrapping, setBootstrapping] = useState(
+    Boolean(token) && !initialUrl.pairingInput
+  );
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [bootstrapRetryNonce, setBootstrapRetryNonce] = useState(0);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -232,6 +241,11 @@ export function App() {
 
   // Bootstrap when a stored token exists
   useEffect(() => {
+    if (pendingPairing) {
+      setBootstrapping(false);
+      setBootstrapError(null);
+      return;
+    }
     if (!token) {
       setBootstrapping(false);
       setBootstrapError(null);
@@ -301,7 +315,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [token, info, client, handleAuthFailure, bootstrapRetryNonce]);
+  }, [token, info, client, handleAuthFailure, bootstrapRetryNonce, pendingPairing]);
 
   const loadSessionEvents = useCallback(
     async (sessionId: string) => {
@@ -943,12 +957,14 @@ export function App() {
     );
   }
 
-  if (!token || !info) {
+  if (pendingPairing || !token || !info) {
     return (
       <OnboardingScreen
         authNotice={authNotice}
         onDismissAuthNotice={() => setAuthNotice(null)}
+        initialPairingInput={pendingPairing}
         onConnected={(tok, inf, hlth) => {
+          setPendingPairing(null);
           setAuthNotice(null);
           setBootstrapError(null);
           setConsoleAlert(null);
