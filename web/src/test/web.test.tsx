@@ -669,9 +669,12 @@ describe('DockedApprovals', () => {
     expect(onPerm).toHaveBeenCalledWith('perm-1', 'allow_once', undefined);
 
     const submitBtn = screen.getByRole('button', { name: 'Submit Answer' });
-    expect(submitBtn).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cyan' }));
     expect(submitBtn).not.toBeDisabled();
+    fireEvent.click(submitBtn);
+    expect(onQuestion).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Select an option.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cyan' }));
     fireEvent.click(submitBtn);
     expect(onQuestion).toHaveBeenCalledWith('q-1', 'accept', { q_0: 'Cyan' });
   });

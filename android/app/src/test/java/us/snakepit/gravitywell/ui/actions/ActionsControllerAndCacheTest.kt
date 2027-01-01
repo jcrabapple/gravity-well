@@ -36,6 +36,7 @@ import us.snakepit.gravitywell.service.KeepaliveCoordinator
 import us.snakepit.gravitywell.service.KeepalivePreferences
 import us.snakepit.gravitywell.service.KeepaliveWatchSnapshot
 import us.snakepit.gravitywell.ui.deck.EcosystemApi
+import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -587,6 +588,207 @@ class ActionsControllerAndCacheTest {
             ctrl.updatePackBundleForm { it.copy(name = "My Stack", id = "my-stack", selectedAgents = setOf("my-bot")) }
             ctrl.submitPackBundleForm()
             awaitCondition { !ctrl.state.value.showPackBundleSheet && ctrl.state.value.bundles.any { it.id == "my-stack" } }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun jobEditorLoadsCatalogsDefaultsToHostModelAndSupportsFolderPicker() = runBlocking {
+        var lastCreateBody: String? = null
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val method = request.method
+                val path = request.url.encodedPath
+                return when {
+                    method == "GET" && path == "/api/ecosystem/models" -> MockResponse.Builder()
+                        .code(200)
+                        .body(
+                            """
+                            {
+                              "default_model_id": "gemini-2.5-pro",
+                              "gateway_default_model": "gemini-2.5-pro",
+                              "items": [
+                                {"model_id": "gemini-2.5-pro-high", "display_name": "Gemini 2.5 Pro (High)", "family": "gemini-2.5-pro", "is_default": true},
+                                {"model_id": "claude-sonnet-4", "display_name": "Claude Sonnet 4", "family": "claude-sonnet-4"}
+                              ]
+                            }
+                            """.trimIndent(),
+                        )
+                        .build()
+
+                    method == "GET" && path == "/api/ecosystem/agents" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"items":[{"name":"reviewer","slug":"reviewer","display_name":"Code Reviewer","description":"Reviews PRs"}]}""")
+                        .build()
+
+                    method == "GET" && path == "/api/storage/directories" -> MockResponse.Builder()
+                        .code(200)
+                        .body(
+                            """
+                            {
+                              "path": "/home/jason/projects",
+                              "parent_path": "/home/jason",
+                              "is_git_repo": false,
+                              "shortcuts": [],
+                              "items": [{"name": "gravity-well", "path": "/home/jason/projects/gravity-well", "is_git_repo": true}]
+                            }
+                            """.trimIndent(),
+                        )
+                        .build()
+
+                    method == "POST" && path == "/api/actions/cron/preview" -> MockResponse.Builder()
+                        .code(200)
+                        .body("""{"cron_expr":"0 7 * * *","timezone":"America/New_York","next_runs":["2026-12-01T12:00:00Z"]}""")
+                        .build()
+
+                    method == "POST" && path == "/api/actions/jobs" -> {
+                        lastCreateBody = request.body?.utf8()
+                        MockResponse.Builder()
+                            .code(201)
+                            .body("""{"job_id":"job_created","name":"Morning Digest","model":"gemini-2.5-pro","cwd":"/home/jason/projects/gravity-well","agent":"reviewer"}""")
+                            .build()
+                    }
+
+                    else -> MockResponse.Builder().code(200).body("""{"actions_enabled":true,"items":[]}""").build()
+                }
+            }
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "tok_catalog" })
+            val actApi = ActionsApi.create(server.url("/"), okHttp)
+            val ecoApi = EcosystemApi.create(server.url("/"), okHttp)
+            val suppApi = SessionSupplementaryApi.create(server.url("/"), okHttp)
+            val ctrl = ActionsController(
+                host = host,
+                api = actApi,
+                cacheStore = cacheStore,
+                scope = scope,
+                ecosystemApi = ecoApi,
+                supplementaryApi = suppApi,
+            )
+
+            ctrl.openNewJobSheet()
+            awaitCondition {
+                ctrl.state.value.gatewayDefaultModel == "gemini-2.5-pro" &&
+                    ctrl.state.value.availableModels.size == 2 &&
+                    ctrl.state.value.availableAgents.size == 1
+            }
+
+            // New job form does not hardcode gemini-helium
+            assertEquals("", ctrl.state.value.jobForm.model)
+            assertEquals("gemini-2.5-pro", ctrl.state.value.gatewayDefaultModel)
+
+            // Open host folder picker and confirm directory
+            ctrl.openFolderPicker()
+            awaitCondition {
+                ctrl.state.value.folderPicker.isOpen &&
+                    !ctrl.state.value.folderPicker.isLoading &&
+                    ctrl.state.value.folderPicker.items.size == 1
+            }
+            ctrl.confirmFolderPickerSelection("/home/jason/projects/gravity-well")
+            assertFalse(ctrl.state.value.folderPicker.isOpen)
+            assertEquals("/home/jason/projects/gravity-well", ctrl.state.value.jobForm.cwd)
+
+            // Submit with host default model & selected agent
+            ctrl.updateJobForm {
+                it.copy(
+                    name = "Morning Digest",
+                    prompt = "Summarize overnight CI",
+                    agent = "reviewer",
+                )
+            }
+            ctrl.submitJobForm()
+            awaitCondition { lastCreateBody != null && !ctrl.state.value.showJobEditorSheet }
+
+            assertTrue("Expected host default model in request payload: $lastCreateBody", lastCreateBody!!.contains("\"model\":\"gemini-2.5-pro\""))
+            assertTrue("Expected selected agent in request payload: $lastCreateBody", lastCreateBody!!.contains("\"agent\":\"reviewer\""))
+            assertTrue("Expected picked cwd in request payload: $lastCreateBody", lastCreateBody!!.contains("/home/jason/projects/gravity-well"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun jobEditorSurfacesCronPreviewErrorAndBlocksInvalidSchedules() = runBlocking {
+        var postCalls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                return when {
+                    path == "/api/actions/cron/preview" -> {
+                        val reqBody = request.body?.utf8().orEmpty()
+                        if (reqBody.contains("0 25 * * *")) {
+                            MockResponse.Builder()
+                                .code(400)
+                                .body("""{"error":{"code":"bad_request","message":"Cron value 25 out of range [0..23]","status":400}}""")
+                                .build()
+                        } else {
+                            MockResponse.Builder()
+                                .code(200)
+                                .body("""{"cron_expr":"0 7 * * *","timezone":"America/New_York","next_runs":["2026-12-01T12:00:00Z"]}""")
+                                .build()
+                        }
+                    }
+
+                    path == "/api/actions/jobs" && request.method == "POST" -> {
+                        postCalls += 1
+                        MockResponse.Builder().code(201).body("""{"job_id":"job_ok","name":"Valid"}""").build()
+                    }
+
+                    else -> MockResponse.Builder().code(200).body("""{"actions_enabled":true,"items":[]}""").build()
+                }
+            }
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "tok_guard" })
+            val actApi = ActionsApi.create(server.url("/"), okHttp)
+            val ctrl = ActionsController(host = host, api = actApi, cacheStore = cacheStore, scope = scope)
+
+            ctrl.openNewJobSheet()
+            ctrl.updateJobForm {
+                it.copy(
+                    name = "Nightly Audit",
+                    prompt = "Inspect logs",
+                    cronExpr = "0 25 * * *",
+                )
+            }
+            awaitCondition { ctrl.state.value.jobForm.cronError?.contains("25 out of range") == true }
+
+            // Cron error disables submit and blocks submitJobForm
+            assertFalse(ctrl.state.value.jobForm.canSubmit)
+            ctrl.submitJobForm()
+            assertEquals(0, postCalls)
+            assertTrue(ctrl.state.value.jobForm.errorMessage?.contains("25 out of range") == true)
+
+            // Blank cron also blocks submit
+            ctrl.updateJobForm { it.copy(cronExpr = "   ") }
+            assertEquals("Cron expression is required.", ctrl.state.value.jobForm.effectiveCronError)
+            assertFalse(ctrl.state.value.jobForm.canSubmit)
+            ctrl.submitJobForm()
+            assertEquals(0, postCalls)
+
+            // Switching to once with blank or invalid runAt blocks submit
+            ctrl.updateJobForm { it.copy(triggerType = "once", runAt = "") }
+            assertEquals("Run date and time is required.", ctrl.state.value.jobForm.effectiveRunAtError)
+            assertFalse(ctrl.state.value.jobForm.canSubmit)
+            ctrl.submitJobForm()
+            assertEquals(0, postCalls)
+
+            ctrl.updateJobForm { it.copy(runAt = "not-a-timestamp") }
+            assertEquals("Enter a valid date and time.", ctrl.state.value.jobForm.effectiveRunAtError)
+            assertFalse(ctrl.state.value.jobForm.canSubmit)
+            ctrl.submitJobForm()
+            assertEquals(0, postCalls)
+
+            // Valid once timestamp re-enables submit
+            ctrl.updateJobForm { it.copy(runAt = "2026-12-31T20:00:00Z") }
+            assertEquals(null, ctrl.state.value.jobForm.effectiveRunAtError)
+            assertTrue(ctrl.state.value.jobForm.canSubmit)
         } finally {
             scope.cancel()
         }

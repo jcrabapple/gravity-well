@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, FolderOpen, Loader2, Shield, Webhook, X } from 'lucide-react';
 import type { GatewayClient } from '../../api/client';
-import type { ActionJob, AgentSummary } from '../../api/types';
-import { describeCronExpression, formatLocalDateTime } from '../../utils/format';
+import type { ActionJob, AgentSummary, EcosystemModelItem } from '../../api/types';
+import {
+  describeCronExpression,
+  formatLocalDateTime,
+  formatModelFamilyLabel,
+} from '../../utils/format';
 import {
   formatOptionWithDetail,
   NOTIFY_ON_OPTIONS,
@@ -51,8 +55,15 @@ function isoToLocalInput(iso?: string | null): string {
 function localInputToUtcIso(localStr: string): string | null {
   if (!localStr.trim()) return null;
   const ts = Date.parse(localStr);
-  if (Number.isNaN(ts)) return localStr.trim();
+  if (Number.isNaN(ts)) return null;
   return new Date(ts).toISOString();
+}
+
+function validateRunAtLocal(localStr: string): string | null {
+  const trimmed = localStr.trim();
+  if (!trimmed) return 'Run date and time is required.';
+  if (Number.isNaN(Date.parse(trimmed))) return 'Enter a valid date and time.';
+  return null;
 }
 
 export function ActionJobEditorModal({
@@ -79,7 +90,12 @@ export function ActionJobEditorModal({
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [prompt, setPrompt] = useState(existingJob?.prompt || '');
   const [agent, setAgent] = useState(existingJob?.agent || '');
-  const [model, setModel] = useState(existingJob?.model || 'gemini-helium');
+  const [model, setModel] = useState(existingJob?.model || '');
+  const [ecoModels, setEcoModels] = useState<EcosystemModelItem[]>([]);
+  const [hostDefaultModel, setHostDefaultModel] = useState<string | null>(null);
+  const [modelsLoading, setModelsLoading] = useState(true);
+  const [modelsLoadFailed, setModelsLoadFailed] = useState(false);
+  const [useCustomModel, setUseCustomModel] = useState(false);
   const [thoughtLevel, setThoughtLevel] = useState(existingJob?.thought_level || 'low');
   const [permissionPolicy, setPermissionPolicy] = useState(() => {
     const raw = existingJob?.permission_policy || 'auto_sandbox';
@@ -105,6 +121,81 @@ export function ActionJobEditorModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    setModelsLoading(true);
+    setModelsLoadFailed(false);
+    client
+      .listModels()
+      .then((res) => {
+        if (cancelled) return;
+        setEcoModels(res.items || []);
+        setHostDefaultModel(res.gateway_default_model || res.default_model_id || null);
+        setModelsLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setEcoModels([]);
+        setHostDefaultModel(null);
+        setModelsLoadFailed(true);
+        setModelsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
+
+  const modelChoices = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { value: string; label: string }[] = [];
+    for (const m of ecoModels) {
+      const id = (m.family || m.model_id || '').trim();
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push({ value: id, label: formatModelFamilyLabel(m.display_name, id) });
+      }
+    }
+    const savedModel = (existingJob?.model || '').trim();
+    if (savedModel && !seen.has(savedModel)) {
+      seen.add(savedModel);
+      out.unshift({ value: savedModel, label: `${savedModel} (saved)` });
+    }
+    const currentModel = model.trim();
+    if (currentModel && !seen.has(currentModel)) {
+      seen.add(currentModel);
+      out.unshift({ value: currentModel, label: currentModel });
+    }
+    return out;
+  }, [ecoModels, existingJob?.model, model]);
+
+  const hostDefaultLabel = useMemo(() => {
+    if (!hostDefaultModel) return 'Host default';
+    const match = ecoModels.find(
+      (m) => m.family === hostDefaultModel || m.model_id === hostDefaultModel
+    );
+    const display = formatModelFamilyLabel(match?.display_name, hostDefaultModel);
+    return `Host default (${display})`;
+  }, [ecoModels, hostDefaultModel]);
+
+  const showCustomModelInput =
+    useCustomModel || modelsLoadFailed || (!modelsLoading && modelChoices.length === 0 && !hostDefaultModel);
+
+  const effectiveCronError =
+    triggerType === 'cron'
+      ? !cronExpr.trim()
+        ? 'Cron expression is required.'
+        : cronError
+      : null;
+
+  const effectiveOnceError = triggerType === 'once' ? validateRunAtLocal(runAtLocal) : null;
+
+  const canSubmit =
+    !submitting &&
+    Boolean(name.trim()) &&
+    Boolean(prompt.trim()) &&
+    !effectiveCronError &&
+    !effectiveOnceError;
+
+  useEffect(() => {
     if (triggerType !== 'cron' || !cronExpr.trim()) {
       setCronPreview([]);
       setCronError(null);
@@ -127,7 +218,7 @@ export function ActionJobEditorModal({
 
   async function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!name.trim() || !prompt.trim() || submitting) return;
+    if (!canSubmit) return;
     setSubmitting(true);
     setError(null);
 
@@ -135,6 +226,8 @@ export function ActionJobEditorModal({
       .trim()
       .split(/\s+/)
       .filter(Boolean);
+
+    const effectiveModel = model.trim() || hostDefaultModel || undefined;
 
     const payload: Record<string, unknown> = {
       name: name.trim(),
@@ -148,7 +241,7 @@ export function ActionJobEditorModal({
       cwd: cwd.trim() || defaultCwd,
       prompt: prompt.trim(),
       agent: agent || null,
-      model: model.trim() || 'gemini-helium',
+      ...(effectiveModel ? { model: effectiveModel } : {}),
       thought_level: thoughtLevel,
       permission_policy: permissionPolicy,
       quota_min_5h_percent: Number(quotaMin5h) || 0,
@@ -273,7 +366,7 @@ export function ActionJobEditorModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <FormField
                     label="5-Field Cron"
-                    error={cronError}
+                    error={effectiveCronError}
                     className="space-y-1"
                     labelClassName="block text-[10.5px] font-mono text-ink-muted"
                   >
@@ -285,7 +378,7 @@ export function ActionJobEditorModal({
                         onChange={(e) => setCronExpr(e.target.value)}
                         placeholder="0 7 * * *"
                         className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs text-ink-primary ${
-                          cronError ? 'border-signal-crimson' : 'border-hairline'
+                          effectiveCronError ? 'border-signal-crimson' : 'border-hairline'
                         }`}
                       />
                     )}
@@ -323,10 +416,10 @@ export function ActionJobEditorModal({
                     </button>
                   ))}
                 </div>
-                {cronSummary && (
+                {!effectiveCronError && cronSummary && (
                   <div className="text-xs text-signal-cyan font-medium">{cronSummary}</div>
                 )}
-                {!cronError && cronPreview.length > 0 && (
+                {!effectiveCronError && cronPreview.length > 0 && (
                   <div className="text-[11px] font-mono text-ink-secondary tnum">
                     Next runs: {cronPreview.map((iso) => formatLocalDateTime(iso)).join(' · ')}
                   </div>
@@ -337,6 +430,7 @@ export function ActionJobEditorModal({
             {triggerType === 'once' && (
               <FormField
                 label="Run At (Local Date & Time)"
+                error={effectiveOnceError}
                 labelClassName="block text-[10.5px] font-mono text-ink-muted"
               >
                 {(field) => (
@@ -346,9 +440,11 @@ export function ActionJobEditorModal({
                       type="datetime-local"
                       value={runAtLocal}
                       onChange={(e) => setRunAtLocal(e.target.value)}
-                      className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                      className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs text-ink-primary ${
+                        effectiveOnceError ? 'border-signal-crimson' : 'border-hairline'
+                      }`}
                     />
-                    {onceUtcIso && (
+                    {!effectiveOnceError && onceUtcIso && (
                       <div className="text-[10.5px] font-mono text-ink-muted tnum">
                         UTC ISO: {onceUtcIso}
                       </div>
@@ -447,6 +543,9 @@ export function ActionJobEditorModal({
                   className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
                 >
                   <option value="">Default agent</option>
+                  {agent && !agents.some((a) => (a.slug || a.name) === agent) && (
+                    <option value={agent}>{agent} (saved)</option>
+                  )}
                   {agents.map((a) => (
                     <option key={a.slug || a.name} value={a.slug || a.name}>
                       {a.display_name || a.name}
@@ -455,16 +554,52 @@ export function ActionJobEditorModal({
                 </select>
               )}
             </FormField>
-            <FormField label="Model" className="space-y-1">
-              {(field) => (
-                <input
-                  {...field}
-                  type="text"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
-                />
-              )}
+            <FormField
+              label="Model"
+              className="space-y-1"
+              hint={
+                modelsLoadFailed
+                  ? 'Model catalog unavailable — enter a model ID manually or leave blank for host default.'
+                  : undefined
+              }
+              labelAction={
+                !modelsLoadFailed && (modelChoices.length > 0 || Boolean(hostDefaultModel)) ? (
+                  <button
+                    type="button"
+                    onClick={() => setUseCustomModel((prev) => !prev)}
+                    className="text-[11px] font-mono text-signal-cyan hover:underline"
+                  >
+                    {useCustomModel ? 'Use catalog' : 'Custom ID'}
+                  </button>
+                ) : undefined
+              }
+            >
+              {(field) =>
+                showCustomModelInput ? (
+                  <input
+                    {...field}
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder={hostDefaultModel || 'Host default'}
+                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                  />
+                ) : (
+                  <select
+                    {...field}
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  >
+                    <option value="">{hostDefaultLabel}</option>
+                    {modelChoices.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                )
+              }
             </FormField>
             <FormField label="Thought Level" className="space-y-1">
               {(field) => (
@@ -635,8 +770,8 @@ export function ActionJobEditorModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !name.trim() || !prompt.trim()}
-              className="h-10 px-5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45"
+              disabled={!canSubmit}
+              className="h-10 px-5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {existingJob ? 'Save Changes' : 'Create Job'}

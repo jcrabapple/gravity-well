@@ -78,6 +78,7 @@ fun SessionConfigSheet(
     hostAvailableModels: List<String> = emptyList(),
     onUpdateConfig: (model: String?, thoughtLevel: String?, mode: String?) -> Unit,
     onCompactNow: () -> Unit = {},
+    onReverifyHost: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val colors = GravityWellTheme.colors
@@ -120,6 +121,7 @@ fun SessionConfigSheet(
         ConsoleStreamIndicator.RECONNECTING -> "Reconnecting..." to colors.signalAmber
         ConsoleStreamIndicator.RESYNCED -> "Resynced" to colors.signalViolet
         ConsoleStreamIndicator.OFFLINE -> "Offline cache" to colors.inkMuted
+        ConsoleStreamIndicator.AUTH_REQUIRED -> "Token expired" to colors.signalCrimson
     }
 
     ModalBottomSheet(
@@ -207,9 +209,29 @@ fun SessionConfigSheet(
                                 .clip(CircleShape)
                                 .background(streamColor),
                         )
-                        Text(streamLabel, style = type.labelSmallUi, color = colors.inkSecondary)
+                        Text(
+                            text = streamLabel,
+                            style = type.labelSmallUi,
+                            color = if (streamIndicator == ConsoleStreamIndicator.AUTH_REQUIRED) colors.signalCrimson else colors.inkSecondary,
+                        )
                     }
-                    if (session.lastCursor > 0L) {
+                    if (streamIndicator == ConsoleStreamIndicator.AUTH_REQUIRED) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onReverifyHost()
+                            },
+                            shape = shapes.pill,
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.signalCrimson,
+                                contentColor = colors.inkInverse,
+                            ),
+                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                        ) {
+                            Text("Re-verify", style = type.labelUi)
+                        }
+                    } else if (session.lastCursor > 0L) {
                         Text(
                             text = "Cursor #${session.lastCursor}",
                             style = type.monoMicro,

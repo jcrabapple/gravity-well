@@ -528,3 +528,113 @@ def test_search_conversations_filters_subagents_empty_stubs_and_disallowed_untit
     arch = client.app.state.storage.get_archived_conversation("legacy-ws-01")  # type: ignore[attr-defined]
     assert arch is not None
     assert arch["title"] == "Designing Modern UI/UX"
+
+
+def test_search_conversations_like_fallback_without_fts5_table(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    sandbox: SandboxEnv,
+) -> None:
+    db_path = sandbox.agy_cli_dir / "conversation_summaries.db"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            """
+            CREATE TABLE conversation_summaries (
+                conversation_id TEXT PRIMARY KEY,
+                title TEXT,
+                preview TEXT,
+                step_count INTEGER,
+                last_modified_time TEXT,
+                workspace_uris TEXT,
+                parent_conversation_id TEXT DEFAULT '',
+                nesting_depth INTEGER DEFAULT 0
+            )
+            """
+        )
+        allowed_ws = json.dumps([f"file://{sandbox.workspace.resolve()}"])
+        conn.executemany(
+            """
+            INSERT INTO conversation_summaries
+                (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, parent_conversation_id, nesting_depth)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("like-old-title", "Nebula Sync Fix", "Older title match", 5, "2026-11-01T10:00:00Z", allowed_ws, "", 0),
+                ("like-new-preview", "Daily Notes", "Investigated Nebula latency spike", 8, "2026-11-05T10:00:00Z", allowed_ws, "", 0),
+                ("like-empty-preview", "Nebula Empty Preview", "", 3, "2026-11-03T10:00:00Z", allowed_ws, "", 0),
+                ("like-subagent", "Nebula Subagent", "Child task", 4, "2026-11-06T10:00:00Z", allowed_ws, "like-old-title", 1),
+                ("like-unrelated", "Other Topic", "Nothing matching here", 2, "2026-11-04T10:00:00Z", allowed_ws, "", 0),
+            ],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    db_path.chmod(0o444)
+    try:
+        res = client.get(
+            "/api/storage/conversations",
+            params={"q": "Nebula"},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["total"] == 3
+        assert [item["conversation_id"] for item in body["items"]] == [
+            "like-new-preview",
+            "like-empty-preview",
+            "like-old-title",
+        ]
+        assert body["items"][0]["snippet"] == "Investigated Nebula latency spike"
+        assert body["items"][1]["snippet"] == ""
+        assert all(item["archived"] is True for item in body["items"])
+    finally:
+        db_path.chmod(0o644)
+
+
+def test_storage_missing_conversation_summaries_table_guards(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    sandbox: SandboxEnv,
+) -> None:
+    db_path = sandbox.agy_cli_dir / "conversation_summaries.db"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("CREATE TABLE unrelated_meta (k TEXT PRIMARY KEY, v TEXT)")
+        conn.commit()
+    finally:
+        conn.close()
+
+    storage = client.app.state.storage  # type: ignore[attr-defined]
+    assert storage.get_archived_conversation("conv-missing-01") is None
+    assert storage.list_session_subagents("conv-missing-01") == []
+    assert storage.search_conversations(q="anything", limit=25, offset=5) == {
+        "items": [],
+        "total": 0,
+        "limit": 25,
+        "offset": 5,
+    }
+
+    search_r = client.get(
+        "/api/storage/conversations",
+        params={"q": "anything"},
+        headers=auth_headers,
+    )
+    assert search_r.status_code == 200
+    assert search_r.json()["items"] == []
+    assert search_r.json()["total"] == 0
+
+    sub_missing_r = client.get("/api/sessions/conv-missing-01/subagents", headers=auth_headers)
+    assert sub_missing_r.status_code == 404
+
+    sid = client.post(
+        "/api/sessions",
+        headers=auth_headers,
+        json={"cwd": str(sandbox.workspace)},
+    ).json()["session_id"]
+    sub_r = client.get(f"/api/sessions/{sid}/subagents", headers=auth_headers)
+    assert sub_r.status_code == 200
+    assert sub_r.json()["items"] == []

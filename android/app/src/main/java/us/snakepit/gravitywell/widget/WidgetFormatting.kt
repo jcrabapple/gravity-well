@@ -7,10 +7,9 @@ import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import java.time.Duration
-import java.time.Instant
-import java.time.OffsetDateTime
 import us.snakepit.gravitywell.R
 import us.snakepit.gravitywell.ui.observatory.QuotaHealthTier
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 enum class WidgetTone {
     CYAN,
@@ -22,12 +21,8 @@ enum class WidgetTone {
 
 object WidgetFormatting {
 
-    fun parseIsoMillisOrNull(iso: String?): Long? {
-        val raw = iso?.trim().orEmpty()
-        if (raw.isEmpty()) return null
-        return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
-            ?: runCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
-    }
+    fun parseIsoMillisOrNull(iso: String?): Long? =
+        IsoTimestamps.parseIsoMillisOrNull(iso)
 
     fun formatRelativeAge(iso: String?, nowEpochMillis: Long): String? {
         val tsMillis = parseIsoMillisOrNull(iso) ?: return null

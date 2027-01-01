@@ -86,6 +86,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
 import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.components.groupedItemShape
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
@@ -140,6 +141,8 @@ fun ControlDeckScreen(
     onRequestDeleteHost: (String) -> Unit,
     onCancelDeleteHost: () -> Unit,
     onConfirmDeleteHost: () -> Unit,
+    onRetryError: () -> Unit = onRefreshAll,
+    onCheckHost: () -> Unit = {},
     onDismissBanners: () -> Unit,
     modifier: Modifier = Modifier,
     onSubmitAddMcpAndAuth: () -> Unit = {},
@@ -253,11 +256,13 @@ fun ControlDeckScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
-                    if (!state.errorBanner.isNullOrBlank()) {
+                    val errorBanner = state.errorBanner
+                    if (errorBanner != null) {
                         item(key = "__error_banner__") {
-                            BannerStrip(
-                                message = state.errorBanner,
-                                isError = true,
+                            RecoveryErrorBanner(
+                                banner = errorBanner,
+                                onRetry = onRetryError,
+                                onCheckHost = onCheckHost,
                                 onDismiss = onDismissBanners,
                             )
                         }
