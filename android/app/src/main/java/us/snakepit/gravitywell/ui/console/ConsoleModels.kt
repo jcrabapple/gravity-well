@@ -421,45 +421,63 @@ object QuestionSchemaParser {
         }
     }
 
+    fun validateAnswers(
+        fields: List<QuestionFieldSpec>,
+        draftAnswers: Map<String, String>,
+    ): Map<String, String> {
+        val errors = LinkedHashMap<String, String>()
+        for (field in fields) {
+            when (field) {
+                is QuestionFieldSpec.MultiEnumSelect -> {
+                    val selected = decodeMultiSelectDraft(draftAnswers[field.key])
+                    val minItems = field.minItems
+                    val maxItems = field.maxItems
+                    if (minItems != null && minItems > 1 && (field.required || selected.isNotEmpty()) && selected.size < minItems) {
+                        errors[field.key] = "Select at least $minItems options."
+                    } else if (field.required && selected.isEmpty()) {
+                        errors[field.key] = "Select at least one option."
+                    } else if (minItems != null && (field.required || selected.isNotEmpty()) && selected.size < minItems) {
+                        val suffix = if (minItems == 1) "" else "s"
+                        errors[field.key] = "Select at least $minItems option$suffix."
+                    } else if (maxItems != null && selected.size > maxItems) {
+                        val suffix = if (maxItems == 1) "" else "s"
+                        errors[field.key] = "Select at most $maxItems option$suffix."
+                    }
+                }
+                is QuestionFieldSpec.BooleanField -> {
+                    val raw = draftAnswers[field.key]?.trim()?.ifEmpty { null }
+                        ?: field.defaultValue.toString()
+                    if (field.required && raw.toBooleanStrictOrNull() == null) {
+                        errors[field.key] = "Choose true or false."
+                    }
+                }
+                is QuestionFieldSpec.EnumSelect -> {
+                    val raw = draftAnswers[field.key]?.trim().orEmpty()
+                    if (field.required && raw.isEmpty()) {
+                        errors[field.key] = "Select an option."
+                    }
+                }
+                is QuestionFieldSpec.TextField -> {
+                    val raw = draftAnswers[field.key]?.trim().orEmpty()
+                    if (field.required && raw.isEmpty()) {
+                        errors[field.key] = "This field is required."
+                    } else if (raw.isNotEmpty()) {
+                        if (field.integerOnly && raw.toLongOrNull() == null) {
+                            errors[field.key] = "Enter a whole number."
+                        } else if (field.numericOnly && !field.integerOnly && raw.toDoubleOrNull() == null) {
+                            errors[field.key] = "Enter a valid number."
+                        }
+                    }
+                }
+            }
+        }
+        return errors
+    }
+
     fun areRequiredAnswersSatisfied(
         fields: List<QuestionFieldSpec>,
         draftAnswers: Map<String, String>,
-    ): Boolean {
-        for (field in fields) {
-            if (field is QuestionFieldSpec.MultiEnumSelect) {
-                val selected = decodeMultiSelectDraft(draftAnswers[field.key])
-                if (field.required && selected.isEmpty()) return false
-                if (field.minItems != null && (field.required || selected.isNotEmpty()) && selected.size < field.minItems) {
-                    return false
-                }
-                if (field.maxItems != null && selected.size > field.maxItems) {
-                    return false
-                }
-                continue
-            }
-            if (!field.required) {
-                val optRaw = draftAnswers[field.key]?.trim().orEmpty()
-                if (optRaw.isNotEmpty() && field is QuestionFieldSpec.TextField) {
-                    if (field.integerOnly && optRaw.toLongOrNull() == null) return false
-                    if (field.numericOnly && !field.integerOnly && optRaw.toDoubleOrNull() == null) return false
-                }
-                continue
-            }
-            val raw = draftAnswers[field.key]?.trim()?.ifEmpty { null }
-                ?: if (field is QuestionFieldSpec.BooleanField) field.defaultValue.toString() else ""
-            if (raw.isEmpty()) return false
-            if (field is QuestionFieldSpec.BooleanField && raw.toBooleanStrictOrNull() == null) {
-                return false
-            }
-            if (field is QuestionFieldSpec.TextField && field.integerOnly && raw.toLongOrNull() == null) {
-                return false
-            }
-            if (field is QuestionFieldSpec.TextField && field.numericOnly && !field.integerOnly && raw.toDoubleOrNull() == null) {
-                return false
-            }
-        }
-        return true
-    }
+    ): Boolean = validateAnswers(fields, draftAnswers).isEmpty()
 
     fun buildAnswersPayload(
         fields: List<QuestionFieldSpec>,
