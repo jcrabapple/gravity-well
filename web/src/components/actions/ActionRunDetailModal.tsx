@@ -17,6 +17,7 @@ import type { ActionRun, SessionSnapshot } from '../../api/types';
 import { formatDurationMs, formatRelativeTime, formatTokenCount } from '../../utils/format';
 import { countDiffLines, DiffView } from '../DiffView';
 import { IconButton } from '../IconButton';
+import { ScrollableRegion } from '../ScrollableRegion';
 import { MarkdownMessage } from '../MarkdownMessage';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 import { getTabId, getTabPanelId, TabBar } from '../ui/TabBar';
@@ -355,9 +356,13 @@ export function ActionRunDetailModal({
                     <Terminal className="w-3.5 h-3.5" /> Pre-Flight Gate Output (exit{' '}
                     {run.gate_exit_code ?? '—'})
                   </div>
-                  <pre className="text-[11.5px] font-mono text-ink-secondary whitespace-pre-wrap overflow-x-auto m-0">
+                  <ScrollableRegion
+                    as="pre"
+                    label="Pre-flight gate output"
+                    className="text-[11.5px] font-mono text-ink-secondary whitespace-pre-wrap overflow-x-auto m-0"
+                  >
                     {run.gate_output_excerpt}
-                  </pre>
+                  </ScrollableRegion>
                 </div>
               )}
             </>

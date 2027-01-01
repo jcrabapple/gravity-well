@@ -36,6 +36,7 @@ import { formatBytes, formatRelativeTime } from '../utils/format';
 import { useConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
+import { ScrollableRegion } from './ScrollableRegion';
 import { AccessibleDialog } from './ui/AccessibleDialog';
 import { getTabId, getTabPanelId, TabBar } from './ui/TabBar';
 import { useCopyFeedback } from './ui/useCopyFeedback';
@@ -1075,7 +1076,10 @@ export function SessionToolsDrawer({
                           )}
                         </button>
                       </div>
-                      <div className="rounded-[10px] bg-stratum-well border border-hairline p-3 overflow-auto max-h-[65vh] flex justify-center">
+                      <ScrollableRegion
+                        label={`Artifact image preview: ${selectedArtifact.path}`}
+                        className="rounded-[10px] bg-stratum-well border border-hairline p-3 overflow-auto max-h-[65vh] flex justify-center"
+                      >
                         <img
                           src={selectedArtifact.preview.content}
                           alt={selectedArtifact.path}
@@ -1085,7 +1089,7 @@ export function SessionToolsDrawer({
                               : 'max-h-[60vh] rounded object-contain'
                           }
                         />
-                      </div>
+                      </ScrollableRegion>
                     </div>
                   ) : (
                     <>
@@ -1137,9 +1141,13 @@ export function SessionToolsDrawer({
                           </button>
                         )}
                       </div>
-                      <pre className="rounded-[10px] bg-stratum-well border border-hairline p-3 font-mono text-xs text-ink-primary overflow-x-auto max-h-[65vh] whitespace-pre-wrap">
+                      <ScrollableRegion
+                        as="pre"
+                        label={`Artifact content: ${selectedArtifact.path}`}
+                        className="rounded-[10px] bg-stratum-well border border-hairline p-3 font-mono text-xs text-ink-primary overflow-x-auto max-h-[65vh] whitespace-pre-wrap"
+                      >
                         {selectedArtifact.preview.content}
-                      </pre>
+                      </ScrollableRegion>
                     </>
                   )}
                 </div>
