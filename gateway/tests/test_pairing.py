@@ -10,7 +10,11 @@ from starlette.testclient import TestClient
 from conftest import SandboxEnv
 from gravity_well_gateway.auth import AUTH_FAIL_MAX_ATTEMPTS, AuthManager, PAIRING_CODE_TTL_SECONDS
 from gravity_well_gateway.config import GATEWAY_VERSION, GatewayConfig
-from gravity_well_gateway.pairing import build_pairing_uri, render_terminal_qr
+from gravity_well_gateway.pairing import (
+    build_pairing_uri,
+    build_web_pairing_url,
+    render_terminal_qr,
+)
 
 
 def test_pair_issue_requires_auth_and_never_leaks_bearer_token(
@@ -41,6 +45,7 @@ def test_pair_issue_requires_auth_and_never_leaks_bearer_token(
     assert qs["url"] == ["https://aurora.tailnet.ts.net"]
     assert qs["code"] == [data["code"]]
     assert qs["name"] == ["aurora"]
+    assert data["web_url"] == f"https://aurora.tailnet.ts.net/?pair={data['code']}"
 
 
 def test_pair_redeem_is_single_use_and_returns_gateway_token(
@@ -130,3 +135,47 @@ def test_pairing_cli_refuses_loopback_without_override(
     rc2 = pairing.main(["--public-url", "http://127.0.0.1:9340"])
     assert rc2 == 1
     assert "loopback" in capsys.readouterr().err.lower()
+
+
+def test_build_web_pairing_url_and_cli_prints_browser_link(
+    sandbox: SandboxEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import io
+    import json
+    from gravity_well_gateway import pairing
+
+    assert (
+        build_web_pairing_url("https://aurora.tailnet.ts.net/", "gwp_test123")
+        == "https://aurora.tailnet.ts.net/?pair=gwp_test123"
+    )
+
+    fake_payload = {
+        "code": "gwp_cli_demo_123",
+        "expires_at": "2026-12-31T00:05:00Z",
+        "ttl_seconds": 300,
+        "uri": "gravitywell://pair?url=https%3A%2F%2Faurora.tailnet.ts.net&code=gwp_cli_demo_123&name=aurora",
+        "web_url": "https://aurora.tailnet.ts.net/?pair=gwp_cli_demo_123",
+    }
+
+    class _FakeResp(io.BytesIO):
+        def __enter__(self) -> "_FakeResp":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            self.close()
+
+    monkeypatch.setenv("GRAVITY_WELL_TOKEN", sandbox.token)
+    monkeypatch.setattr(
+        pairing,
+        "urlopen",
+        lambda req, timeout=10.0: _FakeResp(json.dumps(fake_payload).encode("utf-8")),
+    )
+
+    rc = pairing.main(["--public-url", "https://aurora.tailnet.ts.net", "--name", "aurora"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Web Pairing URL: https://aurora.tailnet.ts.net/?pair=gwp_cli_demo_123" in out
+    assert "Pairing URI: gravitywell://pair?" in out
+    assert any(ch in out for ch in ("\u2580", "\u2584", "\u2588"))
