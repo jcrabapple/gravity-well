@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
+import { useCopyFeedback } from './ui/useCopyFeedback';
 import {
   Archive,
   ArrowDown,
@@ -795,7 +796,7 @@ export function ChatConsole({
   const [sending, setSending] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachmentItem[]>([]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [copiedEntryId, setCopiedEntryId] = useState<string | null>(null);
+  const { isCopied, copy } = useCopyFeedback();
 
   const [configOpen, setConfigOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
@@ -1502,16 +1503,6 @@ export function ChatConsole({
       setDictating(true);
     } catch {
       setDictating(false);
-    }
-  }
-
-  async function handleCopyEntry(id: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedEntryId(id);
-      window.setTimeout(() => setCopiedEntryId(null), 1500);
-    } catch {
-      // ignore
     }
   }
 
@@ -2446,10 +2437,10 @@ export function ChatConsole({
                   <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                     <button
                       type="button"
-                      onClick={() => void handleCopyEntry(entry.id, entry.text)}
+                      onClick={() => void copy(entry.text, entry.id)}
                       className="min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-lg bg-stratum-base border border-hairline text-xs font-mono text-ink-secondary hover:text-ink-primary hover:border-hairline-strong inline-flex items-center gap-1.5 transition-colors"
                     >
-                      {copiedEntryId === entry.id ? (
+                      {isCopied(entry.id) ? (
                         <>
                           <Check className="w-3.5 h-3.5 text-signal-emerald" /> Copied
                         </>
