@@ -50,7 +50,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalTime
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -59,6 +58,7 @@ import java.util.Locale
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.groupedItemShape
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 private val CRON_PRESETS: List<Pair<String, String>> = listOf(
     "Daily 07:00" to "0 7 * * *",
@@ -93,7 +93,7 @@ fun ActionJobEditorSheet(
     var showTimePicker by remember { mutableStateOf(false) }
     val localZone = remember { ZoneId.systemDefault() }
     val currentOnceZdt = remember(form.runAt, localZone) {
-        parseIsoInstantOrNull(form.runAt)?.atZone(localZone)
+        IsoTimestamps.parseIsoInstantOrNull(form.runAt)?.atZone(localZone)
             ?: ZonedDateTime.now(localZone).plusHours(1).withMinute(0).withSecond(0).withNano(0)
     }
 
@@ -601,13 +601,6 @@ fun ActionJobEditorSheet(
             },
         )
     }
-}
-
-private fun parseIsoInstantOrNull(iso: String): Instant? {
-    val clean = iso.trim()
-    if (clean.isEmpty()) return null
-    return runCatching { Instant.parse(clean) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(clean).toInstant() }.getOrNull()
 }
 
 internal fun describeCronExpression(rawExpr: String): String? {

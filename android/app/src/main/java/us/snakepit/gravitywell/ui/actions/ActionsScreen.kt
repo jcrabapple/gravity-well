@@ -67,9 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -85,6 +83,7 @@ import us.snakepit.gravitywell.ui.console.DiffLineKind
 import us.snakepit.gravitywell.ui.console.MarkdownStratumContent
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.compactTimestamp
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1478,8 +1477,7 @@ internal fun formatLocalDateTime(
 ): String {
     val clean = iso.trim()
     if (clean.isEmpty()) return ""
-    val instant = runCatching { Instant.parse(clean) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(clean).toInstant() }.getOrNull()
+    val instant = IsoTimestamps.parseIsoInstantOrNull(clean)
         ?: return clean.take(16).replace('T', ' ')
     val zoned = instant.atZone(zoneId)
     val today = LocalDate.now(zoneId)
