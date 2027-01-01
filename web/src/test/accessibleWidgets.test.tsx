@@ -518,10 +518,8 @@ describe('Integrated ARIA states across views', () => {
       />
     );
 
-    // Context usage progressbar (decorative 2px hairline is aria-hidden so only telemetry bar is exposed while config is closed)
-    const progressBars = screen.getAllByRole('progressbar', { name: 'Context window usage' });
-    expect(progressBars).toHaveLength(1);
-    expect(progressBars[0]).toHaveAttribute('aria-valuenow', '40');
+    // Context usage progressbar is consolidated into the anchored settings popover (none while closed)
+    expect(screen.queryByRole('progressbar', { name: 'Context window usage' })).toBeNull();
 
     // Disclosures expose aria-expanded + aria-controls
     const thoughtBtn = screen.getByRole('button', { name: /THINKING/i });
@@ -535,12 +533,14 @@ describe('Integrated ARIA states across views', () => {
     fireEvent.click(toolBtn);
     expect(toolBtn).toHaveAttribute('aria-expanded', 'true');
 
-    const configBtn = screen.getByRole('button', { name: 'default' });
+    const configBtn = screen.getByRole('button', { name: /Model.*40%/i });
     expect(configBtn).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(configBtn);
     expect(configBtn).toHaveAttribute('aria-expanded', 'true');
-    // Now both telemetry and config sheet progressbars are rendered
-    expect(screen.getAllByRole('progressbar', { name: 'Context window usage' })).toHaveLength(2);
+    // Exactly one context window progressbar is rendered inside the settings popover
+    const progressBars = screen.getAllByRole('progressbar', { name: 'Context window usage' });
+    expect(progressBars).toHaveLength(1);
+    expect(progressBars[0]).toHaveAttribute('aria-valuenow', '40');
 
     const planBtn = screen.getByRole('button', { name: /PLAN · 1\/1 steps/i });
     expect(planBtn).toHaveAttribute('aria-expanded', 'false');

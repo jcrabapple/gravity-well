@@ -68,6 +68,7 @@ export function ConfirmDialog({
         if (!submittingRef.current) onCancel();
       }}
       closeOnEscape={!submitting}
+      closeOnBackdropClick={!submitting}
       variant="modal"
       role={destructive ? 'alertdialog' : 'dialog'}
       hasDescription={Boolean(message)}
