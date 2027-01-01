@@ -81,7 +81,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -92,9 +91,11 @@ import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
 import us.snakepit.gravitywell.ui.components.RenameChatDialog
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.deck.AgentItemDto
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +123,8 @@ fun SessionBrowserScreen(
     onAddExtraDir: () -> Unit,
     onRemoveExtraDir: (String) -> Unit,
     onSubmitCreateSession: () -> Unit,
+    onRetryError: () -> Unit = onRefresh,
+    onCheckHost: () -> Unit = {},
     onDismissNotices: () -> Unit,
     modifier: Modifier = Modifier,
     onLoadMore: () -> Unit = {},
@@ -337,18 +340,26 @@ fun SessionBrowserScreen(
             }
 
             // ── Inline Error / Notice Banner ─────────────────────────────────
-            val bannerText = state.errorBanner ?: state.infoNotice
-            if (bannerText != null) {
-                val isError = state.errorBanner != null
+            val errorBanner = state.errorBanner
+            val infoNotice = state.infoNotice
+            if (errorBanner != null) {
+                RecoveryErrorBanner(
+                    banner = errorBanner,
+                    onRetry = onRetryError,
+                    onCheckHost = onCheckHost,
+                    onDismiss = onDismissNotices,
+                    modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.xs),
+                )
+            } else if (infoNotice != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = spacing.lg, vertical = spacing.xs)
                         .clip(shapes.sm)
-                        .background(if (isError) colors.signalCrimsonDim else colors.signalAmberDim)
+                        .background(colors.signalAmberDim)
                         .border(
                             spacing.hairlineWidth,
-                            if (isError) colors.signalCrimson else colors.signalAmber,
+                            colors.signalAmber,
                             shapes.sm,
                         )
                         .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
@@ -356,9 +367,9 @@ fun SessionBrowserScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = bannerText,
+                        text = infoNotice,
                         style = type.bodyCompact,
-                        color = if (isError) colors.signalCrimson else colors.signalAmber,
+                        color = colors.signalAmber,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(
@@ -368,7 +379,7 @@ fun SessionBrowserScreen(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Dismiss notice",
-                            tint = if (isError) colors.signalCrimson else colors.signalAmber,
+                            tint = colors.signalAmber,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -1481,8 +1492,7 @@ private val shortDateFormatter: DateTimeFormatter =
 
 internal fun compactTimestamp(iso: String): String {
     if (iso.isBlank()) return ""
-    val parsed = runCatching { Instant.parse(iso) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+    val parsed = IsoTimestamps.parseIsoInstantOrNull(iso)
     if (parsed != null) {
         val elapsed = Duration.between(parsed, Instant.now())
         val mins = elapsed.toMinutes()

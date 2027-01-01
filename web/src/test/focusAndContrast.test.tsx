@@ -306,7 +306,7 @@ describe('Global :focus-visible and semantic contrast tokens', async () => {
 
   it('renders OnboardingScreen, ConfirmDialog, and DiffView with accessible focus and contrast classes', () => {
     const { unmount } = render(<OnboardingScreen onConnected={() => {}} />);
-    const tokenInput = screen.getByLabelText(/Gateway Access Token/i);
+    const tokenInput = screen.getByLabelText(/Pairing code, link, or access token/i);
     expect(tokenInput.className).toContain('border-control-border');
     expect(tokenInput.className).not.toContain('focus:outline-none');
     unmount();

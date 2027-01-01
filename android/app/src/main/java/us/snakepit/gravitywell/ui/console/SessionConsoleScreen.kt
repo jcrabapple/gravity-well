@@ -79,6 +79,7 @@ import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.DeleteChatDialog
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
+import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
 import us.snakepit.gravitywell.ui.components.RenameChatDialog
 import us.snakepit.gravitywell.ui.sessions.SessionBrowserItem
 import us.snakepit.gravitywell.ui.sessions.WorkspaceFileItemDto
@@ -129,6 +130,8 @@ fun SessionConsoleScreen(
     onSubmitPrompt: () -> Unit,
     onDismissErrorBanner: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryError: () -> Unit = {},
+    onCheckHost: () -> Unit = {},
     onTogglePin: () -> Unit = {},
     onToggleArchive: () -> Unit = {},
     onDeleteSession: () -> Unit = {},
@@ -181,6 +184,8 @@ fun SessionConsoleScreen(
     onMicPermissionDenied: (VoiceRecoveryMode, Boolean) -> Unit = { _, _ -> },
     onDismissVoiceRecoveryBanner: () -> Unit = {},
     onSelectAtMention: (AtMentionCandidate) -> Unit = {},
+    onReverifyHost: () -> Unit = {},
+    onReconnectNow: () -> Unit = {},
     hostLabel: String = "",
 ) {
     val colors = GravityWellTheme.colors
@@ -524,6 +529,8 @@ fun SessionConsoleScreen(
             onToggleArchive = onToggleArchive,
             onRequestDelete = { showDeleteConfirm = true },
             onOpenConfigSheet = onOpenConfigSheet,
+            onReverifyHost = onReverifyHost,
+            onReconnectNow = onReconnectNow,
             onQuickSwitchMode = onQuickSwitchMode,
             onToggleVoiceMode = { requestOrRunMicAction(VoiceRecoveryMode.VOICE) },
             onCancelTurn = onCancelTurn,
@@ -563,36 +570,14 @@ fun SessionConsoleScreen(
         }
 
         // Optional inline error banner
-        if (state.errorBanner != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.md, vertical = spacing.xs)
-                    .clip(shapes.sm)
-                    .background(colors.signalCrimsonDim)
-                    .border(spacing.hairlineWidth, colors.signalCrimson, shapes.sm)
-                    .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = state.errorBanner,
-                    style = type.bodyCompact,
-                    color = colors.signalCrimson,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = onDismissErrorBanner,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss error",
-                        tint = colors.signalCrimson,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+        state.errorBanner?.let { banner ->
+            RecoveryErrorBanner(
+                banner = banner,
+                onRetry = onRetryError,
+                onCheckHost = onCheckHost,
+                onDismiss = onDismissErrorBanner,
+                modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
+            )
         }
 
         // 3. Airy Chat Message Stream + Floating Jump-to-Latest Button
@@ -1025,6 +1010,7 @@ fun SessionConsoleScreen(
             hostAvailableModels = state.hostAvailableModels,
             onUpdateConfig = onUpdateLiveConfig,
             onCompactNow = onCompactNow,
+            onReverifyHost = onReverifyHost,
             onDismiss = onDismissConfigSheet,
         )
     }

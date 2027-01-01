@@ -156,7 +156,7 @@ describe('Auth-safe bootstrap and console error recovery (App)', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/Gateway Access Token/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Pairing code, link, or access token/i)).toBeInTheDocument();
     });
     expect(getStoredToken()).toBeNull();
     expect(sessionStorage.getItem('gw_session_bearer_token')).toBeNull();
@@ -183,7 +183,7 @@ describe('Auth-safe bootstrap and console error recovery (App)', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/Gateway Access Token/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/Pairing code, link, or access token/i)).toBeInTheDocument();
     });
     expect(getStoredToken()).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent(/403|permission/i);
@@ -564,10 +564,10 @@ describe('SessionToolsDrawer error states and Retry controls', () => {
     await waitFor(() => {
       expect(screen.getByText('Unable to load artifacts')).toBeInTheDocument();
     });
-    expect(screen.queryByText(/No brain\/ artifacts/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No saved artifacts/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Search/i }));
-    const searchInput = screen.getByPlaceholderText(/ripgrep workspace code/i);
+    const searchInput = screen.getByPlaceholderText(/search workspace code/i);
     fireEvent.change(searchInput, { target: { value: 'hello' } });
     fireEvent.submit(searchInput.closest('form')!);
 

@@ -66,6 +66,13 @@ export interface WsTicketResponse {
   expires_at: string;
 }
 
+export interface PairingRedeemResponse {
+  token: string;
+  hostname: string;
+  gateway_version: string;
+  default_cwd: string;
+}
+
 export type SessionStatus =
   | 'starting'
   | 'idle'

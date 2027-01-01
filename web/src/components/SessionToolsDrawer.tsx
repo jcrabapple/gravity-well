@@ -666,14 +666,17 @@ export function SessionToolsDrawer({
                         Push
                       </button>
                     </div>
-                    <label className="flex items-center gap-1.5 text-xs font-mono text-ink-secondary cursor-pointer">
+                    <label
+                      className="flex items-center gap-1.5 text-xs font-mono text-ink-secondary cursor-pointer"
+                      title="Update the most recent commit instead of creating a new one"
+                    >
                       <input
                         type="checkbox"
                         checked={commitAmend}
                         onChange={(e) => setCommitAmend(e.target.checked)}
                         className="accent-signal-cyan"
                       />
-                      --amend
+                      Amend last commit
                     </label>
                   </div>
                 </div>
@@ -696,7 +699,7 @@ export function SessionToolsDrawer({
                       type="text"
                       value={searchQ}
                       onChange={(e) => setSearchQ(e.target.value)}
-                      placeholder="ripgrep workspace code…"
+                      placeholder="Search workspace code…"
                       className="flex-1 h-10 rounded-[10px] px-3 font-mono text-xs"
                     />
                   )}
@@ -1176,7 +1179,7 @@ export function SessionToolsDrawer({
                 </div>
               ) : artifacts.length === 0 ? (
                 <p className="text-xs text-ink-muted text-center py-6">
-                  No brain/ artifacts found for this session.
+                  No saved artifacts found for this session.
                 </p>
               ) : (
                 <div className="space-y-3">

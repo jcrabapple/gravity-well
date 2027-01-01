@@ -39,6 +39,12 @@ import {
   formatRelativeTime,
   pathBasename,
 } from '../../utils/format';
+import {
+  getInboxFilterLabel,
+  getPermissionPolicyLabel,
+  getSessionModeLabel,
+  INBOX_FILTER_OPTIONS,
+} from '../../utils/uiLabels';
 import { useConfirmDialog } from '../ConfirmDialog';
 import { IconButton } from '../IconButton';
 import { getTabId, getTabPanelId, TabBar } from '../ui/TabBar';
@@ -401,18 +407,7 @@ export function ActionsView({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div role="group" aria-label="Inbox filter" className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      ['inbox', 'Inbox'],
-                      ['attention', 'Attention'],
-                      ['reports', 'Reports'],
-                      ['errors', 'Errors'],
-                      ['starred', 'Starred'],
-                      ['quiet', 'Quiet / [SILENT]'],
-                      ['archive', 'Archive'],
-                      ['all', 'All'],
-                    ] as const
-                  ).map(([val, label]) => (
+                  {INBOX_FILTER_OPTIONS.map(({ value: val, label }) => (
                     <button
                       key={val}
                       type="button"
@@ -439,7 +434,7 @@ export function ActionsView({
                           type="search"
                           value={inboxQuery}
                           onChange={(e) => setInboxQuery(e.target.value)}
-                          placeholder="Search runs (FTS5)…"
+                          placeholder="Search runs…"
                           className="h-9 w-48 sm:w-60 rounded-[10px] pl-8 pr-3 text-xs"
                         />
                       )}
@@ -484,7 +479,9 @@ export function ActionsView({
                 </div>
               ) : runs.length === 0 ? (
                 <div className="rounded-2xl bg-stratum-base border border-hairline p-10 text-center space-y-2">
-                  <p className="text-sm text-ink-secondary">No action runs in "{inboxFilter}".</p>
+                  <p className="text-sm text-ink-secondary">
+                    No action runs in "{getInboxFilterLabel(inboxFilter)}".
+                  </p>
                   <p className="text-xs text-ink-muted">
                     Create a scheduled job under Jobs or install a starter pack in Bundles.
                   </p>
@@ -676,12 +673,15 @@ export function ActionsView({
                           <span className="px-2 py-0.5 rounded bg-stratum-well border border-hairline">
                             {job.model} · {job.thought_level}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-stratum-well border border-hairline">
-                            {job.permission_policy}
+                          <span
+                            className="px-2 py-0.5 rounded bg-stratum-well border border-hairline"
+                            title={getPermissionPolicyLabel(job.permission_policy, true)}
+                          >
+                            {getPermissionPolicyLabel(job.permission_policy)}
                           </span>
                           {job.session_mode && (
                             <span className="px-2 py-0.5 rounded bg-stratum-well border border-hairline">
-                              {job.session_mode}
+                              {getSessionModeLabel(job.session_mode)}
                             </span>
                           )}
                           {job.quota_min_5h_percent > 0 && (
@@ -691,7 +691,7 @@ export function ActionsView({
                           )}
                           {job.gate_command.length > 0 && (
                             <span className="px-2 py-0.5 rounded bg-signal-emerald-dim text-signal-emerald">
-                              0-tok gate
+                              Pre-flight check
                             </span>
                           )}
                         </div>
