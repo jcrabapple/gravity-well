@@ -1,6 +1,7 @@
 package us.snakepit.gravitywell.ui.actions
 
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -25,6 +26,9 @@ import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.WsServerFrame
 import us.snakepit.gravitywell.ui.deck.ControlDeckValidation
 import us.snakepit.gravitywell.ui.deck.EcosystemApi
+import us.snakepit.gravitywell.ui.sessions.FolderPickerState
+import us.snakepit.gravitywell.ui.sessions.FolderPickerTarget
+import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
 
 class ActionsController(
     private val host: CachedHost,
@@ -34,6 +38,7 @@ class ActionsController(
     private val json: Json = NetworkModule.defaultJson,
     private val initialActionsEnabled: Boolean = true,
     private val ecosystemApi: EcosystemApi? = null,
+    private val supplementaryApi: SessionSupplementaryApi? = null,
     private val onEcosystemChanged: () -> Unit = {},
     private val onActionsPersisted: () -> Unit = {},
 ) {
@@ -704,8 +709,16 @@ class ActionsController(
             cronExpr = "0 7 * * *",
             permissionPolicy = "auto_sandbox",
         )
-        _state.update { it.copy(showJobEditorSheet = true, jobForm = defaultForm, errorBanner = null) }
+        _state.update {
+            it.copy(
+                showJobEditorSheet = true,
+                jobForm = defaultForm,
+                folderPicker = FolderPickerState(),
+                errorBanner = null,
+            )
+        }
         scheduleCronPreview(defaultForm.cronExpr, defaultForm.timezone)
+        loadEditorCatalogs()
     }
 
     fun openEditJobSheet(job: ActionJobDto) {
@@ -730,56 +743,301 @@ class ActionsController(
             gateCommandText = job.gateCommand.joinToString(" "),
             notifyOn = job.notifyOn,
         )
-        _state.update { it.copy(showJobEditorSheet = true, jobForm = form, errorBanner = null) }
+        _state.update {
+            it.copy(
+                showJobEditorSheet = true,
+                jobForm = form,
+                folderPicker = FolderPickerState(),
+                errorBanner = null,
+            )
+        }
         if (form.triggerType == "cron") {
             scheduleCronPreview(form.cronExpr, form.timezone)
+        }
+        loadEditorCatalogs()
+    }
+
+    private fun loadEditorCatalogs() {
+        val eco = ecosystemApi ?: return
+        scope.launch {
+            try {
+                val res = eco.listModels()
+                val defaultModel = res.gatewayDefaultModel?.trim()?.ifEmpty { null }
+                    ?: res.defaultModelId?.trim()?.ifEmpty { null }
+                _state.update {
+                    it.copy(
+                        availableModels = res.items,
+                        gatewayDefaultModel = defaultModel,
+                        modelsLoadFailed = false,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _state.update { it.copy(modelsLoadFailed = true) }
+            }
+        }
+        scope.launch {
+            try {
+                val res = eco.listAgents()
+                _state.update { it.copy(availableAgents = res.items) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Keep any previously loaded agents; do not block editing
+            }
         }
     }
 
     fun dismissJobEditorSheet() {
+        cronPreviewJob?.cancel()
         _state.update {
             it.copy(
                 showJobEditorSheet = false,
+                folderPicker = FolderPickerState(),
                 jobForm = it.jobForm.copy(errorMessage = null, isSubmitting = false),
             )
+        }
+    }
+
+    fun openFolderPicker() {
+        val candidate = _state.value.jobForm.cwd.trim().ifEmpty { host.defaultCwd?.trim()?.ifEmpty { null } }
+        _state.update { cur ->
+            cur.copy(
+                folderPicker = FolderPickerState(
+                    isOpen = true,
+                    targetField = FolderPickerTarget.PRIMARY_CWD,
+                    currentPath = candidate.orEmpty(),
+                    showHidden = cur.folderPicker.showHidden,
+                    isLoading = true,
+                ),
+            )
+        }
+        loadFolderPickerDirectory(path = candidate, allowDefaultFallback = true)
+    }
+
+    fun dismissFolderPicker() {
+        _state.update { it.copy(folderPicker = it.folderPicker.copy(isOpen = false, error = null)) }
+    }
+
+    fun navigateFolderPicker(path: String) {
+        val clean = path.trim()
+        if (clean.isEmpty()) return
+        _state.update { cur ->
+            cur.copy(
+                folderPicker = cur.folderPicker.copy(
+                    currentPath = clean,
+                    filterQuery = "",
+                    isLoading = true,
+                    error = null,
+                ),
+            )
+        }
+        loadFolderPickerDirectory(path = clean, allowDefaultFallback = false)
+    }
+
+    fun navigateFolderPickerUp() {
+        val parent = _state.value.folderPicker.parentPath ?: return
+        navigateFolderPicker(parent)
+    }
+
+    fun toggleFolderPickerShowHidden() {
+        val nextShowHidden = !_state.value.folderPicker.showHidden
+        val curPath = _state.value.folderPicker.currentPath.ifBlank { null }
+        _state.update { cur ->
+            cur.copy(
+                folderPicker = cur.folderPicker.copy(
+                    showHidden = nextShowHidden,
+                    isLoading = true,
+                    error = null,
+                ),
+            )
+        }
+        loadFolderPickerDirectory(path = curPath, allowDefaultFallback = false)
+    }
+
+    fun updateFolderPickerFilter(query: String) {
+        _state.update { cur ->
+            cur.copy(folderPicker = cur.folderPicker.copy(filterQuery = query))
+        }
+    }
+
+    fun confirmFolderPickerSelection(selectedPath: String) {
+        val clean = selectedPath.trim()
+        if (clean.isEmpty()) return
+        _state.update { cur ->
+            cur.copy(
+                jobForm = cur.jobForm.copy(cwd = clean, errorMessage = null),
+                folderPicker = cur.folderPicker.copy(isOpen = false, error = null),
+            )
+        }
+    }
+
+    private fun loadFolderPickerDirectory(
+        path: String?,
+        allowDefaultFallback: Boolean,
+    ) {
+        val supp = supplementaryApi
+        if (supp == null) {
+            _state.update { cur ->
+                cur.copy(
+                    folderPicker = cur.folderPicker.copy(
+                        isLoading = false,
+                        error = "Host folder browser is unavailable.",
+                    ),
+                )
+            }
+            return
+        }
+        val showHidden = _state.value.folderPicker.showHidden
+        scope.launch {
+            try {
+                val res = supp.listDirectories(path = path, showHidden = showHidden)
+                _state.update { cur ->
+                    cur.copy(
+                        folderPicker = cur.folderPicker.copy(
+                            currentPath = res.path,
+                            parentPath = res.parentPath,
+                            isCurrentGitRepo = res.isGitRepo,
+                            shortcuts = res.shortcuts,
+                            items = res.items,
+                            isLoading = false,
+                            error = null,
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (allowDefaultFallback && !path.isNullOrBlank()) {
+                    try {
+                        val fallbackRes = supp.listDirectories(path = null, showHidden = showHidden)
+                        _state.update { cur ->
+                            cur.copy(
+                                folderPicker = cur.folderPicker.copy(
+                                    currentPath = fallbackRes.path,
+                                    parentPath = fallbackRes.parentPath,
+                                    isCurrentGitRepo = fallbackRes.isGitRepo,
+                                    shortcuts = fallbackRes.shortcuts,
+                                    items = fallbackRes.items,
+                                    isLoading = false,
+                                    error = null,
+                                ),
+                            )
+                        }
+                        return@launch
+                    } catch (ce2: CancellationException) {
+                        throw ce2
+                    } catch (_: Throwable) {
+                        // Fall through to display original error
+                    }
+                }
+                _state.update { cur ->
+                    cur.copy(
+                        folderPicker = cur.folderPicker.copy(
+                            isLoading = false,
+                            error = t.message ?: "Failed to load directories",
+                        ),
+                    )
+                }
+            }
         }
     }
 
     fun updateJobForm(transform: (ActionJobFormState) -> ActionJobFormState) {
         val prev = _state.value.jobForm
         val transformed = transform(prev)
-        val next = if (transformed.errorMessage == prev.errorMessage && prev.errorMessage != null) {
+        val clearedError = if (transformed.errorMessage == prev.errorMessage && prev.errorMessage != null) {
             transformed.copy(errorMessage = null)
         } else {
             transformed
         }
+        val next = when {
+            clearedError.triggerType != "cron" -> clearedError.copy(cronError = null, nextRunsPreview = emptyList())
+            clearedError.cronExpr.isBlank() -> clearedError.copy(cronError = null, nextRunsPreview = emptyList())
+            else -> clearedError
+        }
         _state.update { it.copy(jobForm = next) }
-        if (next.triggerType == "cron" && (next.cronExpr != prev.cronExpr || next.timezone != prev.timezone)) {
+        if (next.triggerType != "cron") {
+            cronPreviewJob?.cancel()
+        } else if (next.cronExpr != prev.cronExpr || next.timezone != prev.timezone || prev.triggerType != "cron") {
             scheduleCronPreview(next.cronExpr, next.timezone)
         }
     }
 
     private fun scheduleCronPreview(cronExpr: String, tz: String) {
         cronPreviewJob?.cancel()
-        if (cronExpr.isBlank()) return
+        if (cronExpr.isBlank()) {
+            _state.update { it.copy(jobForm = it.jobForm.copy(nextRunsPreview = emptyList(), cronError = null)) }
+            return
+        }
         cronPreviewJob = scope.launch {
             delay(250L)
-            runCatching {
-                api.previewCron(CronPreviewRequestDto(cronExpr = cronExpr.trim(), timezone = tz.trim(), count = 3))
-            }.onSuccess { preview ->
-                _state.update { it.copy(jobForm = it.jobForm.copy(nextRunsPreview = preview.nextRuns)) }
-            }.onFailure {
-                _state.update { it.copy(jobForm = it.jobForm.copy(nextRunsPreview = emptyList())) }
+            try {
+                val preview = api.previewCron(
+                    CronPreviewRequestDto(
+                        cronExpr = cronExpr.trim(),
+                        timezone = tz.trim().ifBlank { "UTC" },
+                        count = 3,
+                    ),
+                )
+                _state.update {
+                    it.copy(
+                        jobForm = it.jobForm.copy(
+                            nextRunsPreview = preview.nextRuns,
+                            cronError = null,
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (exc: Exception) {
+                val inlineCronError = if (
+                    exc is GatewayHttpException &&
+                    (exc.status == 400 || exc.status == 422) &&
+                    exc.message.isNotBlank()
+                ) {
+                    exc.message
+                } else {
+                    formatError(exc)
+                }
+                _state.update {
+                    it.copy(
+                        jobForm = it.jobForm.copy(
+                            nextRunsPreview = emptyList(),
+                            cronError = inlineCronError,
+                        ),
+                    )
+                }
             }
         }
     }
 
     fun submitJobForm() {
         val form = _state.value.jobForm
+        if (form.isSubmitting) return
         if (form.name.isBlank() || form.prompt.isBlank()) {
             _state.update {
                 it.copy(
                     jobForm = it.jobForm.copy(errorMessage = "Job name and prompt are required."),
+                )
+            }
+            return
+        }
+        val cronErr = form.effectiveCronError
+        if (cronErr != null) {
+            _state.update {
+                it.copy(
+                    jobForm = it.jobForm.copy(errorMessage = cronErr),
+                )
+            }
+            return
+        }
+        val runAtErr = form.effectiveRunAtError
+        if (runAtErr != null) {
+            _state.update {
+                it.copy(
+                    jobForm = it.jobForm.copy(errorMessage = runAtErr),
                 )
             }
             return
@@ -789,6 +1047,7 @@ class ActionsController(
             .takeIf { it.isNotEmpty() }
             ?.split(Regex("\\s+"))
             .orEmpty()
+        val effectiveModel = form.model.trim().ifBlank { _state.value.gatewayDefaultModel?.trim().orEmpty() }.ifBlank { null }
 
         scope.launch {
             _state.update {
@@ -810,7 +1069,7 @@ class ActionsController(
                             cwd = form.cwd.trim().ifBlank { null },
                             prompt = form.prompt.trim(),
                             agent = form.agent.trim().ifBlank { null },
-                            model = form.model.trim().ifBlank { "gemini-helium" },
+                            model = effectiveModel,
                             thoughtLevel = form.thoughtLevel,
                             sessionMode = form.sessionMode,
                             permissionPolicy = form.permissionPolicy,
@@ -834,7 +1093,7 @@ class ActionsController(
                             cwd = form.cwd.trim().ifBlank { null },
                             prompt = form.prompt.trim(),
                             agent = form.agent.trim().ifBlank { null },
-                            model = form.model.trim().ifBlank { "gemini-helium" },
+                            model = effectiveModel,
                             thoughtLevel = form.thoughtLevel,
                             sessionMode = form.sessionMode,
                             permissionPolicy = form.permissionPolicy,

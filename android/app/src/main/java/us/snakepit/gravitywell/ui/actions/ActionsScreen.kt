@@ -82,6 +82,7 @@ import us.snakepit.gravitywell.ui.console.DiffEngine
 import us.snakepit.gravitywell.ui.console.DiffLineKind
 import us.snakepit.gravitywell.ui.console.MarkdownStratumContent
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
+import us.snakepit.gravitywell.ui.sessions.HostFolderPickerSheet
 import us.snakepit.gravitywell.ui.sessions.compactTimestamp
 import us.snakepit.gravitywell.util.IsoTimestamps
 
@@ -133,6 +134,13 @@ fun ActionsScreen(
     onRequestDeleteCustomBundle: (WorkflowBundleDto) -> Unit = {},
     onCancelDeleteCustomBundle: () -> Unit = {},
     onConfirmDeleteCustomBundle: () -> Unit = {},
+    onOpenFolderPicker: () -> Unit = {},
+    onNavigateFolderPicker: (String) -> Unit = {},
+    onNavigateFolderPickerUp: () -> Unit = {},
+    onToggleFolderPickerHidden: () -> Unit = {},
+    onUpdateFolderPickerFilter: (String) -> Unit = {},
+    onConfirmFolderPicker: (String) -> Unit = {},
+    onDismissFolderPicker: () -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -323,6 +331,23 @@ fun ActionsScreen(
             onUpdateForm = onUpdateJobForm,
             onSubmit = onSubmitJobForm,
             onDismiss = onDismissJobEditor,
+            availableModels = state.availableModels,
+            gatewayDefaultModel = state.gatewayDefaultModel,
+            modelsLoadFailed = state.modelsLoadFailed,
+            availableAgents = state.availableAgents,
+            onBrowseFolder = onOpenFolderPicker,
+        )
+    }
+
+    if (state.folderPicker.isOpen) {
+        HostFolderPickerSheet(
+            state = state.folderPicker,
+            onNavigate = onNavigateFolderPicker,
+            onNavigateUp = onNavigateFolderPickerUp,
+            onToggleShowHidden = onToggleFolderPickerHidden,
+            onFilterChange = onUpdateFolderPickerFilter,
+            onConfirmSelection = onConfirmFolderPicker,
+            onDismiss = onDismissFolderPicker,
         )
     }
 

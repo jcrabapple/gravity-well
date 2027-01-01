@@ -20,13 +20,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalTime
@@ -57,7 +62,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
+import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.groupedItemShape
+import us.snakepit.gravitywell.ui.console.formatModelDisplayName
+import us.snakepit.gravitywell.ui.deck.AgentItemDto
+import us.snakepit.gravitywell.ui.deck.EcosystemModelItemDto
 import us.snakepit.gravitywell.util.IsoTimestamps
 
 private val CRON_PRESETS: List<Pair<String, String>> = listOf(
@@ -83,6 +92,11 @@ fun ActionJobEditorSheet(
     onUpdateForm: ((ActionJobFormState) -> ActionJobFormState) -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
+    availableModels: List<EcosystemModelItemDto> = emptyList(),
+    gatewayDefaultModel: String? = null,
+    modelsLoadFailed: Boolean = false,
+    availableAgents: List<AgentItemDto> = emptyList(),
+    onBrowseFolder: () -> Unit = {},
 ) {
     val colors = GravityWellTheme.colors
     val type = GravityWellTheme.typography
@@ -91,11 +105,45 @@ fun ActionJobEditorSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var modelMenuExpanded by remember { mutableStateOf(false) }
+    var agentMenuExpanded by remember { mutableStateOf(false) }
+    var useCustomModelInput by remember { mutableStateOf(false) }
     val localZone = remember { ZoneId.systemDefault() }
     val currentOnceZdt = remember(form.runAt, localZone) {
         IsoTimestamps.parseIsoInstantOrNull(form.runAt)?.atZone(localZone)
             ?: ZonedDateTime.now(localZone).plusHours(1).withMinute(0).withSecond(0).withNano(0)
     }
+    val modelChoices = remember(availableModels, form.model) {
+        val seen = LinkedHashSet<String>()
+        val items = mutableListOf<Pair<String, String>>()
+        for (m in availableModels) {
+            val id = m.family.ifBlank { m.modelId }.trim()
+            if (id.isNotEmpty() && seen.add(id)) {
+                val label = m.displayName.ifBlank { formatModelDisplayName(id) }
+                    .replace(Regex("\\s*\\((?:low|medium|high|xhigh)\\)\\s*$", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                    .ifBlank { formatModelDisplayName(id) }
+                items += id to label
+            }
+        }
+        val current = form.model.trim()
+        if (current.isNotEmpty() && seen.add(current)) {
+            items.add(0, current to "$current (saved)")
+        }
+        items
+    }
+    val hostDefaultLabel = remember(gatewayDefaultModel, modelChoices) {
+        val defId = gatewayDefaultModel?.trim().orEmpty()
+        if (defId.isEmpty()) {
+            "Host default"
+        } else {
+            val display = modelChoices.firstOrNull { it.first == defId }?.second
+                ?: formatModelDisplayName(defId)
+            "Host default ($display)"
+        }
+    }
+    val showFallbackModelField = useCustomModelInput || modelsLoadFailed ||
+        (modelChoices.isEmpty() && gatewayDefaultModel.isNullOrBlank())
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -123,10 +171,13 @@ fun ActionJobEditorSheet(
                 )
                 TextButton(
                     onClick = onSubmit,
-                    enabled = !form.isSubmitting,
+                    enabled = form.canSubmit,
                     modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
                 ) {
-                    Text(if (form.isSubmitting) "Saving…" else "Save", color = colors.signalCyan)
+                    Text(
+                        text = if (form.isSubmitting) "Saving…" else "Save",
+                        color = if (form.canSubmit) colors.signalCyan else colors.inkMuted,
+                    )
                 }
             }
 
@@ -228,15 +279,26 @@ fun ActionJobEditorSheet(
                         }
                     }
                 }
+                val cronError = form.effectiveCronError
                 OutlinedTextField(
                     value = form.cronExpr,
                     onValueChange = { v -> onUpdateForm { it.copy(cronExpr = v) } },
                     label = { Text("Cron Expression (5-field)") },
+                    isError = cronError != null,
+                    supportingText = cronError?.let { err ->
+                        {
+                            Text(
+                                text = err,
+                                style = type.bodyCompact,
+                                color = colors.signalCrimson,
+                            )
+                        }
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 val cronSummary = remember(form.cronExpr) { describeCronExpression(form.cronExpr) }
-                if (cronSummary != null) {
+                if (cronError == null && cronSummary != null) {
                     Text(
                         text = cronSummary,
                         style = type.bodyCompact,
@@ -250,7 +312,7 @@ fun ActionJobEditorSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (form.nextRunsPreview.isNotEmpty()) {
+                if (cronError == null && form.nextRunsPreview.isNotEmpty()) {
                     val formattedNext = form.nextRunsPreview.joinToString(" · ") { formatLocalDateTime(it) }
                     Text(
                         text = "Next runs: $formattedNext",
@@ -318,7 +380,14 @@ fun ActionJobEditorSheet(
                             Text(timeLabel, style = type.labelSmallUi, color = colors.inkPrimary)
                         }
                     }
-                    if (form.runAt.isNotBlank()) {
+                    val runAtError = form.effectiveRunAtError
+                    if (runAtError != null) {
+                        Text(
+                            text = runAtError,
+                            style = type.bodyCompact,
+                            color = colors.signalCrimson,
+                        )
+                    } else if (form.runAt.isNotBlank()) {
                         Text(
                             text = "UTC: ${form.runAt}",
                             style = type.monoMicro,
@@ -363,29 +432,303 @@ fun ActionJobEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
-                value = form.cwd,
-                onValueChange = { v -> onUpdateForm { it.copy(cwd = v) } },
-                label = { Text("Workspace Directory") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Workspace Directory", style = type.labelUi, color = colors.inkSecondary)
+                    TextButton(
+                        onClick = onBrowseFolder,
+                        modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = "Browse host folders",
+                            tint = colors.signalCyan,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Browse", style = type.labelSmallUi, color = colors.signalCyan)
+                    }
+                }
+                OutlinedTextField(
+                    value = form.cwd,
+                    onValueChange = { v -> onUpdateForm { it.copy(cwd = v) } },
+                    label = { Text("Workspace Directory") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                OutlinedTextField(
-                    value = form.model,
-                    onValueChange = { v -> onUpdateForm { it.copy(model = v) } },
-                    label = { Text("Model") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = form.agent,
-                    onValueChange = { v -> onUpdateForm { it.copy(agent = v) } },
-                    label = { Text("Agent (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
+            // Model selector with host default + custom override fallback
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Model", style = type.labelUi, color = colors.inkSecondary)
+                    if (!modelsLoadFailed && (modelChoices.isNotEmpty() || !gatewayDefaultModel.isNullOrBlank())) {
+                        TextButton(
+                            onClick = { useCustomModelInput = !useCustomModelInput },
+                            modifier = Modifier.defaultMinSize(minHeight = spacing.touchFloor),
+                        ) {
+                            Text(
+                                text = if (useCustomModelInput) "Use catalog" else "Custom ID",
+                                style = type.labelSmallUi,
+                                color = colors.signalCyan,
+                            )
+                        }
+                    }
+                }
+                if (showFallbackModelField) {
+                    OutlinedTextField(
+                        value = form.model,
+                        onValueChange = { v -> onUpdateForm { it.copy(model = v) } },
+                        label = { Text("Model ID") },
+                        placeholder = { Text(gatewayDefaultModel ?: "Host default") },
+                        supportingText = if (modelsLoadFailed) {
+                            {
+                                Text(
+                                    text = "Model catalog unavailable — enter a model ID manually or leave blank for host default.",
+                                    style = type.monoMicro,
+                                    color = colors.inkMuted,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    val selectedModelLabel = if (form.model.isBlank()) {
+                        hostDefaultLabel
+                    } else {
+                        modelChoices.firstOrNull { it.first == form.model.trim() }?.second
+                            ?: formatModelDisplayName(form.model.trim())
+                    }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = spacing.touchFloor)
+                                .clip(shapes.compactRow)
+                                .background(colors.stratumRaised)
+                                .clickable { modelMenuExpanded = true }
+                                .padding(horizontal = spacing.md, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = selectedModelLabel,
+                                style = type.bodyCompact,
+                                color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = "Choose model",
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        ExpressiveDropdownMenu(
+                            expanded = modelMenuExpanded,
+                            onDismissRequest = { modelMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = hostDefaultLabel,
+                                        style = type.labelUi,
+                                        color = if (form.model.isBlank()) colors.signalCyan else colors.inkPrimary,
+                                    )
+                                },
+                                trailingIcon = if (form.model.isBlank()) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = colors.signalCyan,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    onUpdateForm { it.copy(model = "") }
+                                    modelMenuExpanded = false
+                                },
+                            )
+                            modelChoices.forEach { (id, label) ->
+                                val selected = form.model.trim() == id
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            style = type.labelUi,
+                                            color = if (selected) colors.signalCyan else colors.inkPrimary,
+                                        )
+                                    },
+                                    trailingIcon = if (selected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = colors.signalCyan,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        onUpdateForm { it.copy(model = id) }
+                                        modelMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Agent selector
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Text("Agent (optional)", style = type.labelUi, color = colors.inkSecondary)
+                val selectedAgentLabel = remember(form.agent, availableAgents) {
+                    val slug = form.agent.trim()
+                    if (slug.isEmpty()) {
+                        "Default agent"
+                    } else {
+                        availableAgents.firstOrNull { it.effectiveSlug == slug }?.friendlyName ?: slug
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = spacing.touchFloor)
+                            .clip(shapes.compactRow)
+                            .background(colors.stratumRaised)
+                            .clickable { agentMenuExpanded = true }
+                            .padding(horizontal = spacing.md, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = selectedAgentLabel,
+                            style = type.bodyCompact,
+                            color = colors.inkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "Choose agent",
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    ExpressiveDropdownMenu(
+                        expanded = agentMenuExpanded,
+                        onDismissRequest = { agentMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Default agent",
+                                    style = type.labelUi,
+                                    color = if (form.agent.isBlank()) colors.signalCyan else colors.inkPrimary,
+                                )
+                            },
+                            trailingIcon = if (form.agent.isBlank()) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = colors.signalCyan,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                onUpdateForm { it.copy(agent = "") }
+                                agentMenuExpanded = false
+                            },
+                        )
+                        val savedSlug = form.agent.trim()
+                        if (savedSlug.isNotEmpty() && availableAgents.none { it.effectiveSlug == savedSlug }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "$savedSlug (saved)",
+                                        style = type.labelUi,
+                                        color = colors.signalCyan,
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = colors.signalCyan,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                onClick = { agentMenuExpanded = false },
+                            )
+                        }
+                        availableAgents.forEach { ag ->
+                            val selected = form.agent.trim() == ag.effectiveSlug
+                            DropdownMenuItem(
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = ag.friendlyName,
+                                            style = type.labelUi,
+                                            color = if (selected) colors.signalCyan else colors.inkPrimary,
+                                        )
+                                        val desc = ag.goal.ifBlank { ag.description }
+                                        if (desc.isNotBlank()) {
+                                            Text(
+                                                text = desc,
+                                                style = type.monoMicro,
+                                                color = colors.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = colors.signalCyan,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    onUpdateForm { it.copy(agent = ag.effectiveSlug) }
+                                    agentMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
             }
 
             // Thought Level

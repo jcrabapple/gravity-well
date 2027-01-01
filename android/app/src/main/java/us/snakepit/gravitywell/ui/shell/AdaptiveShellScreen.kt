@@ -490,6 +490,13 @@ private fun BoundActionsPane(
         onRequestDeleteCustomBundle = controller::requestDeleteCustomBundle,
         onCancelDeleteCustomBundle = controller::cancelDeleteCustomBundle,
         onConfirmDeleteCustomBundle = controller::confirmDeleteCustomBundle,
+        onOpenFolderPicker = controller::openFolderPicker,
+        onNavigateFolderPicker = controller::navigateFolderPicker,
+        onNavigateFolderPickerUp = controller::navigateFolderPickerUp,
+        onToggleFolderPickerHidden = controller::toggleFolderPickerShowHidden,
+        onUpdateFolderPickerFilter = controller::updateFolderPickerFilter,
+        onConfirmFolderPicker = controller::confirmFolderPickerSelection,
+        onDismissFolderPicker = controller::dismissFolderPicker,
     )
 }
 
