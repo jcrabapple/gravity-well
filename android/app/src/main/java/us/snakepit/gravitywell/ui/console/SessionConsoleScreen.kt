@@ -184,6 +184,8 @@ fun SessionConsoleScreen(
     onMicPermissionDenied: (VoiceRecoveryMode, Boolean) -> Unit = { _, _ -> },
     onDismissVoiceRecoveryBanner: () -> Unit = {},
     onSelectAtMention: (AtMentionCandidate) -> Unit = {},
+    onReverifyHost: () -> Unit = {},
+    onReconnectNow: () -> Unit = {},
     hostLabel: String = "",
 ) {
     val colors = GravityWellTheme.colors
@@ -527,6 +529,8 @@ fun SessionConsoleScreen(
             onToggleArchive = onToggleArchive,
             onRequestDelete = { showDeleteConfirm = true },
             onOpenConfigSheet = onOpenConfigSheet,
+            onReverifyHost = onReverifyHost,
+            onReconnectNow = onReconnectNow,
             onQuickSwitchMode = onQuickSwitchMode,
             onToggleVoiceMode = { requestOrRunMicAction(VoiceRecoveryMode.VOICE) },
             onCancelTurn = onCancelTurn,
@@ -1006,6 +1010,7 @@ fun SessionConsoleScreen(
             hostAvailableModels = state.hostAvailableModels,
             onUpdateConfig = onUpdateLiveConfig,
             onCompactNow = onCompactNow,
+            onReverifyHost = onReverifyHost,
             onDismiss = onDismissConfigSheet,
         )
     }

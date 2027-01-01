@@ -14,6 +14,7 @@ import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.snakepit.gravitywell.cache.CachedHost
@@ -539,6 +540,161 @@ class ControlDeckControllerTest {
             controller.openDuplicateAgentSheet(saved)
             assertFalse(controller.state.value.agentForm.isEditingExisting)
             assertEquals("release-helper-copy", controller.state.value.agentForm.slug)
+        } finally {
+            scope.cancel()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `mcp skill and rule editor sheets route validation and api errors to formError`() = runBlocking {
+        val server = MockWebServer()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val method = request.method
+                    val path = request.url.encodedPath
+                    return when {
+                        method == "POST" && path == "/api/ecosystem/mcp" -> MockResponse.Builder()
+                            .code(400)
+                            .body("""{"detail":"MCP server already exists"}""")
+                            .build()
+
+                        method == "POST" && path == "/api/ecosystem/skills" -> MockResponse.Builder()
+                            .code(500)
+                            .body("""{"detail":"Skill storage unavailable"}""")
+                            .build()
+
+                        method == "POST" && path == "/api/ecosystem/rules" -> MockResponse.Builder()
+                            .code(422)
+                            .body("""{"detail":"Invalid rule payload"}""")
+                            .build()
+
+                        else -> MockResponse.Builder().code(404).build()
+                    }
+                }
+            }
+            server.start()
+
+            val host = CachedHost(
+                hostId = "h_err",
+                label = "aurora",
+                baseUrl = server.url("/").toString(),
+                defaultCwd = "/home/jason",
+                isActive = true,
+                createdAt = "2026-12-31T14:00:00Z",
+                lastVerifiedAt = "2026-12-31T14:00:00Z",
+            )
+            val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "gw_err_tok" })
+            val controller = ControlDeckController(
+                host = host,
+                ecosystemApi = EcosystemApi.create(server.url("/"), okHttp),
+                supplementaryApi = SessionSupplementaryApi.create(server.url("/"), okHttp),
+                scope = scope,
+            )
+
+            // 1. AddMcpServerSheet validation errors & clearing on edit
+            controller.openAddMcpSheet()
+            controller.updateAddMcpForm { it.copy(name = "bad name!", target = "uvx") }
+            controller.submitAddMcpServer()
+            assertTrue(controller.state.value.showAddMcpSheet)
+            assertNotNull(controller.state.value.addMcpForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateAddMcpForm { it.copy(name = "good-mcp", target = "-flag") }
+            assertNull(controller.state.value.addMcpForm.formError)
+            controller.submitAddMcpServer()
+            assertTrue(controller.state.value.showAddMcpSheet)
+            assertNotNull(controller.state.value.addMcpForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateAddMcpForm { it.copy(type = "http", target = "mcp.example.com") }
+            assertNull(controller.state.value.addMcpForm.formError)
+            controller.submitAddMcpServer()
+            assertTrue(controller.state.value.showAddMcpSheet)
+            assertNotNull(controller.state.value.addMcpForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateAddMcpForm {
+                it.copy(
+                    type = "stdio",
+                    target = "uvx",
+                    envLines = "1BAD_KEY=val",
+                )
+            }
+            assertNull(controller.state.value.addMcpForm.formError)
+            controller.submitAddMcpServer()
+            assertTrue(controller.state.value.showAddMcpSheet)
+            assertNotNull(controller.state.value.addMcpForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            // AddMcpServerSheet API failure
+            controller.updateAddMcpForm { it.copy(envLines = "GOOD_KEY=val") }
+            assertNull(controller.state.value.addMcpForm.formError)
+            controller.submitAddMcpServer()
+            awaitCondition { !controller.state.value.isMutating && controller.state.value.addMcpForm.formError != null }
+            assertTrue(controller.state.value.showAddMcpSheet)
+            assertNull(controller.state.value.errorBanner)
+
+            // Reopening clears stale formError
+            controller.dismissAddMcpSheet()
+            controller.openAddMcpSheet()
+            assertNull(controller.state.value.addMcpForm.formError)
+            controller.dismissAddMcpSheet()
+
+            // 2. SkillEditorSheet validation errors, API failure & clearing on edit
+            controller.openNewSkillSheet()
+            controller.updateSkillForm { it.copy(slug = "Bad Skill!", content = "# Instructions") }
+            controller.submitSkillForm()
+            assertTrue(controller.state.value.showSkillEditorSheet)
+            assertNotNull(controller.state.value.skillForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateSkillForm { it.copy(slug = "good-skill", content = "   ") }
+            assertNull(controller.state.value.skillForm.formError)
+            controller.submitSkillForm()
+            assertTrue(controller.state.value.showSkillEditorSheet)
+            assertNotNull(controller.state.value.skillForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateSkillForm { it.copy(content = "# Do the thing") }
+            assertNull(controller.state.value.skillForm.formError)
+            controller.submitSkillForm()
+            awaitCondition { !controller.state.value.isMutating && controller.state.value.skillForm.formError != null }
+            assertTrue(controller.state.value.showSkillEditorSheet)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateSkillForm { it.copy(description = "Updated description") }
+            assertNull(controller.state.value.skillForm.formError)
+            controller.dismissSkillEditorSheet()
+
+            // 3. RuleEditorSheet validation errors, API failure & clearing on edit
+            controller.openNewRuleSheet()
+            controller.updateRuleForm { it.copy(slug = "Bad Rule!", content = "Always test.") }
+            controller.submitRuleForm()
+            assertTrue(controller.state.value.showRuleEditorSheet)
+            assertNotNull(controller.state.value.ruleForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateRuleForm { it.copy(slug = "coding-style", content = "   ") }
+            assertNull(controller.state.value.ruleForm.formError)
+            controller.submitRuleForm()
+            assertTrue(controller.state.value.showRuleEditorSheet)
+            assertNotNull(controller.state.value.ruleForm.formError)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateRuleForm { it.copy(content = "Always write unit tests.") }
+            assertNull(controller.state.value.ruleForm.formError)
+            controller.submitRuleForm()
+            awaitCondition { !controller.state.value.isMutating && controller.state.value.ruleForm.formError != null }
+            assertTrue(controller.state.value.showRuleEditorSheet)
+            assertNull(controller.state.value.errorBanner)
+
+            controller.updateRuleForm { it.copy(content = "Updated rule.") }
+            assertNull(controller.state.value.ruleForm.formError)
+            controller.dismissRuleEditorSheet()
         } finally {
             scope.cancel()
             server.close()

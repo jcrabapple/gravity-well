@@ -1976,6 +1976,53 @@ class ConsoleEnginesAndControllerTest {
         assertNull(computeTurnDiffSummary(emptyList(), null))
     }
 
+    @Test
+    fun `onWsConnectionStateChanged maps AuthFailed to AUTH_REQUIRED and Disconnected to OFFLINE`() {
+        server.start()
+        val baseUrl = server.url("/")
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "tok_test" })
+        val gwApi = NetworkModule.createGatewayApi(baseUrl, okHttp)
+        val suppApi = SessionSupplementaryApi.create(baseUrl, okHttp)
+        val host = CachedHost(
+            hostId = "h_auth",
+            label = "workstation-dev",
+            baseUrl = baseUrl.toString(),
+            defaultCwd = "/workspace",
+            isActive = true,
+            createdAt = "2026-12-01T00:00:00Z",
+            lastVerifiedAt = "2026-12-01T00:00:00Z",
+        )
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_auth_state",
+            baseUrl = baseUrl,
+            okHttpClient = okHttp,
+            gatewayApi = gwApi,
+            supplementaryApi = suppApi,
+            cacheStore = cacheStore,
+            scope = scope,
+            fileSearchDebounceMs = 0L,
+        )
+
+        ctrl.onWsConnectionStateChanged(
+            us.snakepit.gravitywell.net.WsConnectionState.AuthFailed(
+                us.snakepit.gravitywell.net.GatewayHttpException(401, "unauthorized", "Token expired"),
+            ),
+        )
+        assertEquals(ConsoleStreamIndicator.AUTH_REQUIRED, ctrl.state.value.streamIndicator)
+
+        ctrl.onWsConnectionStateChanged(us.snakepit.gravitywell.net.WsConnectionState.Disconnected)
+        assertEquals(ConsoleStreamIndicator.OFFLINE, ctrl.state.value.streamIndicator)
+
+        ctrl.onWsConnectionStateChanged(
+            us.snakepit.gravitywell.net.WsConnectionState.Reconnecting(attempt = 1, delayMs = 2_000L, reason = "drop"),
+        )
+        assertEquals(ConsoleStreamIndicator.RECONNECTING, ctrl.state.value.streamIndicator)
+
+        ctrl.onWsConnectionStateChanged(us.snakepit.gravitywell.net.WsConnectionState.Live)
+        assertEquals(ConsoleStreamIndicator.LIVE, ctrl.state.value.streamIndicator)
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
