@@ -488,7 +488,8 @@ describe('Accessible form labeling across modals and views', () => {
     fireEvent.click(screen.getByRole('button', { name: /gemini-2\.5-pro/i }));
     expect(screen.getByLabelText(/^model$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/thought level/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^mode$/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^mode$/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /Approval mode:/i })).toBeInTheDocument();
 
     const composer = screen.getByLabelText(/message antigravity/i);
     fireEvent.change(composer, { target: { value: 'Hello agent' } });

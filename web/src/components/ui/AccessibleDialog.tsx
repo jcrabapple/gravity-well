@@ -321,7 +321,7 @@ export interface AccessibleDialogProps {
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   /** Whether Escape closes the dialog. Defaults to true. */
   closeOnEscape?: boolean;
-  /** Whether clicking the backdrop outside the panel calls onClose. Defaults to false. */
+  /** Whether clicking the backdrop outside the panel calls onClose. Defaults to true for modal and drawer variants, false for fullscreen. */
   closeOnBackdropClick?: boolean;
   /** Override classes for the fixed backdrop wrapper. */
   backdropClassName?: string;
@@ -352,7 +352,7 @@ export function AccessibleDialog({
   hasDescription = false,
   initialFocusRef,
   closeOnEscape = true,
-  closeOnBackdropClick = false,
+  closeOnBackdropClick,
   backdropClassName,
   panelClassName = '',
   as = 'div',
@@ -419,13 +419,15 @@ export function AccessibleDialog({
       </div>
     );
 
+  const effectiveCloseOnBackdropClick = closeOnBackdropClick ?? variant !== 'fullscreen';
+
   const content = (
     <div
       ref={backdropRef}
       data-accessible-dialog-backdrop={variant}
       className={resolvedBackdropClass}
       onClick={
-        closeOnBackdropClick
+        effectiveCloseOnBackdropClick
           ? (e) => {
               if (e.target === e.currentTarget) {
                 onClose();
