@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
+import { ScrollableRegion } from './ScrollableRegion';
 import {
   Archive,
   ArrowDown,
@@ -748,17 +749,27 @@ function CollapsibleToolCard({
           {inputStr && inputStr !== '{}' && (
             <div>
               <div className="text-[10px] font-mono uppercase text-ink-muted mb-1">Input</div>
-              <pre className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-secondary overflow-x-auto max-h-40 m-0">
+              <ScrollableRegion
+                as="pre"
+                role="group"
+                label={entry.toolTitle ? `${entry.toolTitle} input` : 'Tool input'}
+                className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-secondary overflow-x-auto max-h-40 m-0"
+              >
                 {inputStr}
-              </pre>
+              </ScrollableRegion>
             </div>
           )}
           {outputStr && outputStr !== '{}' && (
             <div>
               <div className="text-[10px] font-mono uppercase text-ink-muted mb-1">Output</div>
-              <pre className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-primary overflow-x-auto max-h-48 m-0">
+              <ScrollableRegion
+                as="pre"
+                role="group"
+                label={entry.toolTitle ? `${entry.toolTitle} output` : 'Tool output'}
+                className="rounded-[8px] bg-stratum-well border border-hairline p-2.5 text-[11.5px] font-mono text-ink-primary overflow-x-auto max-h-48 m-0"
+              >
                 {outputStr}
-              </pre>
+              </ScrollableRegion>
             </div>
           )}
         </div>

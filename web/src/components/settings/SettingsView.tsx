@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from '../ui/FormField';
+import { ScrollableRegion } from '../ScrollableRegion';
 import {
   AlertTriangle,
   Bell,
@@ -1592,9 +1593,13 @@ export function SettingsView({
                       </ul>
                     )}
                     {Boolean(validateResult.output || validateResult.report) && (
-                      <pre className="rounded bg-stratum-well border border-hairline p-2 text-[11px] text-ink-secondary overflow-x-auto max-h-40 whitespace-pre-wrap m-0">
+                      <ScrollableRegion
+                        as="pre"
+                        label="Plugin validation output"
+                        className="rounded bg-stratum-well border border-hairline p-2 text-[11px] text-ink-secondary overflow-x-auto max-h-40 whitespace-pre-wrap m-0"
+                      >
                         {validateResult.output || JSON.stringify(validateResult.report, null, 2)}
-                      </pre>
+                      </ScrollableRegion>
                     )}
                   </div>
                 )}
