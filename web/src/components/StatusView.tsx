@@ -437,7 +437,7 @@ export function StatusView({
 
           {!loading && (!usage?.groups || usage.groups.length === 0) && (
             <div className="md:col-span-2 rounded-2xl bg-stratum-base border border-hairline p-6 text-center text-xs text-ink-muted">
-              No quota data available yet. Click Refresh Quotas to query <code>agy -p /usage</code>.
+              No quota data available yet. Click Refresh Quotas to check your current usage.
             </div>
           )}
         </div>
@@ -571,7 +571,7 @@ export function StatusView({
                         onChange={(e) => setRcSessionScoped(e.target.checked)}
                         className="accent-signal-cyan"
                       />
-                      Session-scoped (--session)
+                      Limit to current session
                     </label>
                   </div>
                 )}
@@ -583,7 +583,7 @@ export function StatusView({
           <div className="rounded-2xl bg-stratum-base border border-hairline p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-ink-secondary">
-                <Radar className="w-4 h-4 text-signal-cyan" /> Host Session Radar (FLOCK)
+                <Radar className="w-4 h-4 text-signal-cyan" /> Active Host Sessions
               </div>
               <span className="text-[11px] font-mono text-ink-muted tnum">
                 {externalSessions.length} active

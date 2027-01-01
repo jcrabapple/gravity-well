@@ -2,9 +2,15 @@ package us.snakepit.gravitywell.ui.actions
 
 import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
+import java.time.Instant
 import java.time.ZoneId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import us.snakepit.gravitywell.net.ErrorBannerState
+import us.snakepit.gravitywell.ui.deck.AgentItemDto
+import us.snakepit.gravitywell.ui.deck.EcosystemModelItemDto
+import us.snakepit.gravitywell.ui.sessions.FolderPickerState
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 enum class ActionsSubTab(val label: String) {
     INBOX("Inbox"),
@@ -158,7 +164,7 @@ data class CreateActionJobRequestDto(
     val cwd: String? = null,
     val prompt: String,
     val agent: String? = null,
-    val model: String = "gemini-helium",
+    val model: String? = null,
     @SerialName("thought_level") val thoughtLevel: String = "low",
     @SerialName("session_mode") val sessionMode: String = "ephemeral",
     @SerialName("permission_policy") val permissionPolicy: String = "auto_sandbox",
@@ -224,6 +230,9 @@ data class CronPreviewResponseDto(
     @SerialName("next_runs") val nextRuns: List<String> = emptyList(),
 )
 
+internal fun parseActionIsoInstantOrNull(iso: String): Instant? =
+    IsoTimestamps.parseIsoInstantOrNull(iso)
+
 @Immutable
 data class ActionJobFormState(
     val editingJobId: String? = null,
@@ -235,8 +244,8 @@ data class ActionJobFormState(
     val runAt: String = "",
     val cwd: String = "",
     val prompt: String = "",
-    val agent: String = "assistant",
-    val model: String = "gemini-helium",
+    val agent: String = "",
+    val model: String = "",
     val thoughtLevel: String = "low",
     val sessionMode: String = "ephemeral",
     val permissionPolicy: String = "auto_sandbox",
@@ -246,9 +255,32 @@ data class ActionJobFormState(
     val gateCommandText: String = "",
     val notifyOn: String = "attention_and_errors",
     val nextRunsPreview: List<String> = emptyList(),
+    val cronError: String? = null,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
-)
+) {
+    val effectiveCronError: String?
+        get() = when {
+            triggerType != "cron" -> null
+            cronExpr.isBlank() -> "Cron expression is required."
+            else -> cronError?.takeIf { it.isNotBlank() }
+        }
+
+    val effectiveRunAtError: String?
+        get() = when {
+            triggerType != "once" -> null
+            runAt.isBlank() -> "Run date and time is required."
+            parseActionIsoInstantOrNull(runAt) == null -> "Enter a valid date and time."
+            else -> null
+        }
+
+    val canSubmit: Boolean
+        get() = !isSubmitting &&
+            name.isNotBlank() &&
+            prompt.isNotBlank() &&
+            effectiveCronError == null &&
+            effectiveRunAtError == null
+}
 
 // ── Workflow Bundles DTOs & UI State ────────────────────────────────────────
 
@@ -461,6 +493,11 @@ data class ActionsUiState(
     val reportViewMode: ReportViewMode = ReportViewMode.REPORT,
     val showJobEditorSheet: Boolean = false,
     val jobForm: ActionJobFormState = ActionJobFormState(),
+    val availableModels: List<EcosystemModelItemDto> = emptyList(),
+    val gatewayDefaultModel: String? = null,
+    val modelsLoadFailed: Boolean = false,
+    val availableAgents: List<AgentItemDto> = emptyList(),
+    val folderPicker: FolderPickerState = FolderPickerState(),
     val confirmDeleteJob: ActionJobDto? = null,
     val bundles: List<WorkflowBundleDto> = emptyList(),
     val bundlesLoading: Boolean = false,
@@ -473,5 +510,5 @@ data class ActionsUiState(
     val confirmRemoveBundle: WorkflowBundleDto? = null,
     val confirmDeleteCustomBundle: WorkflowBundleDto? = null,
     val noticeBanner: String? = null,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
 )

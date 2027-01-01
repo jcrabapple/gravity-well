@@ -17,6 +17,18 @@ import {
 describe('Android-Web parity regression tests', () => {
   it('ActionJobEditorModal only offers gateway-valid permission_policy & notify_on and submits session_mode', async () => {
     const client = new GatewayClient('tok');
+    vi.spyOn(client, 'listModels').mockResolvedValue({
+      default_model_id: 'gemini-helium',
+      gateway_default_model: 'gemini-helium',
+      items: [
+        {
+          model_id: 'gemini-helium',
+          display_name: 'Gemini Helium',
+          family: 'gemini-helium',
+          is_default: true,
+        },
+      ],
+    });
     vi.spyOn(client, 'previewCron').mockResolvedValue({
       cron_expr: '0 7 * * *',
       timezone: 'UTC',
@@ -70,12 +82,21 @@ describe('Android-Web parity regression tests', () => {
     );
 
     // Invalid 422 values must not exist in dropdowns
-    expect(screen.queryByRole('option', { name: /ask_approval/i })).toBeNull();
-    expect(screen.queryByRole('option', { name: /errors_only/i })).toBeNull();
-    // Valid gateway policies must exist
-    expect(screen.getByRole('option', { name: /ask_with_timeout/i })).toBeTruthy();
-    expect(screen.getByRole('option', { name: /allowlist_only/i })).toBeTruthy();
+    const allOptionValues = screen
+      .getAllByRole('option')
+      .map((el) => (el as HTMLOptionElement).value);
+    expect(allOptionValues).not.toContain('ask_approval');
+    expect(allOptionValues).not.toContain('errors_only');
+    // Valid gateway policies must exist (with plain-language labels)
+    expect(allOptionValues).toContain('ask_with_timeout');
+    expect(allOptionValues).toContain('allowlist_only');
+    expect(allOptionValues).toContain('unrestricted');
+    expect(screen.getByRole('option', { name: /ask before running/i })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /allowed commands only/i })).toBeTruthy();
     expect(screen.getByRole('option', { name: /unrestricted/i })).toBeTruthy();
+
+    // Wait for live model catalog default to load
+    await screen.findByRole('option', { name: /Host default \(Gemini Helium\)/i });
 
     fireEvent.change(screen.getByPlaceholderText('Morning Briefing'), {
       target: { value: 'Nightly Check' },

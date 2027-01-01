@@ -272,6 +272,10 @@ class HostOnboardingControllerTest {
         assertEquals("aurora", ctrl.state.value.label)
         assertTrue(ctrl.state.value.canSaveVerifiedHost)
         assertNull(ctrl.state.value.pairingError)
+        assertNull(
+            "pairingStatusMessage must clear after preflight succeeds",
+            ctrl.state.value.pairingStatusMessage,
+        )
 
         // Verify expired/replayed code surfaces friendly 401 message without touching token
         val ctrl2 = HostOnboardingController(
@@ -293,6 +297,117 @@ class HostOnboardingControllerTest {
         assertNull(errReport)
         assertEquals("", ctrl2.state.value.bearerToken)
         assertTrue(ctrl2.state.value.pairingError?.contains("expired or already used") == true)
+        assertNull(ctrl2.state.value.pairingStatusMessage)
+    }
+
+    @Test
+    fun `pairingStatusMessage clears after preflight failure and after manual credential edits`() = runBlocking {
+        val verifier = HostVerifier(NetworkModule.createOkHttpClient(), wsHelloTimeoutMs = 3_000L)
+        val ctrl = HostOnboardingController(
+            verifier = verifier,
+            cacheStore = cacheStore,
+            tokenVault = tokenVault,
+            scope = controllerScope,
+            isDebugBuild = true,
+        )
+
+        val base = server.url("/").toString().trimEnd('/')
+        val encodedUrl = java.net.URLEncoder.encode(base, "UTF-8")
+        val pairingUri = "gravitywell://pair?url=$encodedUrl&code=gwp_failpreflight&name=aurora"
+
+        // 1. Pairing redemption succeeds, then Leg 1 succeeds, Leg 2 fails with 401
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .body("""{"token":"gw_bad_after_pair","hostname":"aurora","gateway_version":"0.1.0","default_cwd":"/home/jason"}""")
+                .build(),
+        )
+        server.enqueue(MockResponse.Builder().code(200).body("""{"status":"ok","agy_version":"1.5.15","protocol_version":1}""").build())
+        server.enqueue(
+            MockResponse.Builder()
+                .code(401)
+                .body("""{"error":{"code":"unauthorized","message":"Invalid token","status":401,"details":{}}}""")
+                .build(),
+        )
+
+        val doneFail = CompletableDeferred<HostVerificationReport?>()
+        ctrl.redeemPairingUri(pairingUri) { doneFail.complete(it) }
+        val failReport = withTimeout(5_000L) { doneFail.await() }
+        assertNotNull(failReport)
+        assertFalse(failReport!!.isAllVerified)
+        assertEquals(VerificationLegStatus.FAILED, ctrl.state.value.legs[VerificationLegId.AUTH_CAPABILITIES]?.status)
+        assertNull(
+            "pairingStatusMessage must clear after preflight failure",
+            ctrl.state.value.pairingStatusMessage,
+        )
+
+        // 2. Editing baseUrl while pairingStatusMessage is active clears it immediately
+        val ctrlUrlEdit = HostOnboardingController(
+            verifier = verifier,
+            cacheStore = cacheStore,
+            tokenVault = tokenVault,
+            scope = controllerScope,
+            isDebugBuild = true,
+        )
+        // Delay redemption response so pairingStatusMessage is set ("Redeeming one-time pairing code...")
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .headersDelay(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .body("""{"token":"gw_tok_url_edit","hostname":"aurora","gateway_version":"0.1.0","default_cwd":"/home/jason"}""")
+                .build(),
+        )
+        server.enqueue(MockResponse.Builder().code(500).body("""{"error":{"code":"err","message":"fail","status":500,"details":{}}}""").build())
+        val doneUrlEdit = CompletableDeferred<HostVerificationReport?>()
+        ctrlUrlEdit.redeemPairingUri(pairingUri) { doneUrlEdit.complete(it) }
+        assertNotNull(ctrlUrlEdit.state.value.pairingStatusMessage)
+        ctrlUrlEdit.updateBaseUrl(server.url("/edited").toString())
+        assertNull(
+            "updateBaseUrl must clear pairingStatusMessage",
+            ctrlUrlEdit.state.value.pairingStatusMessage,
+        )
+        withTimeout(5_000L) { doneUrlEdit.await() }
+
+        // 3. Editing bearerToken while pairingStatusMessage is active clears it immediately
+        val ctrlTokenEdit = HostOnboardingController(
+            verifier = verifier,
+            cacheStore = cacheStore,
+            tokenVault = tokenVault,
+            scope = controllerScope,
+            isDebugBuild = true,
+        )
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .headersDelay(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .body("""{"token":"gw_tok_edit","hostname":"aurora","gateway_version":"0.1.0","default_cwd":"/home/jason"}""")
+                .build(),
+        )
+        server.enqueue(MockResponse.Builder().code(500).body("""{"error":{"code":"err","message":"fail","status":500,"details":{}}}""").build())
+        val doneTokenEdit = CompletableDeferred<HostVerificationReport?>()
+        ctrlTokenEdit.redeemPairingUri(pairingUri) { doneTokenEdit.complete(it) }
+        assertNotNull(ctrlTokenEdit.state.value.pairingStatusMessage)
+        ctrlTokenEdit.updateBearerToken("gw_manual_override_token")
+        assertNull(
+            "updateBearerToken must clear pairingStatusMessage",
+            ctrlTokenEdit.state.value.pairingStatusMessage,
+        )
+        withTimeout(5_000L) { doneTokenEdit.await() }
+
+        // 4. Validation failure in runPreflightCheck clears pairingStatusMessage
+        val releaseCtrl = HostOnboardingController(
+            verifier = verifier,
+            cacheStore = cacheStore,
+            tokenVault = tokenVault,
+            scope = controllerScope,
+            isDebugBuild = false,
+        )
+        releaseCtrl.updateBaseUrl("http://192.168.1.10:9340")
+        val doneValFail = CompletableDeferred<HostVerificationReport?>()
+        releaseCtrl.runPreflightCheck { doneValFail.complete(it) }
+        assertNull(withTimeout(5_000L) { doneValFail.await() })
+        assertNotNull(releaseCtrl.state.value.urlValidationError)
+        assertNull(releaseCtrl.state.value.pairingStatusMessage)
     }
 
     @Test

@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { PendingPermission } from '../api/types';
+import { formatUserError } from '../utils/errors';
 import { IconButton } from './IconButton';
 import {
   getSpeechRecognitionCtor,
@@ -115,10 +116,10 @@ export function VoiceModeOverlay({
     }
   }
 
-  function speakThenResume(text: string) {
+  function speakThenResume(text: string, preserveError = false) {
     if (agentMutedRef.current || !isSpeechSynthesisSupported()) {
       if (!closedRef.current && !micMutedRef.current && !isRunningRef.current) {
-        startListening();
+        startListening(preserveError);
       } else {
         setVoiceState('idle');
       }
@@ -131,7 +132,7 @@ export function VoiceModeOverlay({
       onEnd: () => {
         if (closedRef.current) return;
         if (!micMutedRef.current && !isRunningRef.current) {
-          startListening();
+          startListening(preserveError);
         } else {
           setVoiceState('idle');
         }
@@ -139,7 +140,7 @@ export function VoiceModeOverlay({
     });
   }
 
-  function startListening() {
+  function startListening(preserveError = false) {
     if (closedRef.current || micMutedRef.current) return;
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
@@ -148,7 +149,9 @@ export function VoiceModeOverlay({
     }
     stopSpeaking();
     stopListening();
-    setError(null);
+    if (!preserveError) {
+      setError(null);
+    }
     setTranscript('');
 
     const rec = new Ctor();
@@ -239,26 +242,38 @@ export function VoiceModeOverlay({
               ? o.kind === 'allow_always'
               : o.kind === 'allow_once'
         );
-        setStatusNote(
+        const successNote =
           intent.kind === 'deny'
             ? 'Denied permission via voice.'
             : intent.kind === 'allow_rule'
               ? 'Allowed in project via voice.'
-              : 'Allowed once via voice.'
-        );
-        void onResolvePermission(perm.request_id, intent.kind, opt?.optionId ?? null).then(() => {
-          if (!closedRef.current && !micMutedRef.current && !isRunningRef.current) {
-            startListening();
-          }
-        });
+              : 'Allowed once via voice.';
+        setError(null);
+        setStatusNote('Sending permission decision…');
+        void onResolvePermission(perm.request_id, intent.kind, opt?.optionId ?? null)
+          .then(() => {
+            if (closedRef.current) return;
+            setError(null);
+            setStatusNote(successNote);
+            if (!micMutedRef.current && !isRunningRef.current) {
+              startListening();
+            }
+          })
+          .catch((err) => {
+            if (closedRef.current) return;
+            setStatusNote(null);
+            setError(formatUserError(err, 'Failed to resolve permission.'));
+            speakThenResume('Could not update permission. Please try again.', true);
+          });
         return;
       }
 
       if (intent.kind === 'prompt' && intent.text) {
+        setError(null);
         setStatusNote(null);
         setVoiceState('thinking');
         void onSendVoicePrompt(intent.text).catch((err) => {
-          setError(err instanceof Error ? err.message : 'Failed to send voice prompt');
+          setError(formatUserError(err, 'Failed to send voice prompt'));
           setVoiceState('idle');
         });
       }
@@ -556,7 +571,11 @@ export function VoiceModeOverlay({
           {statusNote && (
             <div className="text-[11px] font-mono text-signal-amber">{statusNote}</div>
           )}
-          {error && <div className="text-[11px] font-mono text-signal-crimson">{error}</div>}
+          {error && (
+            <div role="alert" className="text-[11px] font-mono text-signal-crimson">
+              {error}
+            </div>
+          )}
 
           <div className="text-[10.5px] font-mono text-ink-muted">
             Voice commands: &ldquo;stop&rdquo;, &ldquo;bye&rdquo; · Permissions: &ldquo;allow once&rdquo;, &ldquo;always allow&rdquo;, &ldquo;deny&rdquo;

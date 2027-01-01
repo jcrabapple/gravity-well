@@ -601,6 +601,79 @@ class ConsoleEnginesAndControllerTest {
         val q1Arr = v2Payload["q_1"] as kotlinx.serialization.json.JsonArray
         assertEquals(listOf("feat_cache", "feat_audit"), q1Arr.map { it.jsonPrimitive.content })
 
+        // Per-field QuestionSchemaParser.validateAnswers messages & areRequiredAnswersSatisfied parity
+        val validationSchema = Json.parseToJsonElement(
+            """{
+              "type":"object",
+              "required":["service","env","regions","retries","threshold"],
+              "properties":{
+                "service":{"type":"string","title":"Service Name"},
+                "env":{"type":"string","title":"Environment","enum":["staging","prod"]},
+                "regions":{
+                  "type":"array",
+                  "title":"Regions",
+                  "minItems":2,
+                  "maxItems":2,
+                  "items":{"type":"string","enum":["us-east","eu-west","ap-south"]}
+                },
+                "retries":{"type":"integer","title":"Max Retries"},
+                "threshold":{"type":"number","title":"Error Threshold"},
+                "optional_count":{"type":"integer","title":"Optional Count"}
+              }
+            }""",
+        ).jsonObject
+        val validationFields = QuestionSchemaParser.parseFields(validationSchema)
+        val initialErrors = QuestionSchemaParser.validateAnswers(validationFields, emptyMap())
+        assertEquals("This field is required.", initialErrors["service"])
+        assertEquals("Select an option.", initialErrors["env"])
+        assertEquals("Select at least 2 options.", initialErrors["regions"])
+        assertEquals("This field is required.", initialErrors["retries"])
+        assertEquals("This field is required.", initialErrors["threshold"])
+        assertNull("Untouched optional integer must not fail validation", initialErrors["optional_count"])
+        assertFalse(QuestionSchemaParser.areRequiredAnswersSatisfied(validationFields, emptyMap()))
+
+        val regionsSpec = validationFields.first { it.key == "regions" } as QuestionFieldSpec.MultiEnumSelect
+        val threeRegions = QuestionSchemaParser.toggleMultiSelectOption(
+            QuestionSchemaParser.toggleMultiSelectOption(
+                QuestionSchemaParser.toggleMultiSelectOption(null, "us-east", regionsSpec.options),
+                "eu-west",
+                regionsSpec.options,
+            ),
+            "ap-south",
+            regionsSpec.options,
+        )
+        val badTypeDrafts = mapOf(
+            "service" to "api",
+            "env" to "staging",
+            "regions" to threeRegions,
+            "retries" to "2.5",
+            "threshold" to "not-a-number",
+            "optional_count" to "1.2",
+        )
+        val badTypeErrors = QuestionSchemaParser.validateAnswers(validationFields, badTypeDrafts)
+        assertNull(badTypeErrors["service"])
+        assertNull(badTypeErrors["env"])
+        assertEquals("Select at most 2 options.", badTypeErrors["regions"])
+        assertEquals("Enter a whole number.", badTypeErrors["retries"])
+        assertEquals("Enter a valid number.", badTypeErrors["threshold"])
+        assertEquals("Enter a whole number.", badTypeErrors["optional_count"])
+        assertFalse(QuestionSchemaParser.areRequiredAnswersSatisfied(validationFields, badTypeDrafts))
+
+        val twoRegions = QuestionSchemaParser.toggleMultiSelectOption(
+            QuestionSchemaParser.toggleMultiSelectOption(null, "us-east", regionsSpec.options),
+            "eu-west",
+            regionsSpec.options,
+        )
+        val validDrafts = mapOf(
+            "service" to "api",
+            "env" to "prod",
+            "regions" to twoRegions,
+            "retries" to "3",
+            "threshold" to "0.05",
+        )
+        assertTrue(QuestionSchemaParser.validateAnswers(validationFields, validDrafts).isEmpty())
+        assertTrue(QuestionSchemaParser.areRequiredAnswersSatisfied(validationFields, validDrafts))
+
         val observedEventsQueries = CopyOnWriteArrayList<String>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -1258,7 +1331,8 @@ class ConsoleEnginesAndControllerTest {
         ctrl.updateDraft("/btw Second question")
         ctrl.submitComposerPrompt()
         assertEquals("/btw Second question", ctrl.state.value.draftText)
-        assertTrue(ctrl.state.value.errorBanner.orEmpty().contains("already running"))
+        assertTrue(ctrl.state.value.errorBanner?.message.orEmpty().contains("already running"))
+        assertEquals(us.snakepit.gravitywell.net.ErrorRecoveryAction.NONE, ctrl.state.value.errorBanner?.action)
         assertEquals(1, btwCalls.get())
 
         releaseFirstBtw.countDown()
@@ -1900,6 +1974,53 @@ class ConsoleEnginesAndControllerTest {
 
         // Empty repo with no tool diffs returns null
         assertNull(computeTurnDiffSummary(emptyList(), null))
+    }
+
+    @Test
+    fun `onWsConnectionStateChanged maps AuthFailed to AUTH_REQUIRED and Disconnected to OFFLINE`() {
+        server.start()
+        val baseUrl = server.url("/")
+        val okHttp = NetworkModule.createOkHttpClient(tokenProvider = { "tok_test" })
+        val gwApi = NetworkModule.createGatewayApi(baseUrl, okHttp)
+        val suppApi = SessionSupplementaryApi.create(baseUrl, okHttp)
+        val host = CachedHost(
+            hostId = "h_auth",
+            label = "workstation-dev",
+            baseUrl = baseUrl.toString(),
+            defaultCwd = "/workspace",
+            isActive = true,
+            createdAt = "2026-12-01T00:00:00Z",
+            lastVerifiedAt = "2026-12-01T00:00:00Z",
+        )
+        val ctrl = SessionConsoleController(
+            host = host,
+            sessionId = "sess_auth_state",
+            baseUrl = baseUrl,
+            okHttpClient = okHttp,
+            gatewayApi = gwApi,
+            supplementaryApi = suppApi,
+            cacheStore = cacheStore,
+            scope = scope,
+            fileSearchDebounceMs = 0L,
+        )
+
+        ctrl.onWsConnectionStateChanged(
+            us.snakepit.gravitywell.net.WsConnectionState.AuthFailed(
+                us.snakepit.gravitywell.net.GatewayHttpException(401, "unauthorized", "Token expired"),
+            ),
+        )
+        assertEquals(ConsoleStreamIndicator.AUTH_REQUIRED, ctrl.state.value.streamIndicator)
+
+        ctrl.onWsConnectionStateChanged(us.snakepit.gravitywell.net.WsConnectionState.Disconnected)
+        assertEquals(ConsoleStreamIndicator.OFFLINE, ctrl.state.value.streamIndicator)
+
+        ctrl.onWsConnectionStateChanged(
+            us.snakepit.gravitywell.net.WsConnectionState.Reconnecting(attempt = 1, delayMs = 2_000L, reason = "drop"),
+        )
+        assertEquals(ConsoleStreamIndicator.RECONNECTING, ctrl.state.value.streamIndicator)
+
+        ctrl.onWsConnectionStateChanged(us.snakepit.gravitywell.net.WsConnectionState.Live)
+        assertEquals(ConsoleStreamIndicator.LIVE, ctrl.state.value.streamIndicator)
     }
 
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
