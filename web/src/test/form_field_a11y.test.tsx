@@ -361,12 +361,12 @@ describe('Accessible form labeling across modals and views', () => {
     render(<SettingsView client={client} info={SAMPLE_INFO} onDisconnect={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/agentMode/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/agent mode/i)).toBeInTheDocument();
     });
-    expect(screen.getByLabelText(/toolPermission/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/artifactReviewPolicy/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/queuedMessages/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/verbosity/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/tool permissions/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/artifact review/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/follow-up messages/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/output detail/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/custom model id/i)).toBeInTheDocument();
   });
 

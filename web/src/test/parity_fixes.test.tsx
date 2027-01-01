@@ -70,11 +70,17 @@ describe('Android-Web parity regression tests', () => {
     );
 
     // Invalid 422 values must not exist in dropdowns
-    expect(screen.queryByRole('option', { name: /ask_approval/i })).toBeNull();
-    expect(screen.queryByRole('option', { name: /errors_only/i })).toBeNull();
-    // Valid gateway policies must exist
-    expect(screen.getByRole('option', { name: /ask_with_timeout/i })).toBeTruthy();
-    expect(screen.getByRole('option', { name: /allowlist_only/i })).toBeTruthy();
+    const allOptionValues = screen
+      .getAllByRole('option')
+      .map((el) => (el as HTMLOptionElement).value);
+    expect(allOptionValues).not.toContain('ask_approval');
+    expect(allOptionValues).not.toContain('errors_only');
+    // Valid gateway policies must exist (with plain-language labels)
+    expect(allOptionValues).toContain('ask_with_timeout');
+    expect(allOptionValues).toContain('allowlist_only');
+    expect(allOptionValues).toContain('unrestricted');
+    expect(screen.getByRole('option', { name: /ask before running/i })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /allowed commands only/i })).toBeTruthy();
     expect(screen.getByRole('option', { name: /unrestricted/i })).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText('Morning Briefing'), {

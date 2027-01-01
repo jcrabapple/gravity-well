@@ -553,7 +553,7 @@ const FALLBACK_MODES: ConfigOptionChoice[] = [
 const LOCAL_SLASH_COMMANDS: SlashCommandInfo[] = [
   { name: 'btw', description: 'Ask a non-blocking side question' },
   { name: 'diff', description: 'Open Git working-tree & branch diff' },
-  { name: 'codesearch', description: 'Search workspace code with ripgrep' },
+  { name: 'codesearch', description: 'Search workspace code' },
   { name: 'context', description: 'Open Chat Settings & context breakdown' },
   { name: 'swarm', description: 'Open Subagents & Swarm Board' },
   { name: 'plan', description: 'Switch to plan mode or draft a plan' },
@@ -2268,7 +2268,7 @@ export function ChatConsole({
       {!session.is_live && (
         <div className="px-4 py-2.5 bg-signal-amber-dim/60 border-b border-signal-amber/40 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-signal-amber font-mono">
-            ARCHIVED SESSION · Resume to attach live ACP supervisor
+            ARCHIVED SESSION · Resume to reconnect this session
           </span>
           <div className="flex gap-2">
             <button

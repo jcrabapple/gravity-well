@@ -141,9 +141,9 @@ export function OnboardingScreen({ onConnected, authNotice, onDismissAuthNotice 
   }
 
   const legs = [
-    { num: '01', label: 'REACHABILITY & TLS', sub: 'GET /api/health', status: leg1 },
-    { num: '02', label: 'AUTH & CAPABILITIES', sub: 'GET /api/info', status: leg2 },
-    { num: '03', label: 'LIVE STREAM TICKET', sub: 'POST /api/ws-ticket → WS', status: leg3 },
+    { num: '01', label: 'REACHABILITY & TLS', sub: 'Checking gateway connection', status: leg1 },
+    { num: '02', label: 'AUTH & CAPABILITIES', sub: 'Verifying access token', status: leg2 },
+    { num: '03', label: 'LIVE STREAM TICKET', sub: 'Testing real-time updates', status: leg3 },
   ];
 
   return (
@@ -156,7 +156,7 @@ export function OnboardingScreen({ onConnected, authNotice, onDismissAuthNotice 
           <div>
             <h1 className="text-lg font-semibold text-ink-primary tracking-tight">Gravity Well</h1>
             <p className="text-xs font-mono text-ink-secondary">
-              {window.location.origin} · ACP Web Console
+              {window.location.origin} · Web Console
             </p>
           </div>
         </div>
