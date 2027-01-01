@@ -401,6 +401,7 @@ class ShellController(
             json = json,
             initialActionsEnabled = _state.value.activeCapabilities.actions,
             ecosystemApi = ecoApi,
+            supplementaryApi = suppApi,
             onEcosystemChanged = {
                 deck.refreshAll()
                 browser.refreshAvailableAgents()
