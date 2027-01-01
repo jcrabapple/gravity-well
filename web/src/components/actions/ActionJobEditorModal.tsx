@@ -7,6 +7,12 @@ import {
   formatLocalDateTime,
   formatModelFamilyLabel,
 } from '../../utils/format';
+import {
+  formatOptionWithDetail,
+  NOTIFY_ON_OPTIONS,
+  PERMISSION_POLICY_OPTIONS,
+  SESSION_MODE_OPTIONS,
+} from '../../utils/uiLabels';
 import { FolderPickerModal } from '../FolderPickerModal';
 import { FormField } from '../ui/FormField';
 import { IconButton } from '../IconButton';
@@ -27,14 +33,6 @@ const CRON_PRESETS = [
   { label: 'Weekdays 8:30 AM', expr: '30 8 * * 1-5' },
   { label: 'Every 4 hours', expr: '0 */4 * * *' },
   { label: 'Sunday 9:00 AM', expr: '0 9 * * 0' },
-];
-
-const PERMISSION_POLICIES = [
-  { value: 'auto_sandbox', label: 'auto_sandbox (recommended)' },
-  { value: 'read_only', label: 'read_only (no writes or shell)' },
-  { value: 'ask_with_timeout', label: 'ask_with_timeout (prompt user)' },
-  { value: 'allowlist_only', label: 'allowlist_only (allowed commands only)' },
-  { value: 'unrestricted', label: 'unrestricted (high risk — full host access)' },
 ];
 
 function nextTopOfHourLocalInput(): string {
@@ -101,7 +99,7 @@ export function ActionJobEditorModal({
   const [thoughtLevel, setThoughtLevel] = useState(existingJob?.thought_level || 'low');
   const [permissionPolicy, setPermissionPolicy] = useState(() => {
     const raw = existingJob?.permission_policy || 'auto_sandbox';
-    return PERMISSION_POLICIES.some((p) => p.value === raw) ? raw : 'auto_sandbox';
+    return PERMISSION_POLICY_OPTIONS.some((p) => p.value === raw) ? raw : 'auto_sandbox';
   });
   const [quotaMin5h, setQuotaMin5h] = useState(existingJob?.quota_min_5h_percent ?? 20);
   const [quotaMinWeekly, setQuotaMinWeekly] = useState(existingJob?.quota_min_weekly_percent ?? 15);
@@ -494,12 +492,7 @@ export function ActionJobEditorModal({
           <fieldset className="space-y-1.5 border-0 p-0 m-0 min-w-0">
             <legend className="text-[11px] font-mono uppercase text-ink-secondary">Session Mode</legend>
             <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  ['ephemeral', 'Ephemeral', 'Fresh isolated session on every run'],
-                  ['rolling', 'Rolling', 'Continues a persistent session across runs'],
-                ] as const
-              ).map(([val, label, desc]) => (
+              {SESSION_MODE_OPTIONS.map(({ value: val, label, description: desc }) => (
                 <button
                   key={val}
                   type="button"
@@ -628,7 +621,7 @@ export function ActionJobEditorModal({
           {/* Guardrails & Pre-Flight Gate */}
           <div className="rounded-xl bg-chassis-void border border-hairline p-3.5 space-y-3">
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-signal-emerald">
-              <Shield className="w-3.5 h-3.5" /> Guardrails &amp; Zero-Token Gate
+              <Shield className="w-3.5 h-3.5" /> Guardrails &amp; Pre-Flight Check
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -648,9 +641,9 @@ export function ActionJobEditorModal({
                         : 'border-hairline text-ink-primary'
                     }`}
                   >
-                    {PERMISSION_POLICIES.map((p) => (
+                    {PERMISSION_POLICY_OPTIONS.map((p) => (
                       <option key={p.value} value={p.value}>
-                        {p.label}
+                        {formatOptionWithDetail(p)}
                       </option>
                     ))}
                   </select>
@@ -668,9 +661,11 @@ export function ActionJobEditorModal({
                     onChange={(e) => setNotifyOn(e.target.value)}
                     className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
                   >
-                    <option value="attention_and_errors">attention_and_errors</option>
-                    <option value="always">always</option>
-                    <option value="never">never</option>
+                    {NOTIFY_ON_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 )}
               </FormField>
@@ -748,7 +743,7 @@ export function ActionJobEditorModal({
             </div>
 
             <FormField
-              label="Optional Pre-Flight Gate Command (argv space-separated; exit 0 runs agent, non-zero skips)"
+              label="Optional Pre-Flight Gate Command (runs only when this command succeeds; otherwise skips)"
               className="space-y-1"
               labelClassName="block text-[10.5px] font-mono text-ink-muted"
             >

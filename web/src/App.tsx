@@ -845,7 +845,7 @@ export function App() {
   function handleCloseSession(item: { session_id: string; title?: string }) {
     confirm({
       title: 'Close Live Session',
-      message: `Stop the live ACP process for "${item.title || item.session_id}"? Conversation history stays archived on disk.`,
+      message: `End the active session for "${item.title || item.session_id}"? Conversation history stays archived on disk.`,
       confirmLabel: 'Close Session',
       destructive: true,
       onConfirm: async () => {
