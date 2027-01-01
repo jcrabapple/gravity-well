@@ -30,7 +30,10 @@ import us.snakepit.gravitywell.cache.CachedQueuedFollowup
 import us.snakepit.gravitywell.cache.CachedSessionEvent
 import us.snakepit.gravitywell.cache.OfflineCacheStore
 import us.snakepit.gravitywell.net.EditQueueItemRequest
+import us.snakepit.gravitywell.net.ErrorBannerState
+import us.snakepit.gravitywell.net.ErrorRecoveryAction
 import us.snakepit.gravitywell.net.GatewayApi
+import us.snakepit.gravitywell.net.GatewayErrorMapper
 import us.snakepit.gravitywell.net.GatewayHttpException
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.RenameSessionRequest
@@ -120,7 +123,7 @@ data class SessionConsoleUiState(
     val selectedSubagentTranscript: SubagentTranscriptResponseDto? = null,
     val isLoadingSubagentTranscript: Boolean = false,
     val isSubmittingPrompt: Boolean = false,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
     val voiceRecoveryBanner: VoiceRecoveryBannerState? = null,
     val scrollToBottomToken: Long = 0L,
 )
@@ -158,6 +161,7 @@ class SessionConsoleController(
     private var voiceAutoSpeakJob: Job? = null
     private var dictationBaseDraft: String = ""
     private var lastSpokenProseId: String? = null
+    private var lastFailedAction: (() -> Unit)? = null
     private var lastSpokenPermId: String? = null
     private var voiceNoticeEmittedForCall: Boolean = false
 
@@ -295,9 +299,11 @@ class SessionConsoleController(
                     }
                 }
             } catch (t: Throwable) {
-                _state.update {
-                    it.copy(errorBanner = t.message ?: "Offline mode — showing cached trajectory")
-                }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't refresh this chat. Showing saved history.",
+                ) { syncWithGateway() }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -798,13 +804,19 @@ class SessionConsoleController(
                     if (snap.sideQuestionHistory.isNotEmpty()) {
                         _state.update { it.copy(showSideQuestionCard = true) }
                     } else {
-                        _state.update { it.copy(errorBanner = "Usage: /btw <question>") }
+                        lastFailedAction = null
+                        _state.update {
+                            it.copy(errorBanner = GatewayErrorMapper.validation("Usage: /btw <question>"))
+                        }
                     }
                 } else if (snap.isAskingSideQuestion) {
+                    lastFailedAction = null
                     _state.update {
                         it.copy(
                             showSideQuestionCard = true,
-                            errorBanner = "A /btw side question is already running — wait for it to finish.",
+                            errorBanner = GatewayErrorMapper.validation(
+                                "A /btw side question is already running — wait for it to finish.",
+                            ),
                         )
                     }
                 } else {
@@ -873,10 +885,14 @@ class SessionConsoleController(
                     )
                 }
             } catch (t: Throwable) {
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't send your message. Please try again.",
+                ) { submitComposerPrompt() }
                 _state.update {
                     it.copy(
                         isSubmittingPrompt = false,
-                        errorBanner = t.message ?: "Failed to submit prompt",
+                        errorBanner = banner,
                     )
                 }
             }
@@ -906,11 +922,14 @@ class SessionConsoleController(
                 )
                 requestScrollToBottom()
             } catch (t: Throwable) {
-                val msg = t.message ?: "Failed to send spoken prompt"
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't send your spoken prompt. Please try again.",
+                ) { submitSpokenPrompt(clean, onError) }
                 _state.update {
-                    it.copy(errorBanner = msg)
+                    it.copy(errorBanner = banner)
                 }
-                onError(msg)
+                onError(banner.message)
             }
         }
     }
@@ -1178,7 +1197,11 @@ class SessionConsoleController(
                 }
                 onChanged()
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to update pin state") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't update pin state. Please try again.",
+                ) { togglePinSession(onChanged) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1201,7 +1224,11 @@ class SessionConsoleController(
                 }
                 if (nextArchived) onArchived()
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to update archive state") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't update archive state. Please try again.",
+                ) { toggleArchiveSession(onArchived) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1213,7 +1240,11 @@ class SessionConsoleController(
                 cacheStore.deleteSession(host.hostId, sessionId)
                 onDeleted()
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to delete chat") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't delete this chat. Please try again.",
+                ) { deleteSessionPermanently(onDeleted) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1223,7 +1254,11 @@ class SessionConsoleController(
             try {
                 gatewayApi.cancelTurn(sessionId)
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to cancel active turn") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't stop the active turn. Please try again.",
+                ) { cancelActiveTurn() }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1251,7 +1286,11 @@ class SessionConsoleController(
                     }
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to dispatch queued item") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't send that queued follow-up. Please try again.",
+                ) { sendQueueItemNow(itemId, interrupt) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1296,7 +1335,11 @@ class SessionConsoleController(
                     )
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to edit queue item") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't save your queue edit. Please try again.",
+                ) { saveEditedQueueItem() }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1313,7 +1356,11 @@ class SessionConsoleController(
                     )
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to delete queue item") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't remove that queued item. Please try again.",
+                ) { deleteQueueItem(itemId) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1341,7 +1388,11 @@ class SessionConsoleController(
                     )
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to resolve permission") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't submit your permission decision. Please try again.",
+                ) { resolvePermission(requestId, decision, optionId) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1362,7 +1413,10 @@ class SessionConsoleController(
         val fields = QuestionSchemaParser.parseFields(pending.requestedSchema)
         val draftMap = _state.value.questionAnswersDraft[requestId].orEmpty()
         if (action == "accept" && !QuestionSchemaParser.areRequiredAnswersSatisfied(fields, draftMap)) {
-            _state.update { it.copy(errorBanner = "Complete all required fields before submitting.") }
+            lastFailedAction = null
+            _state.update {
+                it.copy(errorBanner = GatewayErrorMapper.validation("Complete all required fields before submitting."))
+            }
             return
         }
         val answersJson = if (action == "accept") {
@@ -1388,7 +1442,11 @@ class SessionConsoleController(
                     )
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to submit answer") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't submit your answer. Please try again.",
+                ) { resolveQuestion(requestId, action) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1450,7 +1508,11 @@ class SessionConsoleController(
                     )
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to rename session") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't rename this chat. Please try again.",
+                ) { submitRenameSession() }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1468,7 +1530,11 @@ class SessionConsoleController(
                 }
                 onClosed()
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to close session") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't close this chat. Please try again.",
+                ) { closeSession(onClosed) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1511,7 +1577,11 @@ class SessionConsoleController(
                     cur.copy(session = ConsoleStreamReducer.mergeSnapshot(cur.session, snap))
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to update live config") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't update chat settings. Please try again.",
+                ) { updateLiveConfig(model, thoughtLevel, mode) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1523,10 +1593,14 @@ class SessionConsoleController(
                 val res = supplementaryApi.listSessionArtifacts(sessionId)
                 _state.update { it.copy(artifacts = res.items, isLoadingArtifacts = false) }
             } catch (t: Throwable) {
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't load workspace artifacts. Please try again.",
+                ) { openArtifactsSheet() }
                 _state.update {
                     it.copy(
                         isLoadingArtifacts = false,
-                        errorBanner = t.message ?: "Failed to list brain/ artifacts",
+                        errorBanner = banner,
                     )
                 }
             }
@@ -1569,7 +1643,11 @@ class SessionConsoleController(
                 }
                 _state.update { it.copy(selectedArtifact = loaded) }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to load artifact") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't load that artifact. Please try again.",
+                ) { openArtifactItem(item) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
@@ -1598,13 +1676,35 @@ class SessionConsoleController(
                     cur.copy(workspaceRules = cur.workspaceRules.filterNot { it.ruleId == ruleId })
                 }
             } catch (t: Throwable) {
-                _state.update { it.copy(errorBanner = t.message ?: "Failed to revoke permission rule") }
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't revoke that permission rule. Please try again.",
+                ) { revokeWorkspaceRule(ruleId) }
+                _state.update { it.copy(errorBanner = banner) }
             }
         }
     }
 
     fun dismissErrorBanner() {
+        lastFailedAction = null
         _state.update { it.copy(errorBanner = null) }
+    }
+
+    fun retryLastAction() {
+        val action = lastFailedAction ?: { syncWithGateway() }
+        lastFailedAction = null
+        _state.update { it.copy(errorBanner = null) }
+        action()
+    }
+
+    private fun mapBannerError(
+        t: Throwable,
+        @Suppress("UNUSED_PARAMETER") fallback: String,
+        retryAction: (() -> Unit)? = null,
+    ): ErrorBannerState {
+        val mapped = GatewayErrorMapper.map(t)
+        lastFailedAction = if (mapped.action == ErrorRecoveryAction.RETRY) retryAction else null
+        return mapped
     }
 
     private fun clearDraftTextOnly() {
@@ -1844,10 +1944,14 @@ class SessionConsoleController(
                     }
                 }
             } catch (t: Throwable) {
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't search workspace code. Please try again.",
+                ) { runCodeSearch(query, debounceMs = 0L) }
                 _state.update {
                     it.copy(
                         isSearchingCode = false,
-                        errorBanner = t.message ?: "Code search failed",
+                        errorBanner = banner,
                     )
                 }
             }
@@ -1866,10 +1970,13 @@ class SessionConsoleController(
         val clean = rawQuestion.trim()
         if (clean.isEmpty()) return
         if (_state.value.isAskingSideQuestion) {
+            lastFailedAction = null
             _state.update {
                 it.copy(
                     showSideQuestionCard = true,
-                    errorBanner = "A /btw side question is already running — wait for it to finish.",
+                    errorBanner = GatewayErrorMapper.validation(
+                        "A /btw side question is already running — wait for it to finish.",
+                    ),
                 )
             }
             return
@@ -2005,10 +2112,14 @@ class SessionConsoleController(
                     )
                 }
             } catch (t: Throwable) {
+                val banner = mapBannerError(
+                    t,
+                    fallback = "Couldn't load the subagent transcript. Please try again.",
+                ) { openSubagentTranscript(childId) }
                 _state.update {
                     it.copy(
                         isLoadingSubagentTranscript = false,
-                        errorBanner = t.message ?: "Failed to load subagent transcript",
+                        errorBanner = banner,
                     )
                 }
             }

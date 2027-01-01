@@ -274,6 +274,7 @@ fun GravityWellAdaptiveShell(
                                     onBack = controller::exitCompactConsoleToSessions,
                                     onAttachSession = controller::openSessionInConsole,
                                     onSessionClosed = controller::detachActiveConsoleSession,
+                                    onCheckHost = { controller.setShowHostSwitcher(true) },
                                     onReverifyHost = { shellState.activeHost?.let(controller::openReverifyHostModal) },
                                     onReconnectNow = controller::reconnectNow,
                                 )
@@ -311,6 +312,7 @@ fun GravityWellAdaptiveShell(
                                     onBack = controller::exitCompactConsoleToSessions,
                                     onAttachSession = controller::openSessionInConsole,
                                     onSessionClosed = controller::detachActiveConsoleSession,
+                                    onCheckHost = { controller.setShowHostSwitcher(true) },
                                     onReverifyHost = { shellState.activeHost?.let(controller::openReverifyHostModal) },
                                     onReconnectNow = controller::reconnectNow,
                                 )
@@ -323,6 +325,7 @@ fun GravityWellAdaptiveShell(
                                         onContinueInChat = { sessionId ->
                                             controller.openSessionInConsole(sessionId)
                                         },
+                                        onCheckHost = { controller.setShowHostSwitcher(true) },
                                     )
                                 }
                             }
@@ -333,6 +336,7 @@ fun GravityWellAdaptiveShell(
                                         controller = obsCtrl,
                                         browserController = browserCtrl,
                                         onOpenSessionInConsole = controller::openSessionInConsole,
+                                        onCheckHost = { controller.setShowHostSwitcher(true) },
                                     )
                                 }
                             }
@@ -355,6 +359,7 @@ fun GravityWellAdaptiveShell(
                                         onDeleteHost = controller::deleteHost,
                                         onStartChatWithAgent = controller::startNewChatWithAgent,
                                         onOpenWorkflowBundles = controller::openWorkflowBundles,
+                                        onCheckHost = { controller.setShowHostSwitcher(true) },
                                     )
                                 }
                             }
@@ -437,6 +442,7 @@ fun GravityWellAdaptiveShell(
 private fun BoundActionsPane(
     controller: ActionsController,
     onContinueInChat: (String) -> Unit,
+    onCheckHost: () -> Unit = {},
 ) {
     val st by controller.state.collectAsState()
     ActionsScreen(
@@ -464,6 +470,8 @@ private fun BoundActionsPane(
         onCancelDeleteJob = controller::cancelDeleteJob,
         onConfirmDeleteJob = controller::confirmDeleteJob,
         onDismissBanners = controller::dismissBanners,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onCheckHost,
         onRefreshBundles = controller::refreshBundles,
         onBundleSearchQueryChange = controller::setBundleSearchQuery,
         onSelectBundleCategory = controller::selectBundleCategory,
@@ -490,6 +498,7 @@ private fun BoundObservatoryPane(
     controller: ObservatoryController,
     browserController: SessionBrowserController?,
     onOpenSessionInConsole: (String) -> Unit,
+    onCheckHost: () -> Unit = {},
 ) {
     val st by controller.state.collectAsState()
     ObservatoryScreen(
@@ -522,6 +531,8 @@ private fun BoundObservatoryPane(
             }
         },
         onDismissErrorBanner = controller::dismissErrorBanner,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onCheckHost,
     )
 }
 
@@ -542,6 +553,7 @@ private fun BoundControlDeckPane(
     onDeleteHost: (String) -> Unit,
     onStartChatWithAgent: (AgentItemDto) -> Unit,
     onOpenWorkflowBundles: () -> Unit,
+    onCheckHost: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val st by controller.state.collectAsState()
@@ -640,6 +652,8 @@ private fun BoundControlDeckPane(
             }
         },
         onDismissBanners = controller::dismissBanners,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onCheckHost,
     )
 }
 
@@ -775,6 +789,8 @@ private fun BoundSessionBrowserPane(
         onToggleQuickNotesBanner = controller::toggleQuickNotesBannerExpanded,
         onStartChatFromQuickNote = controller::startNewChatFromQuickNote,
         onDismissNotices = controller::dismissNotices,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onOpenHostSwitcher,
     )
 }
 
@@ -787,6 +803,7 @@ private fun BoundConsoleOrQuickAttachPane(
     onBack: () -> Unit,
     onAttachSession: (String) -> Unit,
     onSessionClosed: () -> Unit,
+    onCheckHost: () -> Unit = {},
     onReverifyHost: () -> Unit = {},
     onReconnectNow: () -> Unit = {},
 ) {
@@ -914,6 +931,8 @@ private fun BoundConsoleOrQuickAttachPane(
             onSelectAtMention = consoleCtrl::selectAtMentionCandidate,
             onSubmitPrompt = consoleCtrl::submitComposerPrompt,
             onDismissErrorBanner = consoleCtrl::dismissErrorBanner,
+            onRetryError = consoleCtrl::retryLastAction,
+            onCheckHost = onCheckHost,
             onReverifyHost = onReverifyHost,
             onReconnectNow = onReconnectNow,
         )

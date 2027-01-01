@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import java.time.ZoneId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import us.snakepit.gravitywell.net.ErrorBannerState
 
 enum class ActionsSubTab(val label: String) {
     INBOX("Inbox"),
@@ -473,5 +474,5 @@ data class ActionsUiState(
     val confirmRemoveBundle: WorkflowBundleDto? = null,
     val confirmDeleteCustomBundle: WorkflowBundleDto? = null,
     val noticeBanner: String? = null,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
 )

@@ -78,6 +78,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
 import us.snakepit.gravitywell.ui.console.ConsoleMarkdownParser
 import us.snakepit.gravitywell.ui.console.DiffEngine
 import us.snakepit.gravitywell.ui.console.DiffLineKind
@@ -111,6 +112,8 @@ fun ActionsScreen(
     onRequestDeleteJob: (ActionJobDto) -> Unit,
     onCancelDeleteJob: () -> Unit,
     onConfirmDeleteJob: () -> Unit,
+    onRetryError: () -> Unit = onRefresh,
+    onCheckHost: () -> Unit = {},
     onDismissBanners: () -> Unit,
     modifier: Modifier = Modifier,
     onRefreshBundles: () -> Unit = {},
@@ -187,12 +190,14 @@ fun ActionsScreen(
                         },
                     )
 
-                    if (state.errorBanner != null) {
-                        StatusBanner(
-                            text = state.errorBanner,
-                            bg = colors.signalCrimsonDim,
-                            ink = colors.signalCrimson,
+                    val errorBanner = state.errorBanner
+                    if (errorBanner != null) {
+                        RecoveryErrorBanner(
+                            banner = errorBanner,
+                            onRetry = onRetryError,
+                            onCheckHost = onCheckHost,
                             onDismiss = onDismissBanners,
+                            modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
                         )
                     } else if (state.noticeBanner != null) {
                         StatusBanner(
