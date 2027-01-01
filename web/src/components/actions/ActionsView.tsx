@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { FormField } from '../ui/FormField';
+import { TextInput } from '../ui/FormControls';
 import {
   AlertTriangle,
   Bot,
@@ -428,13 +429,13 @@ export function ActionsView({
                     <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <FormField label="Search runs" hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="search"
                           value={inboxQuery}
                           onChange={(e) => setInboxQuery(e.target.value)}
                           placeholder="Search runs…"
-                          className="h-9 w-48 sm:w-60 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                          className="h-9 w-48 sm:w-60 rounded-[10px] pl-8 pr-3 text-xs"
                         />
                       )}
                     </FormField>

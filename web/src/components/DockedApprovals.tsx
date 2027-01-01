@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
 import { FormField } from './ui/FormField';
+import { TextInput } from './ui/FormControls';
 import { ScrollableRegion } from './ScrollableRegion';
 import type {
   AutoReviewMetadata,
@@ -514,11 +515,12 @@ function QuestionCard({
                 labelClassName="block text-xs text-ink-secondary"
               >
                 {(field) => (
-                  <input
+                  <TextInput
                     {...field}
                     ref={(el) => {
                       fieldControlRefs.current[key] = el;
                     }}
+                    invalid={Boolean(fieldError)}
                     type={isNumeric ? 'number' : 'text'}
                     step={schema.type === 'integer' ? '1' : 'any'}
                     value={String(answers[key] ?? '')}
@@ -535,9 +537,7 @@ function QuestionCard({
                           ? 'Enter a number…'
                           : 'Type answer…'
                     }
-                    className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 text-xs text-ink-primary placeholder:text-ink-muted ${
-                      fieldError ? 'border-signal-crimson' : 'border-hairline'
-                    }`}
+                    className="w-full h-10 rounded-[10px] px-3 text-xs"
                   />
                 )}
               </FormField>

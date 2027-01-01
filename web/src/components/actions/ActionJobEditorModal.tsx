@@ -15,6 +15,7 @@ import {
 } from '../../utils/uiLabels';
 import { FolderPickerModal } from '../FolderPickerModal';
 import { FormField } from '../ui/FormField';
+import { SelectInput, TextAreaInput, TextInput } from '../ui/FormControls';
 import { IconButton } from '../IconButton';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
@@ -302,26 +303,26 @@ export function ActionJobEditorModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Job Name" required className="space-y-1">
               {(field) => (
-                <input
+                <TextInput
                   {...field}
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Morning Briefing"
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                  className="w-full h-10 rounded-[10px] px-3 text-sm"
                 />
               )}
             </FormField>
             <FormField label="Description" className="space-y-1">
               {(field) => (
-                <input
+                <TextInput
                   {...field}
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Short summary of what this job monitors"
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                  className="w-full h-10 rounded-[10px] px-3 text-sm"
                 />
               )}
             </FormField>
@@ -371,15 +372,14 @@ export function ActionJobEditorModal({
                     labelClassName="block text-[10.5px] font-mono text-ink-muted"
                   >
                     {(field) => (
-                      <input
+                      <TextInput
                         {...field}
+                        invalid={Boolean(effectiveCronError)}
                         type="text"
                         value={cronExpr}
                         onChange={(e) => setCronExpr(e.target.value)}
                         placeholder="0 7 * * *"
-                        className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs text-ink-primary ${
-                          effectiveCronError ? 'border-signal-crimson' : 'border-hairline'
-                        }`}
+                        className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                       />
                     )}
                   </FormField>
@@ -389,13 +389,13 @@ export function ActionJobEditorModal({
                     labelClassName="block text-[10.5px] font-mono text-ink-muted"
                   >
                     {(field) => (
-                      <input
+                      <TextInput
                         {...field}
                         type="text"
                         value={timezone}
                         onChange={(e) => setTimezone(e.target.value)}
                         placeholder="America/New_York"
-                        className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                        className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                       />
                     )}
                   </FormField>
@@ -435,14 +435,13 @@ export function ActionJobEditorModal({
               >
                 {(field) => (
                   <>
-                    <input
+                    <TextInput
                       {...field}
+                      invalid={Boolean(effectiveOnceError)}
                       type="datetime-local"
                       value={runAtLocal}
                       onChange={(e) => setRunAtLocal(e.target.value)}
-                      className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs text-ink-primary ${
-                        effectiveOnceError ? 'border-signal-crimson' : 'border-hairline'
-                      }`}
+                      className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                     />
                     {!effectiveOnceError && onceUtcIso && (
                       <div className="text-[10.5px] font-mono text-ink-muted tnum">
@@ -476,14 +475,14 @@ export function ActionJobEditorModal({
           {/* Prompt & Execution */}
           <FormField label="Prompt Instructions" required>
             {(field) => (
-              <textarea
+              <TextAreaInput
                 {...field}
                 required
                 rows={4}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="What should Antigravity check or summarize? Tip: instruct it to reply [SILENT] if nothing needs attention."
-                className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                className="w-full rounded-[10px] p-3 text-sm"
               />
             )}
           </FormField>
@@ -525,22 +524,22 @@ export function ActionJobEditorModal({
               }
             >
               {(field) => (
-                <input
+                <TextInput
                   {...field}
                   type="text"
                   value={cwd}
                   onChange={(e) => setCwd(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                  className="w-full h-10 rounded-[10px] px-3 font-mono text-xs"
                 />
               )}
             </FormField>
             <FormField label="Agent" className="space-y-1">
               {(field) => (
-                <select
+                <SelectInput
                   {...field}
                   value={agent}
                   onChange={(e) => setAgent(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  className="w-full h-10 rounded-[10px] px-2.5 font-mono text-xs"
                 >
                   <option value="">Default agent</option>
                   {agent && !agents.some((a) => (a.slug || a.name) === agent) && (
@@ -551,7 +550,7 @@ export function ActionJobEditorModal({
                       {a.display_name || a.name}
                     </option>
                   ))}
-                </select>
+                </SelectInput>
               )}
             </FormField>
             <FormField
@@ -576,20 +575,20 @@ export function ActionJobEditorModal({
             >
               {(field) =>
                 showCustomModelInput ? (
-                  <input
+                  <TextInput
                     {...field}
                     type="text"
                     value={model}
                     onChange={(e) => setModel(e.target.value)}
                     placeholder={hostDefaultModel || 'Host default'}
-                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                    className="w-full h-10 rounded-[10px] px-3 font-mono text-xs"
                   />
                 ) : (
-                  <select
+                  <SelectInput
                     {...field}
                     value={model}
                     onChange={(e) => setModel(e.target.value)}
-                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    className="w-full h-10 rounded-[10px] px-2.5 font-mono text-xs"
                   >
                     <option value="">{hostDefaultLabel}</option>
                     {modelChoices.map((o) => (
@@ -597,23 +596,23 @@ export function ActionJobEditorModal({
                         {o.label}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 )
               }
             </FormField>
             <FormField label="Thought Level" className="space-y-1">
               {(field) => (
-                <select
+                <SelectInput
                   {...field}
                   value={thoughtLevel}
                   onChange={(e) => setThoughtLevel(e.target.value)}
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                  className="w-full h-10 rounded-[10px] px-2.5 font-mono text-xs"
                 >
                   <option value="low">low</option>
                   <option value="medium">medium</option>
                   <option value="high">high</option>
                   <option value="xhigh">xhigh</option>
-                </select>
+                </SelectInput>
               )}
             </FormField>
           </div>
@@ -631,14 +630,14 @@ export function ActionJobEditorModal({
                 labelClassName="block text-[10.5px] font-mono text-ink-muted"
               >
                 {(field) => (
-                  <select
+                  <SelectInput
                     {...field}
                     value={permissionPolicy}
                     onChange={(e) => setPermissionPolicy(e.target.value)}
-                    className={`w-full h-9 rounded-[8px] bg-stratum-well border px-2.5 font-mono text-xs ${
+                    className={`w-full h-9 rounded-[8px] px-2.5 font-mono text-xs ${
                       permissionPolicy === 'unrestricted'
                         ? 'border-signal-crimson text-signal-crimson'
-                        : 'border-hairline text-ink-primary'
+                        : ''
                     }`}
                   >
                     {PERMISSION_POLICY_OPTIONS.map((p) => (
@@ -646,7 +645,7 @@ export function ActionJobEditorModal({
                         {formatOptionWithDetail(p)}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 )}
               </FormField>
               <FormField
@@ -655,18 +654,18 @@ export function ActionJobEditorModal({
                 labelClassName="block text-[10.5px] font-mono text-ink-muted"
               >
                 {(field) => (
-                  <select
+                  <SelectInput
                     {...field}
                     value={notifyOn}
                     onChange={(e) => setNotifyOn(e.target.value)}
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                   >
                     {NOTIFY_ON_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>
                     ))}
-                  </select>
+                  </SelectInput>
                 )}
               </FormField>
             </div>
@@ -678,14 +677,14 @@ export function ActionJobEditorModal({
                 labelClassName="block text-[10px] font-mono text-ink-muted"
               >
                 {(field) => (
-                  <input
+                  <TextInput
                     {...field}
                     type="number"
                     min={0}
                     max={100}
                     value={quotaMin5h}
                     onChange={(e) => setQuotaMin5h(Number(e.target.value))}
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                   />
                 )}
               </FormField>
@@ -695,14 +694,14 @@ export function ActionJobEditorModal({
                 labelClassName="block text-[10px] font-mono text-ink-muted"
               >
                 {(field) => (
-                  <input
+                  <TextInput
                     {...field}
                     type="number"
                     min={0}
                     max={100}
                     value={quotaMinWeekly}
                     onChange={(e) => setQuotaMinWeekly(Number(e.target.value))}
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                   />
                 )}
               </FormField>
@@ -712,14 +711,14 @@ export function ActionJobEditorModal({
                 labelClassName="block text-[10px] font-mono text-ink-muted"
               >
                 {(field) => (
-                  <input
+                  <TextInput
                     {...field}
                     type="number"
                     min={30}
                     max={1800}
                     value={maxDurationSec}
                     onChange={(e) => setMaxDurationSec(Number(e.target.value))}
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                   />
                 )}
               </FormField>
@@ -729,14 +728,14 @@ export function ActionJobEditorModal({
                 labelClassName="block text-[10px] font-mono text-ink-muted"
               >
                 {(field) => (
-                  <input
+                  <TextInput
                     {...field}
                     type="number"
                     min={1}
                     max={200}
                     value={maxToolCalls}
                     onChange={(e) => setMaxToolCalls(Number(e.target.value))}
-                    className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                   />
                 )}
               </FormField>
@@ -748,13 +747,13 @@ export function ActionJobEditorModal({
               labelClassName="block text-[10.5px] font-mono text-ink-muted"
             >
               {(field) => (
-                <input
+                <TextInput
                   {...field}
                   type="text"
                   value={gateCmdText}
                   onChange={(e) => setGateCmdText(e.target.value)}
                   placeholder="e.g. git status --porcelain"
-                  className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                  className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs"
                 />
               )}
             </FormField>

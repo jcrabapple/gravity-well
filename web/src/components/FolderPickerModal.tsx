@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FormField } from './ui/FormField';
+import { TextInput } from './ui/FormControls';
 import {
   Check,
   ChevronLeft,
@@ -137,13 +138,13 @@ export function FolderPickerModal({
               <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
               <FormField label="Filter subfolders" hideLabel>
                 {(field) => (
-                  <input
+                  <TextInput
                     {...field}
                     type="text"
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
                     placeholder="Filter subfolders…"
-                    className="w-full h-8 rounded-lg bg-stratum-well border border-hairline pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted"
+                    className="w-full h-8 rounded-lg pl-8 pr-7 text-xs"
                   />
                 )}
               </FormField>

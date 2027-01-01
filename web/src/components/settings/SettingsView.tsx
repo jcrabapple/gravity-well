@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from '../ui/FormField';
+import { SelectInput, TextAreaInput, TextInput } from '../ui/FormControls';
 import { ScrollableRegion } from '../ScrollableRegion';
 import {
   AlertTriangle,
@@ -823,13 +824,13 @@ export function SettingsView({
                 <div className="flex gap-2">
                   <FormField label="Custom model ID" hideLabel>
                     {(field) => (
-                      <input
+                      <TextInput
                         {...field}
                         type="text"
                         value={defaultModel}
                         onChange={(e) => setDefaultModel(e.target.value)}
                         placeholder="Custom model ID…"
-                        className="flex-1 h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                        className="flex-1 h-9 rounded-[8px] px-3 font-mono text-xs"
                       />
                     )}
                   </FormField>
@@ -899,7 +900,7 @@ export function SettingsView({
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
-                        <select
+                        <SelectInput
                           {...field}
                           title="agentMode"
                           value={cliSettings.agentMode || ''}
@@ -909,14 +910,14 @@ export function SettingsView({
                               getCliSettingLabel('agentMode')
                             )
                           }
-                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                          className="w-full h-8 rounded-[8px] px-2 font-mono text-xs"
                         >
                           {AGENT_MODE_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {formatOptionWithDetail(opt)}
                             </option>
                           ))}
-                        </select>
+                        </SelectInput>
                       )}
                     </FormField>
                     <FormField
@@ -925,7 +926,7 @@ export function SettingsView({
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
-                        <select
+                        <SelectInput
                           {...field}
                           title="toolPermission"
                           value={cliSettings.toolPermission}
@@ -935,14 +936,14 @@ export function SettingsView({
                               getCliSettingLabel('toolPermission')
                             )
                           }
-                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                          className="w-full h-8 rounded-[8px] px-2 font-mono text-xs"
                         >
                           {TOOL_PERMISSION_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {formatOptionWithDetail(opt)}
                             </option>
                           ))}
-                        </select>
+                        </SelectInput>
                       )}
                     </FormField>
                     <FormField
@@ -951,7 +952,7 @@ export function SettingsView({
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
-                        <select
+                        <SelectInput
                           {...field}
                           title="artifactReviewPolicy"
                           value={cliSettings.artifactReviewPolicy || 'asks-for-review'}
@@ -961,14 +962,14 @@ export function SettingsView({
                               getCliSettingLabel('artifactReviewPolicy')
                             )
                           }
-                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                          className="w-full h-8 rounded-[8px] px-2 font-mono text-xs"
                         >
                           {ARTIFACT_REVIEW_POLICY_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {formatOptionWithDetail(opt)}
                             </option>
                           ))}
-                        </select>
+                        </SelectInput>
                       )}
                     </FormField>
                     <FormField
@@ -977,7 +978,7 @@ export function SettingsView({
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
-                        <select
+                        <SelectInput
                           {...field}
                           title="queuedMessages"
                           value={cliSettings.queuedMessages || 'queue'}
@@ -987,14 +988,14 @@ export function SettingsView({
                               getCliSettingLabel('queuedMessages')
                             )
                           }
-                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                          className="w-full h-8 rounded-[8px] px-2 font-mono text-xs"
                         >
                           {QUEUED_MESSAGES_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {formatOptionWithDetail(opt)}
                             </option>
                           ))}
-                        </select>
+                        </SelectInput>
                       )}
                     </FormField>
                     <FormField
@@ -1003,7 +1004,7 @@ export function SettingsView({
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
-                        <select
+                        <SelectInput
                           {...field}
                           title="verbosity"
                           value={cliSettings.verbosity}
@@ -1013,14 +1014,14 @@ export function SettingsView({
                               getCliSettingLabel('verbosity')
                             )
                           }
-                          className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
+                          className="w-full h-8 rounded-[8px] px-2 font-mono text-xs"
                         >
                           {VERBOSITY_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {formatOptionWithDetail(opt)}
                             </option>
                           ))}
-                        </select>
+                        </SelectInput>
                       )}
                     </FormField>
                   </div>
@@ -1093,40 +1094,40 @@ export function SettingsView({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <FormField label="Server name" required hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="text"
                           required
                           value={mcpName}
                           onChange={(e) => setMcpName(e.target.value)}
                           placeholder="Server name (e.g. linear)"
-                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          className="h-9 rounded-[8px] px-3 font-mono text-xs"
                         />
                       )}
                     </FormField>
                     <FormField label="Server transport type" hideLabel>
                       {(field) => (
-                        <select
+                        <SelectInput
                           {...field}
                           value={mcpType}
                           onChange={(e) => setMcpType(e.target.value as 'stdio' | 'http')}
-                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                          className="h-9 rounded-[8px] px-2.5 font-mono text-xs"
                         >
                           <option value="http">http</option>
                           <option value="stdio">stdio</option>
-                        </select>
+                        </SelectInput>
                       )}
                     </FormField>
                     <FormField label={mcpType === 'http' ? 'Server URL' : 'Server command'} required hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="text"
                           required
                           value={mcpTarget}
                           onChange={(e) => setMcpTarget(e.target.value)}
                           placeholder={mcpType === 'http' ? 'https://mcp.example.com' : 'npx / binary'}
-                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          className="h-9 rounded-[8px] px-3 font-mono text-xs"
                         />
                       )}
                     </FormField>
@@ -1135,13 +1136,13 @@ export function SettingsView({
                   {mcpType === 'stdio' && (
                     <FormField label="Space-separated arguments" hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="text"
                           value={mcpArgs}
                           onChange={(e) => setMcpArgs(e.target.value)}
                           placeholder="Optional space-separated args"
-                          className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          className="w-full h-9 rounded-[8px] px-3 font-mono text-xs"
                         />
                       )}
                     </FormField>
@@ -1171,26 +1172,26 @@ export function SettingsView({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <FormField label="Environment variables" hideLabel>
                       {(field) => (
-                        <textarea
+                        <TextAreaInput
                           {...field}
                           rows={2}
                           value={mcpEnvText}
                           onChange={(e) => setMcpEnvText(e.target.value)}
                           placeholder={'Env vars (NAME=value per line)'}
-                          className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                          className="w-full rounded-[8px] p-2.5 font-mono text-xs"
                         />
                       )}
                     </FormField>
                     {mcpType === 'http' && (
                       <FormField label="HTTP headers" hideLabel>
                         {(field) => (
-                          <textarea
+                          <TextAreaInput
                             {...field}
                             rows={2}
                             value={mcpHeadersText}
                             onChange={(e) => setMcpHeadersText(e.target.value)}
                             placeholder={'HTTP Headers (Header: value per line)'}
-                            className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                            className="w-full rounded-[8px] p-2.5 font-mono text-xs"
                           />
                         )}
                       </FormField>
@@ -1201,25 +1202,25 @@ export function SettingsView({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <FormField label="OAuth Client ID" hideLabel>
                         {(field) => (
-                          <input
+                          <TextInput
                             {...field}
                             type="text"
                             value={mcpOauthClientId}
                             onChange={(e) => setMcpOauthClientId(e.target.value)}
                             placeholder="Optional OAuth Client ID"
-                            className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                            className="h-9 rounded-[8px] px-3 font-mono text-xs"
                           />
                         )}
                       </FormField>
                       <FormField label="OAuth Client Secret" hideLabel>
                         {(field) => (
-                          <input
+                          <TextInput
                             {...field}
                             type={showMcpSecrets ? 'text' : 'password'}
                             value={mcpOauthClientSecret}
                             onChange={(e) => setMcpOauthClientSecret(e.target.value)}
                             placeholder="Optional OAuth Client Secret"
-                            className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                            className="h-9 rounded-[8px] px-3 font-mono text-xs"
                           />
                         )}
                       </FormField>
@@ -1295,7 +1296,7 @@ export function SettingsView({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <FormField label="Manual Client ID" hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="text"
                           value={oauthFlow.manualClientId}
@@ -1305,13 +1306,13 @@ export function SettingsView({
                             )
                           }
                           placeholder="Manual Client ID (optional)"
-                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          className="h-9 rounded-[8px] px-3 font-mono text-xs"
                         />
                       )}
                     </FormField>
                     <FormField label="Manual Client Secret" hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="password"
                           value={oauthFlow.manualClientSecret}
@@ -1321,7 +1322,7 @@ export function SettingsView({
                             )
                           }
                           placeholder="Manual Client Secret (optional)"
-                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                          className="h-9 rounded-[8px] px-3 font-mono text-xs"
                         />
                       )}
                     </FormField>
@@ -1344,14 +1345,14 @@ export function SettingsView({
                     <form onSubmit={handleCompleteOAuth} className="flex flex-wrap gap-2">
                       <FormField label="Authorization code" required hideLabel>
                         {(field) => (
-                          <input
+                          <TextInput
                             {...field}
                             type="text"
                             required
                             value={oauthCode}
                             onChange={(e) => setOauthCode(e.target.value)}
                             placeholder="Paste authorization code from callback URL…"
-                            className="flex-1 min-w-[200px] h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                            className="flex-1 min-w-[200px] h-9 rounded-[8px] px-3 font-mono text-xs"
                           />
                         )}
                       </FormField>
@@ -1568,13 +1569,13 @@ export function SettingsView({
                 >
                   <FormField label="Plugin path, URL, or marketplace name" hideLabel>
                     {(field) => (
-                      <input
+                      <TextInput
                         {...field}
                         type="text"
                         value={pluginTarget}
                         onChange={(e) => setPluginTarget(e.target.value)}
                         placeholder="Plugin path, URL, or name@marketplace…"
-                        className="flex-1 min-w-[200px] h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                        className="flex-1 min-w-[200px] h-10 rounded-[10px] px-3 font-mono text-xs"
                       />
                     )}
                   </FormField>
@@ -1846,7 +1847,7 @@ export function SettingsView({
                   <div className="grid grid-cols-2 gap-2">
                     <FormField label="Skill slug" required hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="text"
                           required
@@ -1855,33 +1856,33 @@ export function SettingsView({
                           value={newSkillSlug}
                           onChange={(e) => setNewSkillSlug(e.target.value)}
                           placeholder="skill-slug"
-                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary disabled:opacity-60"
+                          className="h-9 rounded-[8px] px-2.5 font-mono text-xs disabled:opacity-60"
                         />
                       )}
                     </FormField>
                     <FormField label="Skill short description" hideLabel>
                       {(field) => (
-                        <input
+                        <TextInput
                           {...field}
                           type="text"
                           value={newSkillDesc}
                           onChange={(e) => setNewSkillDesc(e.target.value)}
                           placeholder="Short description"
-                          className="h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 text-xs text-ink-primary"
+                          className="h-9 rounded-[8px] px-2.5 text-xs"
                         />
                       )}
                     </FormField>
                   </div>
                   <FormField label="Skill Markdown instructions" required hideLabel>
                     {(field) => (
-                      <textarea
+                      <TextAreaInput
                         {...field}
                         rows={4}
                         required
                         value={newSkillBody}
                         onChange={(e) => setNewSkillBody(e.target.value)}
                         placeholder="# Skill Markdown instructions…"
-                        className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                        className="w-full rounded-[8px] p-2.5 font-mono text-xs"
                       />
                     )}
                   </FormField>
@@ -2005,7 +2006,7 @@ export function SettingsView({
                   </div>
                   <FormField label="Rule slug" required hideLabel>
                     {(field) => (
-                      <input
+                      <TextInput
                         {...field}
                         type="text"
                         required
@@ -2014,20 +2015,20 @@ export function SettingsView({
                         value={newRuleSlug}
                         onChange={(e) => setNewRuleSlug(e.target.value)}
                         placeholder="rule-slug"
-                        className="w-full h-9 rounded-[8px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary disabled:opacity-60"
+                        className="w-full h-9 rounded-[8px] px-2.5 font-mono text-xs disabled:opacity-60"
                       />
                     )}
                   </FormField>
                   <FormField label="Rule Markdown instructions" required hideLabel>
                     {(field) => (
-                      <textarea
+                      <TextAreaInput
                         {...field}
                         rows={4}
                         required
                         value={newRuleBody}
                         onChange={(e) => setNewRuleBody(e.target.value)}
                         placeholder="# Always-on rule Markdown…"
-                        className="w-full rounded-[8px] bg-stratum-well border border-hairline p-2.5 font-mono text-xs text-ink-primary"
+                        className="w-full rounded-[8px] p-2.5 font-mono text-xs"
                       />
                     )}
                   </FormField>

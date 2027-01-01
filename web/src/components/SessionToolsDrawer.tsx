@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
+import { TextInput } from './ui/FormControls';
 import {
   AlertTriangle,
   AtSign,
@@ -612,13 +613,13 @@ export function SessionToolsDrawer({
                 <div className="pt-3 border-t border-hairline space-y-2">
                   <FormField label="Commit message" hideLabel>
                     {(field) => (
-                      <input
+                      <TextInput
                         {...field}
                         type="text"
                         value={commitMsg}
                         onChange={(e) => setCommitMsg(e.target.value)}
                         placeholder="Commit message…"
-                        className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                        className="w-full h-10 rounded-[10px] px-3 text-xs"
                       />
                     )}
                   </FormField>
@@ -685,13 +686,13 @@ export function SessionToolsDrawer({
               <form onSubmit={handleSearch} className="flex gap-2">
                 <FormField label="Search workspace code" hideLabel>
                   {(field) => (
-                    <input
+                    <TextInput
                       {...field}
                       type="text"
                       value={searchQ}
                       onChange={(e) => setSearchQ(e.target.value)}
                       placeholder="Search workspace code…"
-                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                      className="flex-1 h-10 rounded-[10px] px-3 font-mono text-xs"
                     />
                   )}
                 </FormField>
@@ -770,13 +771,13 @@ export function SessionToolsDrawer({
               <form onSubmit={handleBtw} className="flex gap-2">
                 <FormField label="Quick side question" hideLabel>
                   {(field) => (
-                    <input
+                    <TextInput
                       {...field}
                       type="text"
                       value={btwInput}
                       onChange={(e) => setBtwInput(e.target.value)}
                       placeholder="Quick side question…"
-                      className="flex-1 h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-xs text-ink-primary placeholder:text-ink-muted"
+                      className="flex-1 h-10 rounded-[10px] px-3 text-xs"
                     />
                   )}
                 </FormField>
