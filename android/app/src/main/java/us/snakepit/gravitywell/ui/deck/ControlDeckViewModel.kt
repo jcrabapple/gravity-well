@@ -124,7 +124,10 @@ class ControlDeckController(
     }
 
     fun updateAddMcpForm(transform: (AddMcpFormState) -> AddMcpFormState) {
-        _state.update { it.copy(addMcpForm = transform(it.addMcpForm)) }
+        _state.update { st ->
+            val updated = transform(st.addMcpForm)
+            st.copy(addMcpForm = updated.copy(formError = null))
+        }
     }
 
     fun submitAddMcpServer(authenticateAfterSave: Boolean = false) {
@@ -133,15 +136,21 @@ class ControlDeckController(
         val cleanTarget = form.target.trim()
         val cleanType = form.type.trim().lowercase()
         if (!ControlDeckValidation.isValidMcpName(cleanName)) {
-            _state.update { it.copy(errorBanner = "Invalid MCP name. Use letters, digits, '.', '_', or '-'.") }
+            _state.update {
+                it.copy(addMcpForm = it.addMcpForm.copy(formError = "Invalid MCP name. Use letters, digits, '.', '_', or '-'."))
+            }
             return
         }
         if (cleanTarget.isEmpty() || cleanTarget.startsWith("-")) {
-            _state.update { it.copy(errorBanner = "MCP target command or URL is required and cannot start with '-'.") }
+            _state.update {
+                it.copy(addMcpForm = it.addMcpForm.copy(formError = "MCP target command or URL is required and cannot start with '-'."))
+            }
             return
         }
         if (cleanType == "http" && !cleanTarget.startsWith("https://") && !cleanTarget.startsWith("http://")) {
-            _state.update { it.copy(errorBanner = "HTTP MCP target must start with https:// or http://.") }
+            _state.update {
+                it.copy(addMcpForm = it.addMcpForm.copy(formError = "HTTP MCP target must start with https:// or http://."))
+            }
             return
         }
         val args = if (cleanType == "stdio" && form.argsLine.isNotBlank()) {
@@ -152,7 +161,9 @@ class ControlDeckController(
         val envMap = ControlDeckValidation.parseKeyValueLines(form.envLines, '=')
         for (k in envMap.keys) {
             if (!ControlDeckValidation.isValidEnvKey(k)) {
-                _state.update { it.copy(errorBanner = "Invalid env variable key: $k") }
+                _state.update {
+                    it.copy(addMcpForm = it.addMcpForm.copy(formError = "Invalid env variable key: $k"))
+                }
                 return
             }
         }
@@ -161,7 +172,13 @@ class ControlDeckController(
         val oauthClientSecret = form.oauthClientSecret.trim().ifEmpty { null }
 
         scope.launch {
-            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            _state.update {
+                it.copy(
+                    isMutating = true,
+                    errorBanner = null,
+                    addMcpForm = it.addMcpForm.copy(formError = null),
+                )
+            }
             runCatching {
                 ecosystemApi.addMcpServer(
                     CreateMcpServerRequestDto(
@@ -194,7 +211,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        addMcpForm = it.addMcpForm.copy(formError = formatError(err)),
+                    )
+                }
             }
         }
     }
@@ -1193,22 +1215,35 @@ class ControlDeckController(
     }
 
     fun updateSkillForm(transform: (SkillEditorFormState) -> SkillEditorFormState) {
-        _state.update { it.copy(skillForm = transform(it.skillForm)) }
+        _state.update { st ->
+            val updated = transform(st.skillForm)
+            st.copy(skillForm = updated.copy(formError = null))
+        }
     }
 
     fun submitSkillForm() {
         val form = _state.value.skillForm
         val slug = form.slug.trim()
         if (!ControlDeckValidation.isValidAgentSlug(slug)) {
-            _state.update { it.copy(errorBanner = "Skill slug must match [a-z0-9][a-z0-9_-]{0,63}.") }
+            _state.update {
+                it.copy(skillForm = it.skillForm.copy(formError = "Skill slug must match [a-z0-9][a-z0-9_-]{0,63}."))
+            }
             return
         }
         if (form.content.isBlank()) {
-            _state.update { it.copy(errorBanner = "Skill SKILL.md instructions cannot be empty.") }
+            _state.update {
+                it.copy(skillForm = it.skillForm.copy(formError = "Skill SKILL.md instructions cannot be empty."))
+            }
             return
         }
         scope.launch {
-            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            _state.update {
+                it.copy(
+                    isMutating = true,
+                    errorBanner = null,
+                    skillForm = it.skillForm.copy(formError = null),
+                )
+            }
             runCatching {
                 ecosystemApi.upsertSkill(
                     UpsertSkillRequestDto(
@@ -1228,7 +1263,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        skillForm = it.skillForm.copy(formError = formatError(err)),
+                    )
+                }
             }
         }
     }
@@ -1291,22 +1331,35 @@ class ControlDeckController(
     }
 
     fun updateRuleForm(transform: (RuleEditorFormState) -> RuleEditorFormState) {
-        _state.update { it.copy(ruleForm = transform(it.ruleForm)) }
+        _state.update { st ->
+            val updated = transform(st.ruleForm)
+            st.copy(ruleForm = updated.copy(formError = null))
+        }
     }
 
     fun submitRuleForm() {
         val form = _state.value.ruleForm
         val slug = form.slug.trim()
         if (slug != "gemini-global" && !ControlDeckValidation.isValidAgentSlug(slug)) {
-            _state.update { it.copy(errorBanner = "Rule slug must match [a-z0-9][a-z0-9_-]{0,63}.") }
+            _state.update {
+                it.copy(ruleForm = it.ruleForm.copy(formError = "Rule slug must match [a-z0-9][a-z0-9_-]{0,63}."))
+            }
             return
         }
         if (form.content.isBlank()) {
-            _state.update { it.copy(errorBanner = "Rule markdown content cannot be empty.") }
+            _state.update {
+                it.copy(ruleForm = it.ruleForm.copy(formError = "Rule markdown content cannot be empty."))
+            }
             return
         }
         scope.launch {
-            _state.update { it.copy(isMutating = true, errorBanner = null) }
+            _state.update {
+                it.copy(
+                    isMutating = true,
+                    errorBanner = null,
+                    ruleForm = it.ruleForm.copy(formError = null),
+                )
+            }
             runCatching {
                 ecosystemApi.upsertRule(UpsertRuleRequestDto(slug = slug, content = form.content))
                 ecosystemApi.listRules()
@@ -1320,7 +1373,12 @@ class ControlDeckController(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isMutating = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isMutating = false,
+                        ruleForm = it.ruleForm.copy(formError = formatError(err)),
+                    )
+                }
             }
         }
     }
