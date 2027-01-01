@@ -168,6 +168,8 @@ fun ConsoleTopBar(
     onToggleArchive: () -> Unit = {},
     onRequestDelete: () -> Unit = {},
     onOpenConfigSheet: () -> Unit,
+    onReverifyHost: () -> Unit = {},
+    onReconnectNow: () -> Unit = {},
     onQuickSwitchMode: (String) -> Unit = {},
     onToggleVoiceMode: () -> Unit = {},
     onCancelTurn: () -> Unit,
@@ -278,20 +280,50 @@ fun ConsoleTopBar(
                         )
                     }
                     if (streamIndicator != ConsoleStreamIndicator.LIVE) {
-                        val (label, tint) = when (streamIndicator) {
-                            ConsoleStreamIndicator.REPLAYING -> "Syncing" to colors.signalCyan
-                            ConsoleStreamIndicator.RECONNECTING -> "Reconnecting" to colors.signalAmber
-                            ConsoleStreamIndicator.RESYNCED -> "Resynced" to colors.signalViolet
-                            ConsoleStreamIndicator.OFFLINE -> "Offline" to colors.inkSecondary
-                            ConsoleStreamIndicator.LIVE -> "" to colors.signalEmerald
+                        val isActionable = streamIndicator == ConsoleStreamIndicator.AUTH_REQUIRED ||
+                            streamIndicator == ConsoleStreamIndicator.RECONNECTING ||
+                            streamIndicator == ConsoleStreamIndicator.OFFLINE
+                        val (label, tint, bgColor) = when (streamIndicator) {
+                            ConsoleStreamIndicator.REPLAYING -> Triple("Syncing", colors.signalCyan, colors.stratumRaised)
+                            ConsoleStreamIndicator.RECONNECTING -> Triple("Reconnect", colors.signalAmber, colors.signalAmberDim)
+                            ConsoleStreamIndicator.RESYNCED -> Triple("Resynced", colors.signalViolet, colors.stratumRaised)
+                            ConsoleStreamIndicator.OFFLINE -> Triple("Reconnect", colors.signalAmber, colors.signalAmberDim)
+                            ConsoleStreamIndicator.AUTH_REQUIRED -> Triple("Sign in required", colors.signalCrimson, colors.signalCrimsonDim)
+                            ConsoleStreamIndicator.LIVE -> Triple("", colors.signalEmerald, colors.stratumRaised)
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(shapes.pill)
-                                .background(colors.stratumRaised)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        ) {
-                            Text(label, style = type.labelSmallUi, color = tint, maxLines = 1)
+                        if (isActionable) {
+                            val onChipClick = if (streamIndicator == ConsoleStreamIndicator.AUTH_REQUIRED) {
+                                onReverifyHost
+                            } else {
+                                onReconnectNow
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                    .clip(shapes.pill)
+                                    .clickable(role = Role.Button, onClick = onChipClick)
+                                    .semantics { contentDescription = label },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(shapes.pill)
+                                        .background(bgColor)
+                                        .border(spacing.hairlineWidth, tint.copy(alpha = 0.35f), shapes.pill)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(label, style = type.labelSmallUi, color = tint, maxLines = 1)
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.pill)
+                                    .background(bgColor)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            ) {
+                                Text(label, style = type.labelSmallUi, color = tint, maxLines = 1)
+                            }
                         }
                     }
                 }

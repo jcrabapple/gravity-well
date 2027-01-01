@@ -1,5 +1,6 @@
 package us.snakepit.gravitywell.ui.hosts
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +67,7 @@ import us.snakepit.gravitywell.net.CapabilitiesDto
 import us.snakepit.gravitywell.net.VerificationLegId
 import us.snakepit.gravitywell.net.VerificationLegState
 import us.snakepit.gravitywell.net.VerificationLegStatus
+import us.snakepit.gravitywell.net.WsConnectionState
 import us.snakepit.gravitywell.theme.GravityWellTheme
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
@@ -738,6 +741,7 @@ private fun DiagnosticNoticeBanner(
 fun HostSwitcherSheet(
     hosts: List<CachedHost>,
     activeHostId: String?,
+    wsState: WsConnectionState = WsConnectionState.Disconnected,
     onSelectHost: (String) -> Unit,
     onReverifyHost: (CachedHost) -> Unit,
     onDeleteHost: (String) -> Unit,
@@ -794,18 +798,36 @@ fun HostSwitcherSheet(
 
             hosts.forEach { host ->
                 val isSelected = host.hostId == activeHostId
+                val isAuthFailed = isSelected && wsState is WsConnectionState.AuthFailed
+                val (statusLabel, statusColor) = when (wsState) {
+                    is WsConnectionState.Live -> "Connected" to colors.signalEmerald
+                    is WsConnectionState.Connecting -> "Connecting..." to colors.signalCyan
+                    is WsConnectionState.Replaying -> "Syncing..." to colors.signalCyan
+                    is WsConnectionState.Reconnecting -> "Reconnecting..." to colors.signalAmber
+                    is WsConnectionState.AuthFailed -> "Session expired" to colors.signalCrimson
+                    is WsConnectionState.Disconnected -> "Disconnected" to colors.inkMuted
+                }
+                val rowBg = when {
+                    isAuthFailed -> colors.signalCrimsonDim
+                    isSelected -> colors.signalCyanDim
+                    else -> colors.stratumRaised
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(shapes.cardRow)
-                        .background(if (isSelected) colors.signalCyanDim else colors.stratumRaised)
+                        .background(rowBg)
                         .clickable { onSelectHost(host.hostId) }
                         .defaultMinSize(minHeight = spacing.touchFloor)
                         .padding(start = spacing.lg, end = spacing.xs, top = spacing.sm, bottom = spacing.sm)
                         .semantics { contentDescription = "Select host ${host.label}" },
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = buildString {
                                 append(host.label)
@@ -823,16 +845,51 @@ fun HostSwitcherSheet(
                             color = colors.inkSecondary,
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                         )
+                        if (isSelected) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(statusColor),
+                                )
+                                Text(
+                                    text = statusLabel,
+                                    style = type.labelSmallUi,
+                                    color = statusColor,
+                                )
+                            }
+                        }
                     }
-                    IconButton(
-                        onClick = { onReverifyHost(host) },
-                        modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Re-verify ${host.label}",
-                            tint = colors.inkSecondary,
-                        )
+                    if (isAuthFailed) {
+                        Button(
+                            onClick = { onReverifyHost(host) },
+                            shape = shapes.pill,
+                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.signalCrimson,
+                                contentColor = colors.inkInverse,
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                .semantics { contentDescription = "Re-verify ${host.label}" },
+                        ) {
+                            Text("Re-verify", style = type.labelSmallUi)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onReverifyHost(host) },
+                            shape = shapes.pill,
+                            border = BorderStroke(spacing.hairlineWidth, colors.hairlineStrong),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                .semantics { contentDescription = "Re-verify ${host.label}" },
+                        ) {
+                            Text("Re-verify", style = type.labelSmallUi, color = colors.inkPrimary)
+                        }
                     }
                     IconButton(
                         onClick = { onDeleteHost(host.hostId) },
