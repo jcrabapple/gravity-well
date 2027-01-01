@@ -48,7 +48,6 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -59,7 +58,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -89,12 +87,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import us.snakepit.gravitywell.service.GravityWellNotifications
 import us.snakepit.gravitywell.theme.GravityWellTheme
+import us.snakepit.gravitywell.ui.components.DeleteChatDialog
 import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
 import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
-import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
+import us.snakepit.gravitywell.ui.components.RenameChatDialog
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.deck.AgentItemDto
 
@@ -550,84 +549,22 @@ fun SessionBrowserScreen(
     // ── Rename Chat Dialog ───────────────────────────────────────────────────
     val renameTarget = state.renameTarget
     if (renameTarget != null) {
-        AlertDialog(
-            onDismissRequest = onDismissRename,
-            containerColor = colors.stratumBase,
-            tonalElevation = spacing.elevationZero,
-            shape = shapes.lg,
-            title = {
-                Text("Rename chat", style = type.titleBar, color = colors.inkPrimary)
-            },
-            text = {
-                OutlinedTextField(
-                    value = state.renameDraft,
-                    onValueChange = onUpdateRenameDraft,
-                    singleLine = true,
-                    textStyle = type.bodyProse,
-                    shape = shapes.sm,
-                    colors = gravityWellOutlinedTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = onSubmitRename,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text("Save", style = type.labelUi, color = colors.signalCyan)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = onDismissRename,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
-                }
-            },
+        RenameChatDialog(
+            draft = state.renameDraft,
+            onDraftChange = onUpdateRenameDraft,
+            onConfirm = onSubmitRename,
+            onDismiss = onDismissRename,
         )
     }
 
     // ── Delete Chat Confirmation Dialog ──────────────────────────────────────
     val deleteTarget = state.deleteTarget
     if (deleteTarget != null) {
-        AlertDialog(
-            onDismissRequest = onDismissDelete,
-            containerColor = colors.stratumBase,
-            tonalElevation = spacing.elevationZero,
-            shape = shapes.lg,
-            title = {
-                Text("Delete chat?", style = type.titleBar, color = colors.inkPrimary)
-            },
-            text = {
-                Text(
-                    text = "Permanently remove \"${deleteTarget.title}\" from Gravity Well? This cannot be undone.",
-                    style = type.bodyCompact,
-                    color = colors.inkSecondary,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !state.isDeleting,
-                    onClick = onConfirmDelete,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text(
-                        text = if (state.isDeleting) "Deleting..." else "Delete",
-                        style = type.labelUi,
-                        color = colors.signalCrimson,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !state.isDeleting,
-                    onClick = onDismissDelete,
-                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                ) {
-                    Text("Cancel", style = type.labelUi, color = colors.inkSecondary)
-                }
-            },
+        DeleteChatDialog(
+            sessionTitle = deleteTarget.title,
+            onConfirm = onConfirmDelete,
+            onDismiss = onDismissDelete,
+            isDeleting = state.isDeleting,
         )
     }
 
