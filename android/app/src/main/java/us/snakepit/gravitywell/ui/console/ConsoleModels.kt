@@ -74,6 +74,7 @@ enum class ConsoleStreamIndicator {
     RECONNECTING,
     RESYNCED,
     OFFLINE,
+    AUTH_REQUIRED,
 }
 
 enum class DiffDisplayMode {

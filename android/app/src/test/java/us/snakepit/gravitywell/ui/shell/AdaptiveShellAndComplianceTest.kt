@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -525,6 +526,247 @@ class AdaptiveShellAndComplianceTest {
             }
 
             shell.shutdown()
+        } finally {
+            scope.cancel()
+            dbHelper.close()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `reconnectNow interrupts exponential backoff and immediately starts a new connection generation with latest cursor`() = runBlocking {
+        val server = MockWebServer()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbHelper = GravityWellDbHelper(context, File(tempFolder.root, "shell_reconnect_now.db").absolutePath)
+        val cacheStore = OfflineCacheStore(dbHelper)
+        val tokenVault = TokenVault(File(tempFolder.root, "reconnect_now_vault.json"), TestAesGcmEngine())
+
+        val wsTicketCalls = AtomicInteger(0)
+        val capturedWsPath = AtomicReference<String?>(null)
+
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.url.encodedPath
+                    return when {
+                        path == "/api/ws-ticket" -> {
+                            val attempt = wsTicketCalls.incrementAndGet()
+                            if (attempt == 1) {
+                                MockResponse.Builder()
+                                    .code(503)
+                                    .body("""{"error":{"code":"unavailable","message":"transient drop"}}""")
+                                    .build()
+                            } else {
+                                MockResponse.Builder()
+                                    .code(201)
+                                    .body("""{"ticket":"tkt_reconnect_now","ttl_seconds":30}""")
+                                    .build()
+                            }
+                        }
+                        path == "/api/ws" -> {
+                            capturedWsPath.set(request.target)
+                            val afterParam = request.url.queryParameter("after")?.toLongOrNull()
+                            MockResponse.Builder()
+                                .webSocketUpgrade(
+                                    object : WebSocketListener() {
+                                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                                            webSocket.send("""{"frame":"hello","gateway_version":"0.1.0","agy_version":"1.5.15","latest_cursor":42,"capabilities":{}}""")
+                                            if (afterParam != null) {
+                                                webSocket.send("""{"frame":"replay_complete","after":$afterParam,"replayed_count":0,"latest_cursor":42}""")
+                                            }
+                                        }
+                                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                            webSocket.close(1000, null)
+                                        }
+                                    },
+                                )
+                                .build()
+                        }
+                        path == "/api/sessions" -> MockResponse.Builder().code(200).body("""{"sessions":[],"next_cursor":null}""").build()
+                        path == "/api/observatory/status" -> MockResponse.Builder().code(200).body("""{"external_sessions":[]}""").build()
+                        else -> MockResponse.Builder().code(200).body("""{}""").build()
+                    }
+                }
+            }
+            server.start()
+
+            cacheStore.upsertHost(
+                CachedHost(
+                    hostId = "h_reconnect",
+                    label = "workstation-dev",
+                    baseUrl = server.url("/").toString(),
+                    defaultCwd = "/workspace",
+                    isActive = true,
+                    lastCursor = 42L,
+                    createdAt = "2026-12-01T00:00:00Z",
+                    lastVerifiedAt = "2026-12-01T00:00:00Z",
+                ),
+            )
+            tokenVault.putToken("h_reconnect", "gw_tok_reconnect")
+
+            val shell = ShellController(
+                cacheStore = cacheStore,
+                tokenVault = tokenVault,
+                scope = scope,
+                isDebugBuild = true,
+                backoffConfig = BackoffConfig(stepsMs = listOf(60_000L), maxJitterRatio = 0.0),
+                autoConnectWebSocket = true,
+                foregroundFlow = MutableStateFlow(true),
+            )
+
+            awaitShellCondition { shell.state.value.wsState is WsConnectionState.Reconnecting }
+            assertEquals(1, wsTicketCalls.get())
+
+            // Interrupt 60s backoff immediately
+            shell.reconnectNow()
+
+            awaitShellCondition { shell.state.value.wsState is WsConnectionState.Live }
+            assertTrue("Expected second ticket call after reconnectNow", wsTicketCalls.get() >= 2)
+            assertTrue(
+                "Expected reconnectNow to replay from latest cursor 42, got ${capturedWsPath.get()}",
+                capturedWsPath.get().orEmpty().contains("after=42"),
+            )
+
+            shell.shutdown()
+        } finally {
+            scope.cancel()
+            dbHelper.close()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `foreground resume triggers reconnect for Reconnecting and Disconnected but never retries AuthFailed`() = runBlocking {
+        val server = MockWebServer()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbHelper = GravityWellDbHelper(context, File(tempFolder.root, "shell_fg_resume.db").absolutePath)
+        val cacheStore = OfflineCacheStore(dbHelper)
+        val tokenVault = TokenVault(File(tempFolder.root, "fg_resume_vault.json"), TestAesGcmEngine())
+
+        val wsTicketMode = AtomicReference("503")
+        val wsTicketCalls = AtomicInteger(0)
+
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    return when (request.url.encodedPath) {
+                        "/api/ws-ticket" -> {
+                            wsTicketCalls.incrementAndGet()
+                            when (wsTicketMode.get()) {
+                                "503" -> MockResponse.Builder()
+                                    .code(503)
+                                    .body("""{"error":{"code":"unavailable","message":"network drop"}}""")
+                                    .build()
+                                "401" -> MockResponse.Builder()
+                                    .code(401)
+                                    .body("""{"error":{"code":"unauthorized","message":"token revoked"}}""")
+                                    .build()
+                                else -> MockResponse.Builder()
+                                    .code(201)
+                                    .body("""{"ticket":"tkt_fg_ok","ttl_seconds":30}""")
+                                    .build()
+                            }
+                        }
+                        "/api/ws" -> {
+                            val afterParam = request.url.queryParameter("after")?.toLongOrNull()
+                            MockResponse.Builder()
+                                .webSocketUpgrade(
+                                    object : WebSocketListener() {
+                                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                                            webSocket.send("""{"frame":"hello","gateway_version":"0.1.0","agy_version":"1.5.15","latest_cursor":10,"capabilities":{}}""")
+                                            if (afterParam != null) {
+                                                webSocket.send("""{"frame":"replay_complete","after":$afterParam,"replayed_count":0,"latest_cursor":10}""")
+                                            }
+                                        }
+                                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                            webSocket.close(1000, null)
+                                        }
+                                    },
+                                )
+                                .build()
+                        }
+                        "/api/sessions" -> MockResponse.Builder().code(200).body("""{"sessions":[],"next_cursor":null}""").build()
+                        "/api/observatory/status" -> MockResponse.Builder().code(200).body("""{"external_sessions":[]}""").build()
+                        else -> MockResponse.Builder().code(200).body("""{}""").build()
+                    }
+                }
+            }
+            server.start()
+
+            cacheStore.upsertHost(
+                CachedHost(
+                    hostId = "h_fg",
+                    label = "workstation-fg",
+                    baseUrl = server.url("/").toString(),
+                    defaultCwd = "/workspace",
+                    isActive = true,
+                    createdAt = "2026-12-01T00:00:00Z",
+                    lastVerifiedAt = "2026-12-01T00:00:00Z",
+                ),
+            )
+            tokenVault.putToken("h_fg", "gw_tok_fg")
+
+            // 1. Reconnecting -> foreground resume triggers immediate reconnect
+            val fgFlowReconnecting = MutableStateFlow(false)
+            val shellReconnecting = ShellController(
+                cacheStore = cacheStore,
+                tokenVault = tokenVault,
+                scope = scope,
+                isDebugBuild = true,
+                backoffConfig = BackoffConfig(stepsMs = listOf(60_000L), maxJitterRatio = 0.0),
+                autoConnectWebSocket = true,
+                foregroundFlow = fgFlowReconnecting,
+            )
+            awaitShellCondition { shellReconnecting.state.value.wsState is WsConnectionState.Reconnecting }
+            wsTicketMode.set("200")
+            fgFlowReconnecting.value = true
+            awaitShellCondition { shellReconnecting.state.value.wsState is WsConnectionState.Live }
+            shellReconnecting.shutdown()
+
+            // 2. Disconnected -> foreground resume triggers reconnect
+            val fgFlowDisconnected = MutableStateFlow(false)
+            val shellDisconnected = ShellController(
+                cacheStore = cacheStore,
+                tokenVault = tokenVault,
+                scope = scope,
+                isDebugBuild = true,
+                backoffConfig = BackoffConfig(stepsMs = listOf(60_000L), maxJitterRatio = 0.0),
+                autoConnectWebSocket = false,
+                foregroundFlow = fgFlowDisconnected,
+            )
+            assertTrue(shellDisconnected.state.value.wsState is WsConnectionState.Disconnected)
+            fgFlowDisconnected.value = true
+            awaitShellCondition { shellDisconnected.state.value.wsState is WsConnectionState.Live }
+            shellDisconnected.shutdown()
+
+            // 3. AuthFailed -> foreground resume must NOT auto-retry
+            wsTicketMode.set("401")
+            val fgFlowAuthFailed = MutableStateFlow(false)
+            val shellAuthFailed = ShellController(
+                cacheStore = cacheStore,
+                tokenVault = tokenVault,
+                scope = scope,
+                isDebugBuild = true,
+                backoffConfig = BackoffConfig(stepsMs = listOf(60_000L), maxJitterRatio = 0.0),
+                autoConnectWebSocket = true,
+                foregroundFlow = fgFlowAuthFailed,
+            )
+            awaitShellCondition { shellAuthFailed.state.value.wsState is WsConnectionState.AuthFailed }
+            val callsAtAuthFailure = wsTicketCalls.get()
+            fgFlowAuthFailed.value = true
+            delay(250L)
+            assertTrue(
+                "AuthFailed must remain active across foreground resume",
+                shellAuthFailed.state.value.wsState is WsConnectionState.AuthFailed,
+            )
+            assertEquals(
+                "Foreground resume must never auto-retry AuthFailed",
+                callsAtAuthFailure,
+                wsTicketCalls.get(),
+            )
+            shellAuthFailed.shutdown()
         } finally {
             scope.cancel()
             dbHelper.close()

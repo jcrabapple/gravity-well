@@ -311,9 +311,8 @@ class SessionConsoleController(
             is WsConnectionState.Connecting,
             is WsConnectionState.Reconnecting,
             -> ConsoleStreamIndicator.RECONNECTING
-            is WsConnectionState.Disconnected,
-            is WsConnectionState.AuthFailed,
-            -> ConsoleStreamIndicator.OFFLINE
+            is WsConnectionState.Disconnected -> ConsoleStreamIndicator.OFFLINE
+            is WsConnectionState.AuthFailed -> ConsoleStreamIndicator.AUTH_REQUIRED
         }
         _state.update { it.copy(streamIndicator = indicator) }
     }
