@@ -74,7 +74,7 @@ export function FormField({
   return (
     <div className={className ?? 'space-y-1.5'}>
       {labelAction ? (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 min-h-6 [&_button]:min-h-6 [&_button]:min-w-6 [&_button]:inline-flex [&_button]:items-center">
           {labelEl}
           {labelAction}
         </div>
