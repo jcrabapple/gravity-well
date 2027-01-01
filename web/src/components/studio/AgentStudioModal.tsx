@@ -15,6 +15,7 @@ import {
 import type { GatewayClient } from '../../api/client';
 import { formatModelFamilyLabel } from '../../utils/format';
 import { FormField } from '../ui/FormField';
+import { SelectInput, TextAreaInput, TextInput } from '../ui/FormControls';
 import type {
   AgentColorId,
   AgentIconId,
@@ -576,14 +577,14 @@ export function AgentStudioModal({
                 >
                   {(field) => (
                     <>
-                      <input
+                      <TextInput
                         {...field}
                         type="text"
                         readOnly={isEditingExisting}
                         disabled={isEditingExisting}
                         value={projectPath}
                         onChange={(e) => setProjectPath(e.target.value)}
-                        className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary disabled:opacity-60"
+                        className="w-full h-10 rounded-[10px] px-3 font-mono text-xs disabled:opacity-60"
                       />
                       {!isEditingExisting && availProjects.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -607,7 +608,7 @@ export function AgentStudioModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField label="Display Name" required className="space-y-1">
                   {(field) => (
-                    <input
+                    <TextInput
                       {...field}
                       type="text"
                       value={displayName}
@@ -616,7 +617,7 @@ export function AgentStudioModal({
                         if (!isEditingExisting && !slugTouched) setSlug(toSlug(e.target.value));
                       }}
                       placeholder="Code Reviewer"
-                      className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                      className="w-full h-10 rounded-[10px] px-3 text-sm"
                     />
                   )}
                 </FormField>
@@ -635,8 +636,9 @@ export function AgentStudioModal({
                   className="space-y-1"
                 >
                   {(field) => (
-                    <input
+                    <TextInput
                       {...field}
+                      invalid={Boolean(slug && !slugValid)}
                       type="text"
                       readOnly={isEditingExisting}
                       disabled={isEditingExisting}
@@ -646,9 +648,7 @@ export function AgentStudioModal({
                         setSlugTouched(true);
                       }}
                       placeholder="code-reviewer"
-                      className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 font-mono text-xs text-ink-primary disabled:opacity-60 ${
-                        slug && !slugValid ? 'border-signal-crimson' : 'border-hairline'
-                      }`}
+                      className="w-full h-10 rounded-[10px] px-3 font-mono text-xs disabled:opacity-60"
                     />
                   )}
                 </FormField>
@@ -656,13 +656,13 @@ export function AgentStudioModal({
 
               <FormField label="Short Description" className="space-y-1">
                 {(field) => (
-                  <input
+                  <TextInput
                     {...field}
                     type="text"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="One-sentence summary shown in pickers"
-                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                    className="w-full h-10 rounded-[10px] px-3 text-sm"
                   />
                 )}
               </FormField>
@@ -742,13 +742,13 @@ export function AgentStudioModal({
               >
                 {(field) => (
                   <>
-                    <textarea
+                    <TextAreaInput
                       {...field}
                       rows={2}
                       value={goal}
                       onChange={(e) => setGoal(e.target.value)}
                       placeholder="Describe what this agent should specialize in, then click 'Draft instructions with AI'…"
-                      className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                      className="w-full rounded-[10px] p-3 text-sm"
                     />
                     {aiDraftBanner && (
                       <div className="rounded-lg bg-signal-emerald-dim/50 border border-signal-emerald/40 px-3 py-1.5 text-[11px] font-mono text-signal-emerald flex items-center gap-1.5">
@@ -778,13 +778,13 @@ export function AgentStudioModal({
                 }
               >
                 {(field) => (
-                  <textarea
+                  <TextAreaInput
                     {...field}
                     rows={10}
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     placeholder="You are a specialized agent..."
-                    className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 font-mono text-xs leading-relaxed text-ink-primary placeholder:text-ink-muted"
+                    className="w-full rounded-[10px] p-3 font-mono text-xs leading-relaxed"
                   />
                 )}
               </FormField>
@@ -818,13 +818,13 @@ export function AgentStudioModal({
               >
                 {(field) => (
                   <>
-                    <input
+                    <TextInput
                       {...field}
                       type="text"
                       value={workspace}
                       onChange={(e) => setWorkspace(e.target.value)}
                       placeholder={defaultCwd}
-                      className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary placeholder:text-ink-muted"
+                      className="w-full h-10 rounded-[10px] px-3 font-mono text-xs"
                     />
                     {availProjects.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
@@ -859,13 +859,13 @@ export function AgentStudioModal({
                 {(field) => (
                   <>
                     <div className="flex gap-2">
-                      <input
+                      <TextInput
                         {...field}
                         type="text"
                         value={extraDirInput}
                         onChange={(e) => setExtraDirInput(e.target.value)}
                         placeholder="/path/to/reference-repo"
-                        className="flex-1 h-9 rounded-[8px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                        className="flex-1 h-9 rounded-[8px] px-3 font-mono text-xs"
                       />
                       <IconButton
                         size="md"
@@ -1007,13 +1007,13 @@ export function AgentStudioModal({
                         ))}
                       </div>
                     )}
-                    <input
+                    <TextInput
                       {...field}
                       type="text"
                       value={defaultModel}
                       onChange={(e) => setDefaultModel(e.target.value)}
                       placeholder="Or enter a custom model ID…"
-                      className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 font-mono text-xs text-ink-primary"
+                      className="w-full h-10 rounded-[10px] px-3 font-mono text-xs"
                     />
                   </>
                 )}
@@ -1021,18 +1021,18 @@ export function AgentStudioModal({
 
               <FormField label="Default Thought Level" className="space-y-1">
                 {(field) => (
-                  <select
+                  <SelectInput
                     {...field}
                     value={defaultThought}
                     onChange={(e) => setDefaultThought(e.target.value)}
-                    className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-2.5 font-mono text-xs text-ink-primary"
+                    className="w-full h-10 rounded-[10px] px-2.5 font-mono text-xs"
                   >
                     <option value="">Gateway default</option>
                     <option value="low">low</option>
                     <option value="medium">medium</option>
                     <option value="high">high</option>
                     <option value="xhigh">xhigh</option>
-                  </select>
+                  </SelectInput>
                 )}
               </FormField>
 

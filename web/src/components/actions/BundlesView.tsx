@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { GatewayClient } from '../../api/client';
 import { FormField } from '../ui/FormField';
+import { TextAreaInput, TextInput } from '../ui/FormControls';
 import type {
   ActionJob,
   AgentSummary,
@@ -205,7 +206,7 @@ function PackSetupModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Bundle Name" required className="space-y-1">
               {(field) => (
-                <input
+                <TextInput
                   {...field}
                   type="text"
                   required
@@ -216,7 +217,7 @@ function PackSetupModal({
                     if (!idManuallyEdited) setId(autoSlug(val));
                   }}
                   placeholder="My Full-Stack Pack"
-                  className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary"
+                  className="w-full h-10 rounded-[10px] px-3 text-sm"
                 />
               )}
             </FormField>
@@ -231,8 +232,9 @@ function PackSetupModal({
               className="space-y-1"
             >
               {(field) => (
-                <input
+                <TextInput
                   {...field}
+                  invalid={Boolean(id && !idValid)}
                   type="text"
                   required
                   value={id}
@@ -241,9 +243,7 @@ function PackSetupModal({
                     setIdManuallyEdited(true);
                   }}
                   placeholder="my-fullstack-pack"
-                  className={`w-full h-10 rounded-[10px] bg-stratum-well border px-3 font-mono text-xs text-ink-primary ${
-                    id && !idValid ? 'border-signal-crimson' : 'border-hairline'
-                  }`}
+                  className="w-full h-10 rounded-[10px] px-3 font-mono text-xs"
                 />
               )}
             </FormField>
@@ -251,26 +251,26 @@ function PackSetupModal({
 
           <FormField label="Tagline (optional)" hideLabel>
             {(field) => (
-              <input
+              <TextInput
                 {...field}
                 type="text"
                 value={tagline}
                 onChange={(e) => setTagline(e.target.value)}
                 placeholder="One-line tagline (optional)"
-                className="w-full h-10 rounded-[10px] bg-stratum-well border border-hairline px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                className="w-full h-10 rounded-[10px] px-3 text-sm"
               />
             )}
           </FormField>
 
           <FormField label="Description (optional)" hideLabel>
             {(field) => (
-              <textarea
+              <TextAreaInput
                 {...field}
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Description (optional)"
-                className="w-full rounded-[10px] bg-stratum-well border border-hairline p-3 text-sm text-ink-primary placeholder:text-ink-muted"
+                className="w-full rounded-[10px] p-3 text-sm"
               />
             )}
           </FormField>
@@ -650,13 +650,13 @@ export function BundlesView({
             <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
             <FormField label="Search bundles" hideLabel>
               {(field) => (
-                <input
+                <TextInput
                   {...field}
                   type="search"
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
                   placeholder="Search bundles…"
-                  className="h-9 w-44 sm:w-52 rounded-[10px] bg-stratum-well border border-hairline pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted"
+                  className="h-9 w-44 sm:w-52 rounded-[10px] pl-8 pr-7 text-xs"
                 />
               )}
             </FormField>
