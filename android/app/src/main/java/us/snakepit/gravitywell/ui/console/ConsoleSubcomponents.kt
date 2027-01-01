@@ -168,6 +168,8 @@ fun ConsoleTopBar(
     onToggleArchive: () -> Unit = {},
     onRequestDelete: () -> Unit = {},
     onOpenConfigSheet: () -> Unit,
+    onReverifyHost: () -> Unit = {},
+    onReconnectNow: () -> Unit = {},
     onQuickSwitchMode: (String) -> Unit = {},
     onToggleVoiceMode: () -> Unit = {},
     onCancelTurn: () -> Unit,
@@ -278,20 +280,50 @@ fun ConsoleTopBar(
                         )
                     }
                     if (streamIndicator != ConsoleStreamIndicator.LIVE) {
-                        val (label, tint) = when (streamIndicator) {
-                            ConsoleStreamIndicator.REPLAYING -> "Syncing" to colors.signalCyan
-                            ConsoleStreamIndicator.RECONNECTING -> "Reconnecting" to colors.signalAmber
-                            ConsoleStreamIndicator.RESYNCED -> "Resynced" to colors.signalViolet
-                            ConsoleStreamIndicator.OFFLINE -> "Offline" to colors.inkSecondary
-                            ConsoleStreamIndicator.LIVE -> "" to colors.signalEmerald
+                        val isActionable = streamIndicator == ConsoleStreamIndicator.AUTH_REQUIRED ||
+                            streamIndicator == ConsoleStreamIndicator.RECONNECTING ||
+                            streamIndicator == ConsoleStreamIndicator.OFFLINE
+                        val (label, tint, bgColor) = when (streamIndicator) {
+                            ConsoleStreamIndicator.REPLAYING -> Triple("Syncing", colors.signalCyan, colors.stratumRaised)
+                            ConsoleStreamIndicator.RECONNECTING -> Triple("Reconnect", colors.signalAmber, colors.signalAmberDim)
+                            ConsoleStreamIndicator.RESYNCED -> Triple("Resynced", colors.signalViolet, colors.stratumRaised)
+                            ConsoleStreamIndicator.OFFLINE -> Triple("Reconnect", colors.signalAmber, colors.signalAmberDim)
+                            ConsoleStreamIndicator.AUTH_REQUIRED -> Triple("Sign in required", colors.signalCrimson, colors.signalCrimsonDim)
+                            ConsoleStreamIndicator.LIVE -> Triple("", colors.signalEmerald, colors.stratumRaised)
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(shapes.pill)
-                                .background(colors.stratumRaised)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        ) {
-                            Text(label, style = type.labelSmallUi, color = tint, maxLines = 1)
+                        if (isActionable) {
+                            val onChipClick = if (streamIndicator == ConsoleStreamIndicator.AUTH_REQUIRED) {
+                                onReverifyHost
+                            } else {
+                                onReconnectNow
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor)
+                                    .clip(shapes.pill)
+                                    .clickable(role = Role.Button, onClick = onChipClick)
+                                    .semantics { contentDescription = label },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(shapes.pill)
+                                        .background(bgColor)
+                                        .border(spacing.hairlineWidth, tint.copy(alpha = 0.35f), shapes.pill)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(label, style = type.labelSmallUi, color = tint, maxLines = 1)
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.pill)
+                                    .background(bgColor)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            ) {
+                                Text(label, style = type.labelSmallUi, color = tint, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -1710,6 +1742,26 @@ fun DockedPermissionGateBar(
     }
 }
 
+private fun formatQuestionConstraintHint(field: QuestionFieldSpec): String? = when (field) {
+    is QuestionFieldSpec.MultiEnumSelect -> {
+        val min = field.minItems?.takeIf { it > 0 }
+        val max = field.maxItems?.takeIf { it > 0 }
+        when {
+            min != null && max != null && min == max -> "Select $min option${if (min == 1) "" else "s"}"
+            min != null && max != null -> "Select $min–$max options"
+            min != null -> "Select at least $min option${if (min == 1) "" else "s"}"
+            max != null -> "Select up to $max option${if (max == 1) "" else "s"}"
+            else -> null
+        }
+    }
+    is QuestionFieldSpec.TextField -> when {
+        field.integerOnly -> "Whole number"
+        field.numericOnly -> "Decimal number"
+        else -> null
+    }
+    else -> null
+}
+
 @Composable
 fun DockedQuestionBrokerBar(
     question: PendingQuestionDto,
@@ -1725,7 +1777,11 @@ fun DockedQuestionBrokerBar(
     val fields = remember(question.requestedSchema) {
         QuestionSchemaParser.parseFields(question.requestedSchema)
     }
-    val canSubmit = QuestionSchemaParser.areRequiredAnswersSatisfied(fields, draftAnswers)
+    var attemptedSubmit by remember(question.requestId) { mutableStateOf(false) }
+    var touchedFields by remember(question.requestId) { mutableStateOf(emptySet<String>()) }
+    val validationErrors = remember(fields, draftAnswers) {
+        QuestionSchemaParser.validateAnswers(fields, draftAnswers)
+    }
 
     Column(
         modifier = Modifier
@@ -1757,15 +1813,32 @@ fun DockedQuestionBrokerBar(
         }
 
         fields.forEach { field ->
+            val showError = attemptedSubmit || field.key in touchedFields
+            val fieldError = if (showError) validationErrors[field.key] else null
+            val constraintHint = formatQuestionConstraintHint(field)
+
             Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                Text(
-                    text = buildString {
-                        append(field.title)
-                        if (field.required) append(" *")
-                    },
-                    style = type.labelUi,
-                    color = colors.inkSecondary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = buildString {
+                            append(field.title)
+                            if (field.required) append(" *")
+                        },
+                        style = type.labelUi,
+                        color = colors.inkSecondary,
+                    )
+                    if (!constraintHint.isNullOrBlank()) {
+                        Text(
+                            text = constraintHint,
+                            style = type.bodyCompact,
+                            color = colors.inkMuted,
+                        )
+                    }
+                }
                 if (!field.description.isNullOrBlank()) {
                     Text(field.description.orEmpty(), style = type.bodyCompact, color = colors.inkMuted)
                 }
@@ -1782,6 +1855,7 @@ fun DockedQuestionBrokerBar(
                                     .clip(shapes.compactRow)
                                     .background(if (active) colors.signalCyanDim else colors.stratumBase)
                                     .clickable {
+                                        touchedFields = touchedFields + field.key
                                         val nextVal = if (active && !field.required) "" else rawVal
                                         onUpdateAnswer(field.key, nextVal)
                                     }
@@ -1802,6 +1876,13 @@ fun DockedQuestionBrokerBar(
                                 )
                             }
                         }
+                        if (fieldError != null) {
+                            Text(
+                                text = fieldError,
+                                style = type.bodyCompact,
+                                color = colors.signalCrimson,
+                            )
+                        }
                     }
 
                     is QuestionFieldSpec.MultiEnumSelect -> {
@@ -1815,6 +1896,7 @@ fun DockedQuestionBrokerBar(
                                     .clip(shapes.compactRow)
                                     .background(if (active) colors.signalCyanDim else colors.stratumBase)
                                     .clickable {
+                                        touchedFields = touchedFields + field.key
                                         val nextEncoded = QuestionSchemaParser.toggleMultiSelectOption(
                                             raw = draftAnswers[field.key],
                                             optionValue = rawVal,
@@ -1839,19 +1921,45 @@ fun DockedQuestionBrokerBar(
                                 )
                             }
                         }
+                        if (fieldError != null) {
+                            Text(
+                                text = fieldError,
+                                style = type.bodyCompact,
+                                color = colors.signalCrimson,
+                            )
+                        }
                     }
 
                     is QuestionFieldSpec.TextField -> {
                         OutlinedTextField(
                             value = draftAnswers[field.key].orEmpty(),
-                            onValueChange = { onUpdateAnswer(field.key, it) },
+                            onValueChange = {
+                                touchedFields = touchedFields + field.key
+                                onUpdateAnswer(field.key, it)
+                            },
                             singleLine = true,
+                            isError = fieldError != null,
+                            supportingText = fieldError?.let { errMsg ->
+                                {
+                                    Text(
+                                        text = errMsg,
+                                        style = type.bodyCompact,
+                                        color = colors.signalCrimson,
+                                    )
+                                }
+                            },
                             textStyle = type.bodyProse,
                             keyboardOptions = KeyboardOptions(
-                                keyboardType = if (field.numericOnly) KeyboardType.Number else KeyboardType.Text,
+                                keyboardType = when {
+                                    field.integerOnly -> KeyboardType.Number
+                                    field.numericOnly -> KeyboardType.Decimal
+                                    else -> KeyboardType.Text
+                                },
                             ),
                             shape = shapes.sm,
-                            colors = gravityWellOutlinedTextFieldColors(),
+                            colors = gravityWellOutlinedTextFieldColors(
+                                errorBorderColor = colors.signalCrimson,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -1871,7 +1979,10 @@ fun DockedQuestionBrokerBar(
                             Text(field.title, style = type.bodyCompact, color = colors.inkPrimary)
                             Switch(
                                 checked = checked,
-                                onCheckedChange = { onUpdateAnswer(field.key, it.toString()) },
+                                onCheckedChange = {
+                                    touchedFields = touchedFields + field.key
+                                    onUpdateAnswer(field.key, it.toString())
+                                },
                             )
                         }
                     }
@@ -1884,8 +1995,12 @@ fun DockedQuestionBrokerBar(
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             Button(
-                onClick = { onResolve("accept") },
-                enabled = canSubmit,
+                onClick = {
+                    attemptedSubmit = true
+                    if (validationErrors.isEmpty()) {
+                        onResolve("accept")
+                    }
+                },
                 shape = shapes.pill,
                 elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                 colors = ButtonDefaults.buttonColors(

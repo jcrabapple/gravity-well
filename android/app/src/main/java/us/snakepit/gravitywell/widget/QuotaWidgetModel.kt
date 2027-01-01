@@ -1,8 +1,5 @@
 package us.snakepit.gravitywell.widget
 
-import java.time.Duration
-import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.Locale
 import kotlin.math.roundToInt
 import us.snakepit.gravitywell.ui.observatory.ObservatoryTelemetryMath
@@ -68,11 +65,11 @@ object QuotaWidgetExtractor {
         val subtitle = when {
             isRefreshing -> "$hostLabel · Refreshing..."
             offlineNotice || usage?.stale == true -> {
-                val rel = formatRelativeAge(updatedStamp, nowEpochMillis)
+                val rel = WidgetFormatting.formatRelativeAge(updatedStamp, nowEpochMillis)
                 if (rel != null) "$hostLabel · Cached ($rel)" else "$hostLabel · Offline"
             }
             updatedStamp != null -> {
-                val rel = formatRelativeAge(updatedStamp, nowEpochMillis)
+                val rel = WidgetFormatting.formatRelativeAge(updatedStamp, nowEpochMillis)
                 if (rel != null) "$hostLabel · $rel" else hostLabel
             }
             else -> "$hostLabel · Tap refresh"
@@ -180,7 +177,7 @@ object QuotaWidgetExtractor {
     internal fun formatFriendlyReset(resetTimeIso: String?, nowEpochMillis: Long): String {
         val raw = resetTimeIso?.trim().orEmpty()
         if (raw.isEmpty()) return "No reset window"
-        val targetMillis = parseIsoMillisOrNull(raw) ?: return raw
+        val targetMillis = WidgetFormatting.parseIsoMillisOrNull(raw) ?: return raw
         val remainingSec = (targetMillis - nowEpochMillis) / 1_000L
         if (remainingSec <= 0L) return "Resetting soon"
 
@@ -198,21 +195,8 @@ object QuotaWidgetExtractor {
         }
     }
 
-    internal fun formatRelativeAge(iso: String?, nowEpochMillis: Long): String? {
-        val raw = iso?.trim().orEmpty()
-        if (raw.isEmpty()) return null
-        val tsMillis = parseIsoMillisOrNull(raw) ?: return null
-        val elapsedMin = Duration.ofMillis((nowEpochMillis - tsMillis).coerceAtLeast(0L)).toMinutes()
-        return when {
-            elapsedMin < 1L -> "Just now"
-            elapsedMin < 60L -> "${elapsedMin}m ago"
-            elapsedMin < 24L * 60L -> "${elapsedMin / 60L}h ago"
-            else -> "${elapsedMin / (24L * 60L)}d ago"
-        }
-    }
-
     internal fun isCacheFresh(fetchedAtIso: String?, nowEpochMillis: Long, maxAgeMillis: Long = 5 * 60_000L): Boolean {
-        val tsMillis = parseIsoMillisOrNull(fetchedAtIso?.trim().orEmpty()) ?: return false
+        val tsMillis = WidgetFormatting.parseIsoMillisOrNull(fetchedAtIso) ?: return false
         return (nowEpochMillis - tsMillis) in 0L..maxAgeMillis
     }
 
@@ -238,10 +222,4 @@ object QuotaWidgetExtractor {
         tier = QuotaHealthTier.HEALTHY,
         hasData = false,
     )
-
-    private fun parseIsoMillisOrNull(iso: String): Long? {
-        if (iso.isEmpty()) return null
-        return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
-            ?: runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
-    }
 }

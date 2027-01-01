@@ -29,6 +29,17 @@ import {
 import type { GatewayClient } from '../../api/client';
 import { formatUserError } from '../../utils/errors';
 import { formatModelFamilyLabel } from '../../utils/format';
+import {
+  AGENT_MODE_OPTIONS,
+  ARTIFACT_REVIEW_POLICY_OPTIONS,
+  formatOptionWithDetail,
+  getCliSettingLabel,
+  getGeneralSettingLabel,
+  QUEUED_MESSAGES_OPTIONS,
+  TOOL_PERMISSION_OPTIONS,
+  VALIDATION_MESSAGES,
+  VERBOSITY_OPTIONS,
+} from '../../utils/uiLabels';
 import type {
   CliSettingsMap,
   EcosystemModelItem,
@@ -416,7 +427,7 @@ export function SettingsView({
     const cleanName = mcpName.trim();
     const cleanTarget = mcpTarget.trim();
     if (!MCP_NAME_RE.test(cleanName)) {
-      setToast('Error: Server name must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$');
+      setToast(`Error: ${VALIDATION_MESSAGES.mcpServerName}`);
       return;
     }
     if (!cleanTarget || cleanTarget.startsWith('-')) {
@@ -844,19 +855,21 @@ export function SettingsView({
                 </div>
                 {(['previewFeatures', 'enablePromptCompletion'] as const).map((key) => {
                   const val = Boolean(ecoSettings?.settings?.general?.[key]);
+                  const label = getGeneralSettingLabel(key);
                   return (
                     <label
                       key={key}
+                      title={`general.${key}`}
                       className="flex items-center justify-between gap-2 text-xs text-ink-primary cursor-pointer"
                     >
-                      <span className="font-mono">general.{key}</span>
+                      <span>{label}</span>
                       <input
                         type="checkbox"
                         checked={val}
                         onChange={(e) =>
                           void runAction(
                             () => client.patchSettings({ general: { [key]: e.target.checked } }),
-                            `Updated general.${key}`
+                            `Updated ${label}`
                           )
                         }
                         className="accent-signal-cyan w-4 h-4"
@@ -880,112 +893,132 @@ export function SettingsView({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <FormField
-                      label="agentMode"
+                      label={getCliSettingLabel('agentMode')}
                       className="space-y-1"
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
                         <select
                           {...field}
+                          title="agentMode"
                           value={cliSettings.agentMode || ''}
                           onChange={(e) =>
-                            applyCliSettingWithGuard({ agentMode: e.target.value }, 'agentMode')
+                            applyCliSettingWithGuard(
+                              { agentMode: e.target.value },
+                              getCliSettingLabel('agentMode')
+                            )
                           }
                           className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
                         >
-                          <option value="">Ask (default)</option>
-                          <option value="accept-edits">accept-edits</option>
-                          <option value="auto">auto (high risk)</option>
-                          <option value="plan">plan</option>
+                          {AGENT_MODE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {formatOptionWithDetail(opt)}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </FormField>
                     <FormField
-                      label="toolPermission"
+                      label={getCliSettingLabel('toolPermission')}
                       className="space-y-1"
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
                         <select
                           {...field}
+                          title="toolPermission"
                           value={cliSettings.toolPermission}
                           onChange={(e) =>
                             applyCliSettingWithGuard(
                               { toolPermission: e.target.value },
-                              'toolPermission'
+                              getCliSettingLabel('toolPermission')
                             )
                           }
                           className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
                         >
-                          <option value="request-review">request-review</option>
-                          <option value="proceed-in-sandbox">proceed-in-sandbox</option>
-                          <option value="always-proceed">always-proceed (high risk)</option>
-                          <option value="strict">strict</option>
+                          {TOOL_PERMISSION_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {formatOptionWithDetail(opt)}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </FormField>
                     <FormField
-                      label="artifactReviewPolicy"
+                      label={getCliSettingLabel('artifactReviewPolicy')}
                       className="space-y-1"
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
                         <select
                           {...field}
+                          title="artifactReviewPolicy"
                           value={cliSettings.artifactReviewPolicy || 'asks-for-review'}
                           onChange={(e) =>
                             applyCliSettingWithGuard(
                               { artifactReviewPolicy: e.target.value },
-                              'artifactReviewPolicy'
+                              getCliSettingLabel('artifactReviewPolicy')
                             )
                           }
                           className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
                         >
-                          <option value="asks-for-review">asks-for-review</option>
-                          <option value="agent-decides">agent-decides</option>
-                          <option value="always-proceed">always-proceed</option>
+                          {ARTIFACT_REVIEW_POLICY_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {formatOptionWithDetail(opt)}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </FormField>
                     <FormField
-                      label="queuedMessages"
+                      label={getCliSettingLabel('queuedMessages')}
                       className="space-y-1"
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
                         <select
                           {...field}
+                          title="queuedMessages"
                           value={cliSettings.queuedMessages || 'queue'}
                           onChange={(e) =>
                             applyCliSettingWithGuard(
                               { queuedMessages: e.target.value },
-                              'queuedMessages'
+                              getCliSettingLabel('queuedMessages')
                             )
                           }
                           className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
                         >
-                          <option value="queue">queue</option>
-                          <option value="send-immediately">send-immediately</option>
+                          {QUEUED_MESSAGES_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {formatOptionWithDetail(opt)}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </FormField>
                     <FormField
-                      label="verbosity"
+                      label={getCliSettingLabel('verbosity')}
                       className="space-y-1 sm:col-span-2"
                       labelClassName="block text-[10.5px] font-mono text-ink-muted"
                     >
                       {(field) => (
                         <select
                           {...field}
+                          title="verbosity"
                           value={cliSettings.verbosity}
                           onChange={(e) =>
-                            applyCliSettingWithGuard({ verbosity: e.target.value }, 'verbosity')
+                            applyCliSettingWithGuard(
+                              { verbosity: e.target.value },
+                              getCliSettingLabel('verbosity')
+                            )
                           }
                           className="w-full h-8 rounded-[8px] bg-stratum-well border border-hairline px-2 font-mono text-xs text-ink-primary"
                         >
-                          <option value="low">low</option>
-                          <option value="medium">medium</option>
-                          <option value="high">high</option>
+                          {VERBOSITY_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {formatOptionWithDetail(opt)}
+                            </option>
+                          ))}
                         </select>
                       )}
                     </FormField>
@@ -998,22 +1031,26 @@ export function SettingsView({
                         'useG1Credits',
                         'notifications',
                       ] as const
-                    ).map((k) => (
-                      <label
-                        key={k}
-                        className="flex items-center justify-between text-xs font-mono text-ink-primary cursor-pointer"
-                      >
-                        <span>{k}</span>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(cliSettings[k])}
-                          onChange={(e) =>
-                            applyCliSettingWithGuard({ [k]: e.target.checked }, k)
-                          }
-                          className="accent-signal-cyan w-4 h-4"
-                        />
-                      </label>
-                    ))}
+                    ).map((k) => {
+                      const label = getCliSettingLabel(k);
+                      return (
+                        <label
+                          key={k}
+                          title={k}
+                          className="flex items-center justify-between text-xs text-ink-primary cursor-pointer"
+                        >
+                          <span>{label}</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(cliSettings[k])}
+                            onChange={(e) =>
+                              applyCliSettingWithGuard({ [k]: e.target.checked }, label)
+                            }
+                            className="accent-signal-cyan w-4 h-4"
+                          />
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1764,7 +1801,7 @@ export function SettingsView({
                     e.preventDefault();
                     const cleanSlug = newSkillSlug.trim();
                     if (!SLUG_RE.test(cleanSlug)) {
-                      setToast('Error: Skill slug must match ^[a-z0-9][a-z0-9_-]{0,63}$');
+                      setToast(`Error: ${VALIDATION_MESSAGES.skillSlug}`);
                       return;
                     }
                     if (!newSkillBody.trim()) return;
@@ -1930,7 +1967,7 @@ export function SettingsView({
                     e.preventDefault();
                     const cleanSlug = newRuleSlug.trim();
                     if (!SLUG_RE.test(cleanSlug)) {
-                      setToast('Error: Rule slug must match ^[a-z0-9][a-z0-9_-]{0,63}$');
+                      setToast(`Error: ${VALIDATION_MESSAGES.ruleSlug}`);
                       return;
                     }
                     if (!newRuleBody.trim()) return;

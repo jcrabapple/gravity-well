@@ -19,8 +19,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.cache.CachedObservatorySnapshot
 import us.snakepit.gravitywell.cache.OfflineCacheStore
-import us.snakepit.gravitywell.net.GatewayException
-import us.snakepit.gravitywell.net.GatewayHttpException
+import us.snakepit.gravitywell.net.ErrorBannerState
+import us.snakepit.gravitywell.net.ErrorRecoveryAction
+import us.snakepit.gravitywell.net.GatewayErrorMapper
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.WsServerFrame
 import us.snakepit.gravitywell.ui.sessions.ExternalSessionPresenceDto
@@ -47,6 +48,7 @@ class ObservatoryController(
     val state: StateFlow<ObservatoryUiState> = _state.asStateFlow()
 
     private var logSearchDebounceJob: Job? = null
+    private var lastFailedAction: (() -> Unit)? = null
 
     init {
         hydrateFromCache()
@@ -162,7 +164,9 @@ class ObservatoryController(
                     } else {
                         st.selectedCrashFile
                     },
-                    errorBanner = firstErr?.let(::formatError),
+                    errorBanner = firstErr?.let { err ->
+                        mapBannerError(err) { refreshAll(forceRefreshUsage = forceRefreshUsage) }
+                    },
                 )
             }
         }
@@ -188,7 +192,7 @@ class ObservatoryController(
                     _state.update {
                         it.copy(
                             isRefreshingUsage = false,
-                            errorBanner = formatError(err),
+                            errorBanner = mapBannerError(err) { refreshUsageBypassCache() },
                         )
                     }
                 }
@@ -244,7 +248,12 @@ class ObservatoryController(
                     st.copy(isDaemonBusy = false, status = updatedStatus)
                 }
             }.onFailure { err ->
-                _state.update { it.copy(isDaemonBusy = false, errorBanner = formatError(err)) }
+                _state.update {
+                    it.copy(
+                        isDaemonBusy = false,
+                        errorBanner = mapBannerError(err) { startRemoteControl() },
+                    )
+                }
             }
         }
     }
@@ -261,7 +270,12 @@ class ObservatoryController(
                     }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(isDaemonBusy = false, errorBanner = formatError(err)) }
+                    _state.update {
+                        it.copy(
+                            isDaemonBusy = false,
+                            errorBanner = mapBannerError(err) { stopRemoteControl() },
+                        )
+                    }
                 }
         }
     }
@@ -283,8 +297,13 @@ class ObservatoryController(
      */
     fun confirmAndRunUpdate() {
         if (!_state.value.showUpdateConfirmSheet || _state.value.isUpdatingCli) {
+            lastFailedAction = null
             _state.update {
-                it.copy(errorBanner = "Confirmation interlock required before running agy update.")
+                it.copy(
+                    errorBanner = GatewayErrorMapper.validation(
+                        "Confirmation interlock required before running agy update.",
+                    ),
+                )
             }
             return
         }
@@ -312,7 +331,7 @@ class ObservatoryController(
                     it.copy(
                         isUpdatingCli = false,
                         showUpdateConfirmSheet = false,
-                        errorBanner = formatError(err),
+                        errorBanner = mapBannerError(err) { refreshAll(forceRefreshUsage = false) },
                     )
                 }
             }
@@ -365,7 +384,19 @@ class ObservatoryController(
     }
 
     fun dismissErrorBanner() {
+        lastFailedAction = null
         _state.update { it.copy(errorBanner = null) }
+    }
+
+    fun retryLastAction() {
+        val action = lastFailedAction
+        lastFailedAction = null
+        _state.update { it.copy(errorBanner = null) }
+        if (action != null) {
+            action()
+        } else {
+            refreshAll(forceRefreshUsage = false)
+        }
     }
 
     private suspend fun fetchLogsSuspend() {
@@ -401,15 +432,18 @@ class ObservatoryController(
             _state.update {
                 it.copy(
                     isLogsLoading = false,
-                    errorBanner = formatError(err),
+                    errorBanner = mapBannerError(err) { fetchLogsNow() },
                 )
             }
         }
     }
 
-    private fun formatError(err: Throwable): String = when (err) {
-        is GatewayHttpException -> "${err.status} ${err.code}: ${err.message}"
-        is GatewayException -> err.message
-        else -> err.message ?: "Telemetry request failed"
+    private fun mapBannerError(
+        err: Throwable,
+        retryAction: (() -> Unit)? = null,
+    ): ErrorBannerState {
+        val banner = GatewayErrorMapper.map(err)
+        lastFailedAction = if (banner.action == ErrorRecoveryAction.RETRY) retryAction else null
+        return banner
     }
 }

@@ -30,6 +30,7 @@ import type {
   ObservatoryLogsResponse,
   ObservatoryStatusResponse,
   ObservatoryUsageResponse,
+  PairingRedeemResponse,
   PermissionRuleItem,
   PluginDiscoverItem,
   PluginItem,
@@ -165,6 +166,14 @@ export class GatewayClient {
 
   mintWsTicket(): Promise<WsTicketResponse> {
     return this.request<WsTicketResponse>('/api/ws-ticket', { method: 'POST', body: '{}' });
+  }
+
+  redeemPairingCode(code: string): Promise<PairingRedeemResponse> {
+    return this.request<PairingRedeemResponse>('/api/pair/redeem', {
+      method: 'POST',
+      body: JSON.stringify({ code: code.trim() }),
+      skipAuth: true,
+    });
   }
 
   // ── Sessions ──────────────────────────────────────────────────────────────
