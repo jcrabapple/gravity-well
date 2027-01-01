@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import us.snakepit.gravitywell.net.ErrorBannerState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -625,6 +626,7 @@ data class AddMcpFormState(
     val headerLines: String = "",
     val oauthClientId: String = "",
     val oauthClientSecret: String = "",
+    val formError: String? = null,
 )
 
 @Immutable
@@ -770,6 +772,7 @@ data class SkillEditorFormState(
     val slug: String = "",
     val description: String = "",
     val content: String = "",
+    val formError: String? = null,
 )
 
 @Immutable
@@ -777,6 +780,7 @@ data class RuleEditorFormState(
     val isEditingExisting: Boolean = false,
     val slug: String = "",
     val content: String = "",
+    val formError: String? = null,
 )
 
 @Immutable
@@ -834,6 +838,6 @@ data class ControlDeckUiState(
     val gatewayDefaultModel: String? = null,
     val gatewayDefaultThoughtLevel: String? = null,
     val pendingDeleteHostId: String? = null,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
     val infoBanner: String? = null,
 )

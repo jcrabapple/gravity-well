@@ -3,13 +3,14 @@ package us.snakepit.gravitywell.ui.actions
 import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 import java.time.Instant
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import us.snakepit.gravitywell.net.ErrorBannerState
 import us.snakepit.gravitywell.ui.deck.AgentItemDto
 import us.snakepit.gravitywell.ui.deck.EcosystemModelItemDto
 import us.snakepit.gravitywell.ui.sessions.FolderPickerState
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 enum class ActionsSubTab(val label: String) {
     INBOX("Inbox"),
@@ -229,12 +230,8 @@ data class CronPreviewResponseDto(
     @SerialName("next_runs") val nextRuns: List<String> = emptyList(),
 )
 
-internal fun parseActionIsoInstantOrNull(iso: String): Instant? {
-    val clean = iso.trim()
-    if (clean.isEmpty()) return null
-    return runCatching { Instant.parse(clean) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(clean).toInstant() }.getOrNull()
-}
+internal fun parseActionIsoInstantOrNull(iso: String): Instant? =
+    IsoTimestamps.parseIsoInstantOrNull(iso)
 
 @Immutable
 data class ActionJobFormState(
@@ -513,5 +510,5 @@ data class ActionsUiState(
     val confirmRemoveBundle: WorkflowBundleDto? = null,
     val confirmDeleteCustomBundle: WorkflowBundleDto? = null,
     val noticeBanner: String? = null,
-    val errorBanner: String? = null,
+    val errorBanner: ErrorBannerState? = null,
 )

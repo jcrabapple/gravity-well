@@ -75,6 +75,7 @@ class ShellController(
     initialThemePreferences: ThemePreferences? = null,
     private val keepaliveServiceDriver: KeepaliveCoordinator.ServiceDriver = KeepaliveCoordinator.AndroidServiceDriver,
     private val isForegroundProvider: () -> Boolean = { AppForegroundTracker.isAppInForeground },
+    private val foregroundFlow: StateFlow<Boolean> = AppForegroundTracker.isForeground,
 ) {
     private val preflightHttpClient: OkHttpClient by lazy { clientFactory { null } }
 
@@ -142,6 +143,7 @@ class ShellController(
     private var prefsWatchJob: Job? = null
     private var chatListPrefsWatchJob: Job? = null
     private var themePrefsWatchJob: Job? = null
+    private var foregroundWatchJob: Job? = null
     private var boundHostId: String? = null
     private var boundBaseUrl: String? = null
     private var boundLastVerifiedAt: String? = null
@@ -152,7 +154,34 @@ class ShellController(
         observeKeepalivePrefs()
         observeChatListPrefs()
         observeThemePrefs()
+        observeForegroundResume()
         reloadHostsAndBindActive()
+    }
+
+    private fun observeForegroundResume() {
+        foregroundWatchJob?.cancel()
+        foregroundWatchJob = scope.launch {
+            var wasForeground = foregroundFlow.value
+            foregroundFlow.collect { isForeground ->
+                if (!wasForeground && isForeground) {
+                    val wsState = _state.value.wsState
+                    if (wsState is WsConnectionState.Reconnecting || wsState is WsConnectionState.Disconnected) {
+                        reconnectNow()
+                    }
+                }
+                wasForeground = isForeground
+            }
+        }
+    }
+
+    /**
+     * Cancels any active exponential backoff delay and starts a new WebSocket connection
+     * generation immediately using the latest known cursor.
+     */
+    fun reconnectNow() {
+        val ws = activeWsClient ?: return
+        val cursor = maxOf(ws.latestCursor, _state.value.latestCursor)
+        ws.connect(afterCursor = if (cursor > 0L) cursor else null)
     }
 
     private fun observeKeepalivePrefs() {
@@ -977,6 +1006,8 @@ class ShellController(
         chatListPrefsWatchJob = null
         themePrefsWatchJob?.cancel()
         themePrefsWatchJob = null
+        foregroundWatchJob?.cancel()
+        foregroundWatchJob = null
         teardownActiveHostRuntime()
     }
 

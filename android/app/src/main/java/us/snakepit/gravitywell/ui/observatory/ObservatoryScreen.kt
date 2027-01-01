@@ -73,6 +73,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveLoadingSpinner
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
 import us.snakepit.gravitywell.ui.components.gravityWellOutlinedTextFieldColors
 import us.snakepit.gravitywell.ui.components.groupedItemShape
 import us.snakepit.gravitywell.ui.sessions.ExternalSessionPresenceDto
@@ -100,6 +101,8 @@ fun ObservatoryScreen(
     onFetchLogsNow: () -> Unit,
     onSetShowExpandedLogSheet: (Boolean) -> Unit,
     onOpenOrResumeExternalSession: (ExternalSessionPresenceDto) -> Unit,
+    onRetryError: () -> Unit = onRefreshAll,
+    onCheckHost: () -> Unit = {},
     onDismissErrorBanner: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -162,33 +165,13 @@ fun ObservatoryScreen(
                 }
 
                 // ── Error Banner ─────────────────────────────────────────────────
-                if (!state.errorBanner.isNullOrBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.compactRow)
-                            .background(colors.signalCrimsonDim)
-                            .padding(start = spacing.md, end = spacing.xs, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = state.errorBanner,
-                            style = type.bodyCompact,
-                            color = colors.signalCrimson,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = onDismissErrorBanner,
-                            modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Dismiss error",
-                                tint = colors.signalCrimson,
-                            )
-                        }
-                    }
+                state.errorBanner?.let { errorBanner ->
+                    RecoveryErrorBanner(
+                        banner = errorBanner,
+                        onRetry = onRetryError,
+                        onCheckHost = onCheckHost,
+                        onDismiss = onDismissErrorBanner,
+                    )
                 }
 
                 // ── 1. Usage & Quotas (Front & Center) ──────────────────────────

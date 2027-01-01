@@ -67,9 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -78,6 +76,7 @@ import us.snakepit.gravitywell.ui.components.ExpressiveCircleIconButton
 import us.snakepit.gravitywell.ui.components.ExpressiveConnectedSegmentedBar
 import us.snakepit.gravitywell.ui.components.ExpressiveDropdownMenu
 import us.snakepit.gravitywell.ui.components.LocalBottomNavigationInset
+import us.snakepit.gravitywell.ui.components.RecoveryErrorBanner
 import us.snakepit.gravitywell.ui.console.ConsoleMarkdownParser
 import us.snakepit.gravitywell.ui.console.DiffEngine
 import us.snakepit.gravitywell.ui.console.DiffLineKind
@@ -85,6 +84,7 @@ import us.snakepit.gravitywell.ui.console.MarkdownStratumContent
 import us.snakepit.gravitywell.ui.console.formatModelDisplayName
 import us.snakepit.gravitywell.ui.sessions.HostFolderPickerSheet
 import us.snakepit.gravitywell.ui.sessions.compactTimestamp
+import us.snakepit.gravitywell.util.IsoTimestamps
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,6 +112,8 @@ fun ActionsScreen(
     onRequestDeleteJob: (ActionJobDto) -> Unit,
     onCancelDeleteJob: () -> Unit,
     onConfirmDeleteJob: () -> Unit,
+    onRetryError: () -> Unit = onRefresh,
+    onCheckHost: () -> Unit = {},
     onDismissBanners: () -> Unit,
     modifier: Modifier = Modifier,
     onRefreshBundles: () -> Unit = {},
@@ -195,12 +197,14 @@ fun ActionsScreen(
                         },
                     )
 
-                    if (state.errorBanner != null) {
-                        StatusBanner(
-                            text = state.errorBanner,
-                            bg = colors.signalCrimsonDim,
-                            ink = colors.signalCrimson,
+                    val errorBanner = state.errorBanner
+                    if (errorBanner != null) {
+                        RecoveryErrorBanner(
+                            banner = errorBanner,
+                            onRetry = onRetryError,
+                            onCheckHost = onCheckHost,
                             onDismiss = onDismissBanners,
+                            modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
                         )
                     } else if (state.noticeBanner != null) {
                         StatusBanner(
@@ -1498,8 +1502,7 @@ internal fun formatLocalDateTime(
 ): String {
     val clean = iso.trim()
     if (clean.isEmpty()) return ""
-    val instant = runCatching { Instant.parse(clean) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(clean).toInstant() }.getOrNull()
+    val instant = IsoTimestamps.parseIsoInstantOrNull(clean)
         ?: return clean.take(16).replace('T', ' ')
     val zoned = instant.atZone(zoneId)
     val today = LocalDate.now(zoneId)

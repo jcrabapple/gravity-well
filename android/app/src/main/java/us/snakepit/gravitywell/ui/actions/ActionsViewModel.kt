@@ -18,7 +18,9 @@ import us.snakepit.gravitywell.cache.CachedActionRun
 import us.snakepit.gravitywell.cache.CachedActionSummary
 import us.snakepit.gravitywell.cache.CachedHost
 import us.snakepit.gravitywell.cache.OfflineCacheStore
-import us.snakepit.gravitywell.net.GatewayException
+import us.snakepit.gravitywell.net.ErrorBannerState
+import us.snakepit.gravitywell.net.ErrorRecoveryAction
+import us.snakepit.gravitywell.net.GatewayErrorMapper
 import us.snakepit.gravitywell.net.GatewayHttpException
 import us.snakepit.gravitywell.net.NetworkModule
 import us.snakepit.gravitywell.net.WsServerFrame
@@ -50,6 +52,7 @@ class ActionsController(
 
     private var searchDebounceJob: Job? = null
     private var cronPreviewJob: Job? = null
+    private var lastFailedAction: (() -> Unit)? = null
 
     init {
         hydrateFromCache()
@@ -165,7 +168,7 @@ class ActionsController(
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        errorBanner = formatError(exc),
+                        errorBanner = mapBannerError(exc) { refreshAll() },
                     )
                 }
             }
@@ -204,7 +207,7 @@ class ActionsController(
                 _state.update {
                     it.copy(
                         bundlesLoading = false,
-                        errorBanner = formatError(exc),
+                        errorBanner = mapBannerError(exc) { refreshBundles() },
                     )
                 }
             }
@@ -365,10 +368,11 @@ class ActionsController(
                     }
                 }
             } catch (exc: Exception) {
+                val banner = mapBannerError(exc) { refreshBundles() }
                 _state.update { st ->
                     st.copy(
-                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, errorMessage = formatError(exc)),
-                        errorBanner = formatError(exc),
+                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, errorMessage = banner.message),
+                        errorBanner = banner,
                     )
                 }
             }
@@ -393,10 +397,11 @@ class ActionsController(
                     )
                 }
             } catch (exc: Exception) {
+                val banner = mapBannerError(exc) { exportBundleAsPlugin(bundle) }
                 _state.update { st ->
                     st.copy(
-                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, errorMessage = formatError(exc)),
-                        errorBanner = formatError(exc),
+                        bundleApplyDraft = st.bundleApplyDraft.copy(isBusy = false, errorMessage = banner.message),
+                        errorBanner = banner,
                     )
                 }
             }
@@ -536,7 +541,7 @@ class ActionsController(
                     )
                 }
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { refreshBundles() }) }
             }
         }
     }
@@ -568,7 +573,7 @@ class ActionsController(
                 persistRunsToCache(runsResp.items, preserveExistingBody = true)
                 _state.update { it.copy(runs = runsResp.items, errorBanner = null) }
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { refreshRunsOnly() }) }
             }
         }
     }
@@ -615,7 +620,7 @@ class ActionsController(
                 refreshSummaryOnly()
             } catch (exc: Exception) {
                 if (cached == null && activeOpenRunId == cleanId) {
-                    _state.update { it.copy(errorBanner = formatError(exc)) }
+                    _state.update { it.copy(errorBanner = mapBannerError(exc) { openRun(cleanId) }) }
                 }
             }
         }
@@ -637,7 +642,7 @@ class ActionsController(
                 val updated = api.updateRun(run.runId, UpdateRunTriageRequestDto(isStarred = nextStarred))
                 applyRunUpdate(updated)
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { toggleStarRun(run) }) }
             }
         }
     }
@@ -653,7 +658,7 @@ class ActionsController(
                 }
                 refreshAll()
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { toggleArchiveRun(run) }) }
             }
         }
     }
@@ -665,7 +670,7 @@ class ActionsController(
                 _state.update { it.copy(noticeBanner = "Retrying ${newRun.jobName}…") }
                 refreshAll()
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { retryRun(runId) }) }
             }
         }
     }
@@ -677,7 +682,7 @@ class ActionsController(
                 applyRunUpdate(updated)
                 refreshSummaryOnly()
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { cancelRun(runId) }) }
             }
         }
     }
@@ -689,7 +694,9 @@ class ActionsController(
                 _state.update { it.copy(selectedRun = null) }
                 onOpenSession(snap.sessionId)
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update {
+                    it.copy(errorBanner = mapBannerError(exc) { continueRunInChat(runId, onOpenSession) })
+                }
             }
         }
     }
@@ -985,11 +992,20 @@ class ActionsController(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (exc: Exception) {
+                val inlineCronError = if (
+                    exc is GatewayHttpException &&
+                    (exc.status == 400 || exc.status == 422) &&
+                    exc.message.isNotBlank()
+                ) {
+                    exc.message
+                } else {
+                    formatError(exc)
+                }
                 _state.update {
                     it.copy(
                         jobForm = it.jobForm.copy(
                             nextRunsPreview = emptyList(),
-                            cronError = formatError(exc),
+                            cronError = inlineCronError,
                         ),
                     )
                 }
@@ -1098,11 +1114,16 @@ class ActionsController(
                 }
                 refreshAll()
             } catch (exc: Exception) {
-                val errMsg = formatError(exc)
+                val banner = mapBannerError(exc) { submitJobForm() }
+                val formError = if (exc is GatewayHttpException && exc.status == 400 && exc.message.isNotBlank()) {
+                    exc.message
+                } else {
+                    banner.message
+                }
                 _state.update {
                     it.copy(
-                        jobForm = it.jobForm.copy(isSubmitting = false, errorMessage = errMsg),
-                        errorBanner = errMsg,
+                        jobForm = it.jobForm.copy(isSubmitting = false, errorMessage = formError),
+                        errorBanner = banner,
                     )
                 }
             }
@@ -1115,7 +1136,7 @@ class ActionsController(
                 api.updateJob(job.jobId, UpdateActionJobRequestDto(enabled = enabled))
                 refreshAll()
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { toggleJobEnabled(job, enabled) }) }
             }
         }
     }
@@ -1127,7 +1148,7 @@ class ActionsController(
                 _state.update { it.copy(noticeBanner = "Started '${job.name}'…") }
                 refreshAll()
             } catch (exc: Exception) {
-                _state.update { it.copy(errorBanner = formatError(exc)) }
+                _state.update { it.copy(errorBanner = mapBannerError(exc) { runJobNow(job) }) }
             }
         }
     }
@@ -1148,13 +1169,27 @@ class ActionsController(
                 _state.update { it.copy(confirmDeleteJob = null, noticeBanner = "Deleted '${target.name}'.") }
                 refreshAll()
             } catch (exc: Exception) {
-                _state.update { it.copy(confirmDeleteJob = null, errorBanner = formatError(exc)) }
+                _state.update {
+                    it.copy(confirmDeleteJob = null, errorBanner = mapBannerError(exc) { refreshAll() })
+                }
             }
         }
     }
 
     fun dismissBanners() {
+        lastFailedAction = null
         _state.update { it.copy(noticeBanner = null, errorBanner = null) }
+    }
+
+    fun retryLastAction() {
+        val action = lastFailedAction
+        lastFailedAction = null
+        _state.update { it.copy(errorBanner = null) }
+        if (action != null) {
+            action()
+        } else {
+            refreshAll()
+        }
     }
 
     // ── Live WebSocket Events ────────────────────────────────────────────────
@@ -1270,9 +1305,14 @@ class ActionsController(
         }
     }
 
-    private fun formatError(exc: Exception): String = when (exc) {
-        is GatewayHttpException -> exc.message.ifBlank { "Gateway error (${exc.status})" }
-        is GatewayException -> exc.message.ifBlank { "Gateway error" }
-        else -> exc.message ?: "Request failed."
+    private fun mapBannerError(
+        exc: Throwable,
+        retryAction: (() -> Unit)? = null,
+    ): ErrorBannerState {
+        val banner = GatewayErrorMapper.map(exc)
+        lastFailedAction = if (banner.action == ErrorRecoveryAction.RETRY) retryAction else null
+        return banner
     }
+
+    private fun formatError(exc: Exception): String = GatewayErrorMapper.map(exc).message
 }

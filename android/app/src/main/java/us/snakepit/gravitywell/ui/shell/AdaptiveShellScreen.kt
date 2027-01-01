@@ -37,9 +37,14 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SyncProblem
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -196,6 +201,13 @@ fun GravityWellAdaptiveShell(
                         wsState = shellState.wsState,
                         onOpenHostSwitcher = { controller.setShowHostSwitcher(true) },
                     )
+                    ShellConnectionRecoveryBanner(
+                        host = shellState.activeHost,
+                        wsState = shellState.wsState,
+                        onReverifyHost = { shellState.activeHost?.let(controller::openReverifyHostModal) },
+                        onSwitchHost = { controller.setShowHostSwitcher(true) },
+                        onReconnectNow = controller::reconnectNow,
+                    )
                 }
 
                 Box(
@@ -219,6 +231,13 @@ fun GravityWellAdaptiveShell(
                                     host = shellState.activeHost,
                                     wsState = shellState.wsState,
                                     onOpenHostSwitcher = { controller.setShowHostSwitcher(true) },
+                                )
+                                ShellConnectionRecoveryBanner(
+                                    host = shellState.activeHost,
+                                    wsState = shellState.wsState,
+                                    onReverifyHost = { shellState.activeHost?.let(controller::openReverifyHostModal) },
+                                    onSwitchHost = { controller.setShowHostSwitcher(true) },
+                                    onReconnectNow = controller::reconnectNow,
                                 )
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     browserCtrl?.let { bCtrl ->
@@ -255,6 +274,9 @@ fun GravityWellAdaptiveShell(
                                     onBack = controller::exitCompactConsoleToSessions,
                                     onAttachSession = controller::openSessionInConsole,
                                     onSessionClosed = controller::detachActiveConsoleSession,
+                                    onCheckHost = { controller.setShowHostSwitcher(true) },
+                                    onReverifyHost = { shellState.activeHost?.let(controller::openReverifyHostModal) },
+                                    onReconnectNow = controller::reconnectNow,
                                 )
                             }
                         }
@@ -290,6 +312,9 @@ fun GravityWellAdaptiveShell(
                                     onBack = controller::exitCompactConsoleToSessions,
                                     onAttachSession = controller::openSessionInConsole,
                                     onSessionClosed = controller::detachActiveConsoleSession,
+                                    onCheckHost = { controller.setShowHostSwitcher(true) },
+                                    onReverifyHost = { shellState.activeHost?.let(controller::openReverifyHostModal) },
+                                    onReconnectNow = controller::reconnectNow,
                                 )
                             }
 
@@ -300,6 +325,7 @@ fun GravityWellAdaptiveShell(
                                         onContinueInChat = { sessionId ->
                                             controller.openSessionInConsole(sessionId)
                                         },
+                                        onCheckHost = { controller.setShowHostSwitcher(true) },
                                     )
                                 }
                             }
@@ -310,6 +336,7 @@ fun GravityWellAdaptiveShell(
                                         controller = obsCtrl,
                                         browserController = browserCtrl,
                                         onOpenSessionInConsole = controller::openSessionInConsole,
+                                        onCheckHost = { controller.setShowHostSwitcher(true) },
                                     )
                                 }
                             }
@@ -332,6 +359,7 @@ fun GravityWellAdaptiveShell(
                                         onDeleteHost = controller::deleteHost,
                                         onStartChatWithAgent = controller::startNewChatWithAgent,
                                         onOpenWorkflowBundles = controller::openWorkflowBundles,
+                                        onCheckHost = { controller.setShowHostSwitcher(true) },
                                     )
                                 }
                             }
@@ -385,6 +413,7 @@ fun GravityWellAdaptiveShell(
         HostSwitcherSheet(
             hosts = shellState.hosts,
             activeHostId = shellState.activeHost?.hostId,
+            wsState = shellState.wsState,
             onSelectHost = controller::selectActiveHost,
             onReverifyHost = controller::openReverifyHostModal,
             onDeleteHost = controller::deleteHost,
@@ -413,6 +442,7 @@ fun GravityWellAdaptiveShell(
 private fun BoundActionsPane(
     controller: ActionsController,
     onContinueInChat: (String) -> Unit,
+    onCheckHost: () -> Unit = {},
 ) {
     val st by controller.state.collectAsState()
     ActionsScreen(
@@ -440,6 +470,8 @@ private fun BoundActionsPane(
         onCancelDeleteJob = controller::cancelDeleteJob,
         onConfirmDeleteJob = controller::confirmDeleteJob,
         onDismissBanners = controller::dismissBanners,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onCheckHost,
         onRefreshBundles = controller::refreshBundles,
         onBundleSearchQueryChange = controller::setBundleSearchQuery,
         onSelectBundleCategory = controller::selectBundleCategory,
@@ -473,6 +505,7 @@ private fun BoundObservatoryPane(
     controller: ObservatoryController,
     browserController: SessionBrowserController?,
     onOpenSessionInConsole: (String) -> Unit,
+    onCheckHost: () -> Unit = {},
 ) {
     val st by controller.state.collectAsState()
     ObservatoryScreen(
@@ -505,6 +538,8 @@ private fun BoundObservatoryPane(
             }
         },
         onDismissErrorBanner = controller::dismissErrorBanner,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onCheckHost,
     )
 }
 
@@ -525,6 +560,7 @@ private fun BoundControlDeckPane(
     onDeleteHost: (String) -> Unit,
     onStartChatWithAgent: (AgentItemDto) -> Unit,
     onOpenWorkflowBundles: () -> Unit,
+    onCheckHost: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val st by controller.state.collectAsState()
@@ -623,6 +659,8 @@ private fun BoundControlDeckPane(
             }
         },
         onDismissBanners = controller::dismissBanners,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onCheckHost,
     )
 }
 
@@ -758,6 +796,8 @@ private fun BoundSessionBrowserPane(
         onToggleQuickNotesBanner = controller::toggleQuickNotesBannerExpanded,
         onStartChatFromQuickNote = controller::startNewChatFromQuickNote,
         onDismissNotices = controller::dismissNotices,
+        onRetryError = controller::retryLastAction,
+        onCheckHost = onOpenHostSwitcher,
     )
 }
 
@@ -770,6 +810,9 @@ private fun BoundConsoleOrQuickAttachPane(
     onBack: () -> Unit,
     onAttachSession: (String) -> Unit,
     onSessionClosed: () -> Unit,
+    onCheckHost: () -> Unit = {},
+    onReverifyHost: () -> Unit = {},
+    onReconnectNow: () -> Unit = {},
 ) {
     if (consoleCtrl == null) {
         val browserState = browserCtrl?.state?.collectAsState()?.value
@@ -895,6 +938,10 @@ private fun BoundConsoleOrQuickAttachPane(
             onSelectAtMention = consoleCtrl::selectAtMentionCandidate,
             onSubmitPrompt = consoleCtrl::submitComposerPrompt,
             onDismissErrorBanner = consoleCtrl::dismissErrorBanner,
+            onRetryError = consoleCtrl::retryLastAction,
+            onCheckHost = onCheckHost,
+            onReverifyHost = onReverifyHost,
+            onReconnectNow = onReconnectNow,
         )
     }
 }
@@ -1230,6 +1277,132 @@ private fun destinationIcon(dest: TopLevelDestination): ImageVector = when (dest
     TopLevelDestination.ACTIONS -> Icons.Rounded.Bolt
     TopLevelDestination.OBSERVATORY -> Icons.Rounded.Insights
     TopLevelDestination.DECK -> Icons.Rounded.Settings
+}
+
+@Composable
+fun ShellConnectionRecoveryBanner(
+    host: CachedHost?,
+    wsState: WsConnectionState,
+    onReverifyHost: () -> Unit,
+    onSwitchHost: () -> Unit,
+    onReconnectNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val showBanner = wsState is WsConnectionState.AuthFailed ||
+        wsState is WsConnectionState.Reconnecting ||
+        wsState is WsConnectionState.Disconnected
+    if (!showBanner) return
+
+    val colors = GravityWellTheme.colors
+    val type = GravityWellTheme.typography
+    val shapes = GravityWellTheme.shapes
+    val spacing = GravityWellTheme.spacing
+
+    val isAuthFailed = wsState is WsConnectionState.AuthFailed
+    val surfaceColor = if (isAuthFailed) colors.signalCrimsonDim else colors.signalAmberDim
+    val accentColor = if (isAuthFailed) colors.signalCrimson else colors.signalAmber
+    val hostLabel = host?.label?.trim().orEmpty()
+
+    val headlineText = when (wsState) {
+        is WsConnectionState.AuthFailed -> {
+            if (hostLabel.isNotEmpty()) "Session expired for $hostLabel" else "Host session expired"
+        }
+        is WsConnectionState.Reconnecting -> {
+            if (hostLabel.isNotEmpty()) "Reconnecting to $hostLabel..." else "Reconnecting..."
+        }
+        is WsConnectionState.Disconnected -> {
+            if (hostLabel.isNotEmpty()) "Disconnected from $hostLabel" else "Offline"
+        }
+        else -> ""
+    }
+    val bodyText = when (wsState) {
+        is WsConnectionState.AuthFailed -> "Re-verify your host token to resume live updates."
+        is WsConnectionState.Reconnecting -> "Live updates paused (attempt ${wsState.attempt}). Cached chats stay readable."
+        is WsConnectionState.Disconnected -> "Live updates are paused. Cached chats stay readable."
+        else -> ""
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.xl, vertical = spacing.xs)
+            .clip(shapes.cardRow)
+            .background(surfaceColor)
+            .border(spacing.hairlineWidth, accentColor.copy(alpha = 0.4f), shapes.cardRow)
+            .padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Icon(
+                imageVector = if (isAuthFailed) Icons.Rounded.Warning else Icons.Rounded.SyncProblem,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(20.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                Text(
+                    text = headlineText,
+                    style = type.titleBar,
+                    color = colors.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = bodyText,
+                    style = type.bodyCompact,
+                    color = colors.inkSecondary,
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            if (isAuthFailed) {
+                Button(
+                    onClick = onReverifyHost,
+                    shape = shapes.pill,
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.signalCrimson,
+                        contentColor = colors.inkInverse,
+                    ),
+                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                ) {
+                    Text("Re-verify", style = type.labelUi)
+                }
+                TextButton(
+                    onClick = onSwitchHost,
+                    shape = shapes.pill,
+                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                ) {
+                    Text("Switch host", style = type.labelUi, color = colors.inkSecondary)
+                }
+            } else {
+                Button(
+                    onClick = onReconnectNow,
+                    shape = shapes.pill,
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.signalAmber,
+                        contentColor = colors.inkInverse,
+                    ),
+                    modifier = Modifier.defaultMinSize(minWidth = spacing.touchFloor, minHeight = spacing.touchFloor),
+                ) {
+                    Text("Reconnect now", style = type.labelUi)
+                }
+            }
+        }
+    }
 }
 
 @Composable
