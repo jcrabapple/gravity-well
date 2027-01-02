@@ -1,6 +1,5 @@
 package us.snakepit.gravitywell.ui.deck
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +15,7 @@ import us.snakepit.gravitywell.net.ErrorRecoveryAction
 import us.snakepit.gravitywell.net.GatewayErrorMapper
 import us.snakepit.gravitywell.ui.sessions.FolderPickerState
 import us.snakepit.gravitywell.ui.sessions.FolderPickerTarget
+import us.snakepit.gravitywell.ui.sessions.HostFolderPickerController
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
 
 /**
@@ -33,6 +33,39 @@ class ControlDeckController(
     val state: StateFlow<ControlDeckUiState> = _state.asStateFlow()
 
     private var lastFailedAction: (() -> Unit)? = null
+
+    private val agentFolderPickerController = HostFolderPickerController(
+        supplementaryApi = supplementaryApi,
+        scope = scope,
+        readState = { _state.value.agentFolderPicker },
+        updateState = { transform ->
+            _state.update { it.copy(agentFolderPicker = transform(it.agentFolderPicker)) }
+        },
+        onConfirm = { selectedPath, _ ->
+            _state.update { st ->
+                val cur = st.agentForm
+                val nextForm = when (st.agentFolderPickerTarget) {
+                    AgentFolderPickerTarget.TEAM_PROJECT -> cur.copy(
+                        projectPath = selectedPath,
+                        workspace = cur.workspace.ifBlank { selectedPath },
+                        formError = null,
+                    )
+                    AgentFolderPickerTarget.WORKSPACE -> cur.copy(
+                        workspace = selectedPath,
+                        formError = null,
+                    )
+                    AgentFolderPickerTarget.EXTRA_DIR -> cur.copy(
+                        extraDirs = (cur.extraDirs + selectedPath).distinct(),
+                        formError = null,
+                    )
+                }
+                st.copy(
+                    agentForm = nextForm,
+                    agentFolderPicker = st.agentFolderPicker.copy(isOpen = false, error = null),
+                )
+            }
+        },
+    )
 
     fun selectTab(tab: ControlDeckTab) {
         lastFailedAction = null
@@ -801,153 +834,21 @@ class ControlDeckController(
         } else {
             FolderPickerTarget.PRIMARY_CWD
         }
-        _state.update { st ->
-            st.copy(
-                agentFolderPickerTarget = target,
-                agentFolderPicker = FolderPickerState(
-                    isOpen = true,
-                    targetField = pickerField,
-                    currentPath = initial.orEmpty(),
-                    showHidden = st.agentFolderPicker.showHidden,
-                    isLoading = true,
-                ),
-            )
-        }
-        loadAgentFolderPickerDirectory(path = initial, allowDefaultFallback = true)
+        _state.update { it.copy(agentFolderPickerTarget = target) }
+        agentFolderPickerController.open(target = pickerField, initialPath = initial)
     }
 
-    fun dismissAgentFolderPicker() {
-        _state.update { it.copy(agentFolderPicker = it.agentFolderPicker.copy(isOpen = false, error = null)) }
-    }
+    fun dismissAgentFolderPicker() = agentFolderPickerController.dismiss()
 
-    fun navigateAgentFolderPicker(path: String) {
-        val clean = path.trim()
-        if (clean.isEmpty()) return
-        _state.update { st ->
-            st.copy(
-                agentFolderPicker = st.agentFolderPicker.copy(
-                    currentPath = clean,
-                    filterQuery = "",
-                    isLoading = true,
-                    error = null,
-                ),
-            )
-        }
-        loadAgentFolderPickerDirectory(path = clean, allowDefaultFallback = false)
-    }
+    fun navigateAgentFolderPicker(path: String) = agentFolderPickerController.navigate(path)
 
-    fun navigateAgentFolderPickerUp() {
-        val parent = _state.value.agentFolderPicker.parentPath ?: return
-        navigateAgentFolderPicker(parent)
-    }
+    fun navigateAgentFolderPickerUp() = agentFolderPickerController.navigateUp()
 
-    fun toggleAgentFolderPickerShowHidden() {
-        val nextShow = !_state.value.agentFolderPicker.showHidden
-        val curPath = _state.value.agentFolderPicker.currentPath.ifBlank { null }
-        _state.update { st ->
-            st.copy(
-                agentFolderPicker = st.agentFolderPicker.copy(
-                    showHidden = nextShow,
-                    isLoading = true,
-                    error = null,
-                ),
-            )
-        }
-        loadAgentFolderPickerDirectory(path = curPath, allowDefaultFallback = false)
-    }
+    fun toggleAgentFolderPickerShowHidden() = agentFolderPickerController.toggleShowHidden()
 
-    fun updateAgentFolderPickerFilter(query: String) {
-        _state.update { st ->
-            st.copy(agentFolderPicker = st.agentFolderPicker.copy(filterQuery = query))
-        }
-    }
+    fun updateAgentFolderPickerFilter(query: String) = agentFolderPickerController.updateFilter(query)
 
-    fun confirmAgentFolderPickerSelection(selectedPath: String) {
-        val clean = selectedPath.trim()
-        if (clean.isEmpty()) return
-        val target = _state.value.agentFolderPickerTarget
-        _state.update { st ->
-            val cur = st.agentForm
-            val nextForm = when (target) {
-                AgentFolderPickerTarget.TEAM_PROJECT -> cur.copy(
-                    projectPath = clean,
-                    workspace = cur.workspace.ifBlank { clean },
-                    formError = null,
-                )
-                AgentFolderPickerTarget.WORKSPACE -> cur.copy(
-                    workspace = clean,
-                    formError = null,
-                )
-                AgentFolderPickerTarget.EXTRA_DIR -> cur.copy(
-                    extraDirs = (cur.extraDirs + clean).distinct(),
-                    formError = null,
-                )
-            }
-            st.copy(
-                agentForm = nextForm,
-                agentFolderPicker = st.agentFolderPicker.copy(isOpen = false, error = null),
-            )
-        }
-    }
-
-    private fun loadAgentFolderPickerDirectory(
-        path: String?,
-        allowDefaultFallback: Boolean,
-    ) {
-        val showHidden = _state.value.agentFolderPicker.showHidden
-        scope.launch {
-            try {
-                val res = supplementaryApi.listDirectories(path = path, showHidden = showHidden)
-                _state.update { st ->
-                    st.copy(
-                        agentFolderPicker = st.agentFolderPicker.copy(
-                            currentPath = res.path,
-                            parentPath = res.parentPath,
-                            isCurrentGitRepo = res.isGitRepo,
-                            shortcuts = res.shortcuts,
-                            items = res.items,
-                            isLoading = false,
-                            error = null,
-                        ),
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                if (allowDefaultFallback && !path.isNullOrBlank()) {
-                    try {
-                        val fallback = supplementaryApi.listDirectories(path = null, showHidden = showHidden)
-                        _state.update { st ->
-                            st.copy(
-                                agentFolderPicker = st.agentFolderPicker.copy(
-                                    currentPath = fallback.path,
-                                    parentPath = fallback.parentPath,
-                                    isCurrentGitRepo = fallback.isGitRepo,
-                                    shortcuts = fallback.shortcuts,
-                                    items = fallback.items,
-                                    isLoading = false,
-                                    error = null,
-                                ),
-                            )
-                        }
-                        return@launch
-                    } catch (ce2: CancellationException) {
-                        throw ce2
-                    } catch (_: Throwable) {
-                        // Fall through
-                    }
-                }
-                _state.update { st ->
-                    st.copy(
-                        agentFolderPicker = st.agentFolderPicker.copy(
-                            isLoading = false,
-                            error = t.message ?: "Failed to load host folders",
-                        ),
-                    )
-                }
-            }
-        }
-    }
+    fun confirmAgentFolderPickerSelection(selectedPath: String) = agentFolderPickerController.confirm(selectedPath)
 
     fun submitAgentForm() {
         val form = _state.value.agentForm

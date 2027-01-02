@@ -28,6 +28,7 @@ import us.snakepit.gravitywell.ui.deck.ControlDeckValidation
 import us.snakepit.gravitywell.ui.deck.EcosystemApi
 import us.snakepit.gravitywell.ui.sessions.FolderPickerState
 import us.snakepit.gravitywell.ui.sessions.FolderPickerTarget
+import us.snakepit.gravitywell.ui.sessions.HostFolderPickerController
 import us.snakepit.gravitywell.ui.sessions.SessionSupplementaryApi
 
 class ActionsController(
@@ -53,6 +54,23 @@ class ActionsController(
     private var searchDebounceJob: Job? = null
     private var cronPreviewJob: Job? = null
     private var lastFailedAction: (() -> Unit)? = null
+
+    private val folderPickerController = HostFolderPickerController(
+        supplementaryApi = supplementaryApi,
+        scope = scope,
+        readState = { _state.value.folderPicker },
+        updateState = { transform ->
+            _state.update { it.copy(folderPicker = transform(it.folderPicker)) }
+        },
+        onConfirm = { selectedPath, _ ->
+            _state.update { cur ->
+                cur.copy(
+                    jobForm = cur.jobForm.copy(cwd = selectedPath, errorMessage = null),
+                    folderPicker = cur.folderPicker.copy(isOpen = false, error = null),
+                )
+            }
+        },
+    )
 
     init {
         hydrateFromCache()
@@ -802,147 +820,20 @@ class ActionsController(
 
     fun openFolderPicker() {
         val candidate = _state.value.jobForm.cwd.trim().ifEmpty { host.defaultCwd?.trim()?.ifEmpty { null } }
-        _state.update { cur ->
-            cur.copy(
-                folderPicker = FolderPickerState(
-                    isOpen = true,
-                    targetField = FolderPickerTarget.PRIMARY_CWD,
-                    currentPath = candidate.orEmpty(),
-                    showHidden = cur.folderPicker.showHidden,
-                    isLoading = true,
-                ),
-            )
-        }
-        loadFolderPickerDirectory(path = candidate, allowDefaultFallback = true)
+        folderPickerController.open(target = FolderPickerTarget.PRIMARY_CWD, initialPath = candidate)
     }
 
-    fun dismissFolderPicker() {
-        _state.update { it.copy(folderPicker = it.folderPicker.copy(isOpen = false, error = null)) }
-    }
+    fun dismissFolderPicker() = folderPickerController.dismiss()
 
-    fun navigateFolderPicker(path: String) {
-        val clean = path.trim()
-        if (clean.isEmpty()) return
-        _state.update { cur ->
-            cur.copy(
-                folderPicker = cur.folderPicker.copy(
-                    currentPath = clean,
-                    filterQuery = "",
-                    isLoading = true,
-                    error = null,
-                ),
-            )
-        }
-        loadFolderPickerDirectory(path = clean, allowDefaultFallback = false)
-    }
+    fun navigateFolderPicker(path: String) = folderPickerController.navigate(path)
 
-    fun navigateFolderPickerUp() {
-        val parent = _state.value.folderPicker.parentPath ?: return
-        navigateFolderPicker(parent)
-    }
+    fun navigateFolderPickerUp() = folderPickerController.navigateUp()
 
-    fun toggleFolderPickerShowHidden() {
-        val nextShowHidden = !_state.value.folderPicker.showHidden
-        val curPath = _state.value.folderPicker.currentPath.ifBlank { null }
-        _state.update { cur ->
-            cur.copy(
-                folderPicker = cur.folderPicker.copy(
-                    showHidden = nextShowHidden,
-                    isLoading = true,
-                    error = null,
-                ),
-            )
-        }
-        loadFolderPickerDirectory(path = curPath, allowDefaultFallback = false)
-    }
+    fun toggleFolderPickerShowHidden() = folderPickerController.toggleShowHidden()
 
-    fun updateFolderPickerFilter(query: String) {
-        _state.update { cur ->
-            cur.copy(folderPicker = cur.folderPicker.copy(filterQuery = query))
-        }
-    }
+    fun updateFolderPickerFilter(query: String) = folderPickerController.updateFilter(query)
 
-    fun confirmFolderPickerSelection(selectedPath: String) {
-        val clean = selectedPath.trim()
-        if (clean.isEmpty()) return
-        _state.update { cur ->
-            cur.copy(
-                jobForm = cur.jobForm.copy(cwd = clean, errorMessage = null),
-                folderPicker = cur.folderPicker.copy(isOpen = false, error = null),
-            )
-        }
-    }
-
-    private fun loadFolderPickerDirectory(
-        path: String?,
-        allowDefaultFallback: Boolean,
-    ) {
-        val supp = supplementaryApi
-        if (supp == null) {
-            _state.update { cur ->
-                cur.copy(
-                    folderPicker = cur.folderPicker.copy(
-                        isLoading = false,
-                        error = "Host folder browser is unavailable.",
-                    ),
-                )
-            }
-            return
-        }
-        val showHidden = _state.value.folderPicker.showHidden
-        scope.launch {
-            try {
-                val res = supp.listDirectories(path = path, showHidden = showHidden)
-                _state.update { cur ->
-                    cur.copy(
-                        folderPicker = cur.folderPicker.copy(
-                            currentPath = res.path,
-                            parentPath = res.parentPath,
-                            isCurrentGitRepo = res.isGitRepo,
-                            shortcuts = res.shortcuts,
-                            items = res.items,
-                            isLoading = false,
-                            error = null,
-                        ),
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                if (allowDefaultFallback && !path.isNullOrBlank()) {
-                    try {
-                        val fallbackRes = supp.listDirectories(path = null, showHidden = showHidden)
-                        _state.update { cur ->
-                            cur.copy(
-                                folderPicker = cur.folderPicker.copy(
-                                    currentPath = fallbackRes.path,
-                                    parentPath = fallbackRes.parentPath,
-                                    isCurrentGitRepo = fallbackRes.isGitRepo,
-                                    shortcuts = fallbackRes.shortcuts,
-                                    items = fallbackRes.items,
-                                    isLoading = false,
-                                    error = null,
-                                ),
-                            )
-                        }
-                        return@launch
-                    } catch (ce2: CancellationException) {
-                        throw ce2
-                    } catch (_: Throwable) {
-                        // Fall through to display original error
-                    }
-                }
-                _state.update { cur ->
-                    cur.copy(
-                        folderPicker = cur.folderPicker.copy(
-                            isLoading = false,
-                            error = t.message ?: "Failed to load directories",
-                        ),
-                    )
-                }
-            }
-        }
-    }
+    fun confirmFolderPickerSelection(selectedPath: String) = folderPickerController.confirm(selectedPath)
 
     fun updateJobForm(transform: (ActionJobFormState) -> ActionJobFormState) {
         val prev = _state.value.jobForm
