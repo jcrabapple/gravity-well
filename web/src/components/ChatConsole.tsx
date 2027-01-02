@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
 import { ScrollableRegion } from './ScrollableRegion';
 import { useCopyFeedback } from './ui/useCopyFeedback';
@@ -927,8 +927,20 @@ export function ChatConsole({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fullscreenFileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingSelectionRef = useRef<number | null>(null);
   const fullscreenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const userTurnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  useLayoutEffect(() => {
+    if (pendingSelectionRef.current === null) return;
+    const pos = pendingSelectionRef.current;
+    pendingSelectionRef.current = null;
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    }
+  }, [draft, cursorPos]);
 
   const timeline = useMemo(() => reduceEventsToTimeline(events), [events]);
   const userTurns = useMemo(() => extractTurnOutline(timeline), [timeline]);
@@ -1172,11 +1184,15 @@ export function ChatConsole({
 
   const selectAutocompleteItem = useCallback(
     (index: number) => {
-      if (slashPopupOpen) {
+      if (slashPopupOpen && activeMention) {
         const cmd = matchingCommands[index];
         if (!cmd) return;
-        setDraft(`/${cmd.name} `);
-        setCursorPos(cmd.name.length + 2);
+        const after = draft.slice(activeMention.end);
+        const separator = after.startsWith(' ') ? '' : ' ';
+        const nextCursor = cmd.name.length + 2;
+        pendingSelectionRef.current = nextCursor;
+        setDraft(`/${cmd.name}${separator}${after}`);
+        setCursorPos(nextCursor);
         setActiveMention(null);
         textareaRef.current?.focus();
         return;
@@ -3077,14 +3093,21 @@ export function ChatConsole({
           <IconButton
             size="lg"
             onClick={() => {
-              if (draft.startsWith('/')) {
-                setDraft('');
-                setCursorPos(0);
-              } else {
-                setDraft('/');
-                setCursorPos(1);
-                textareaRef.current?.focus();
+              if (activeMention?.kind === '/') {
+                const shouldStripLeadingSlash = draft === '/' || activeMention.end === 1;
+                setActiveMention(null);
+                if (shouldStripLeadingSlash) {
+                  setDraft((prev) => (prev.startsWith('/') ? prev.slice(1) : prev));
+                  setCursorPos(0);
+                }
+                return;
               }
+              if (!draft.startsWith('/')) {
+                pendingSelectionRef.current = 1;
+                setDraft(`/${draft}`);
+                setCursorPos(1);
+              }
+              textareaRef.current?.focus();
             }}
             label="Slash commands"
             tooltip="Slash commands (/btw, /diff, /codesearch, /compact)"
