@@ -37,6 +37,7 @@ import type {
 } from './api/types';
 import { GatewayWsManager } from './api/ws';
 import { ChatConsole } from './components/ChatConsole';
+import { ConnectionRecoveryBanner } from './components/ConnectionRecoveryBanner';
 import { useConfirmDialog } from './components/ConfirmDialog';
 import { IconButton } from './components/IconButton';
 import { NewSessionModal, type NewSessionCreatedMeta } from './components/NewSessionModal';
@@ -114,8 +115,10 @@ export function App() {
   const [consoleAlert, setConsoleAlert] = useState<{ message: string; count: number } | null>(null);
 
   const [tab, setTab] = useState<PrimaryTab>(initialUrl.tab);
-  const [streamState, setStreamState] = useState<StreamState>('disconnected');
+  const [streamState, setStreamState] = useState<StreamState>('connecting');
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [latestCursor, setLatestCursor] = useState(0);
+  const wsManagerRef = useRef<GatewayWsManager | null>(null);
   const [compactDensity, setCompactDensity] = useState<boolean>(() => loadCompactDensity());
   const [appTheme, setAppThemeState] = useState<AppThemeId>(() => loadStoredTheme());
 
@@ -200,6 +203,8 @@ export function App() {
     setActiveSession(null);
     setSessions([]);
     setEventsBySession({});
+    setStreamState('connecting');
+    setReconnectAttempt(0);
   }, []);
 
   const handleDisconnect = useCallback(() => {
@@ -216,6 +221,19 @@ export function App() {
     },
     [resetSessionState]
   );
+
+  const handleReconnectNow = useCallback(() => {
+    wsManagerRef.current?.reconnectNow();
+  }, []);
+
+  const handleSignInAgain = useCallback(() => {
+    const hostLabel = info?.hostname?.trim();
+    handleAuthFailure(
+      hostLabel
+        ? `Your session for ${hostLabel} expired or no longer has permission. Sign in again with a valid access token or pairing link.`
+        : 'Your gateway session expired or no longer has permission. Sign in again with a valid access token or pairing link.'
+    );
+  }, [handleAuthFailure, info?.hostname]);
 
   const client = useMemo(
     () => new GatewayClient(token, () => handleAuthFailure()),
@@ -657,7 +675,10 @@ export function App() {
   useEffect(() => {
     if (!token || !hasInfo) return;
     const mgr = new GatewayWsManager(client, {
-      onStateChange: setStreamState,
+      onStateChange: (nextState, attempt) => {
+        setStreamState(nextState);
+        setReconnectAttempt(attempt);
+      },
       onHello: (h) => setLatestCursor(h.latest_cursor || 0),
       onEvent: (ev) => wsHandlersRef.current.handleWsEvent(ev),
       onErrorFrame: (errFrame) => {
@@ -679,8 +700,14 @@ export function App() {
         }
       },
     });
+    wsManagerRef.current = mgr;
     mgr.start();
-    return () => mgr.stop();
+    return () => {
+      if (wsManagerRef.current === mgr) {
+        wsManagerRef.current = null;
+      }
+      mgr.stop();
+    };
   }, [token, hasInfo, client]);
 
   // Quick Notes due-reminder checker
@@ -1095,6 +1122,14 @@ export function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        <ConnectionRecoveryBanner
+          streamState={streamState}
+          reconnectAttempt={reconnectAttempt}
+          hostname={info.hostname}
+          onReconnectNow={handleReconnectNow}
+          onSignInAgain={handleSignInAgain}
+        />
+
         {consoleAlert && (
           <div className="shrink-0 px-4 pt-3 pb-1 bg-chassis-void">
             <div
@@ -1188,6 +1223,8 @@ export function App() {
                   events={eventsBySession[activeSession.session_id] || []}
                   streamState={streamState}
                   latestCursor={latestCursor}
+                  onReconnectNow={handleReconnectNow}
+                  onSignInAgain={handleSignInAgain}
                   initialDraft={initialDraftBySession[activeSession.session_id]}
                   onInitialDraftConsumed={() => {
                     const sid = activeSession.session_id;

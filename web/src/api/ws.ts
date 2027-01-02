@@ -11,7 +11,7 @@ export interface WsHelloFrame {
 }
 
 export interface WsCallbacks {
-  onStateChange?: (state: StreamState) => void;
+  onStateChange?: (state: StreamState, reconnectAttempt: number) => void;
   onHello?: (hello: WsHelloFrame) => void;
   onEvent?: (event: GatewayEvent) => void;
   onResyncRequired?: (info: { after: number; min_cursor_retained: number; latest_cursor: number }) => void;
@@ -37,9 +37,27 @@ export class GatewayWsManager {
   private generation = 0;
   private cursor = 0;
   private retryMs = 1000;
+  private reconnectAttempt = 0;
+  private lastNotifiedAttempt = 0;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
   private state: StreamState = 'disconnected';
+  private wakeListenersAttached = false;
+
+  private readonly handleOnline = (): void => {
+    if (this.closed) return;
+    if (this.state === 'reconnecting' || this.state === 'disconnected') {
+      this.reconnectNow();
+    }
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    if (this.closed) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (this.state === 'reconnecting' || this.state === 'disconnected') {
+      this.reconnectNow();
+    }
+  };
 
   constructor(client: GatewayClient, callbacks: WsCallbacks) {
     this.client = client;
@@ -48,6 +66,10 @@ export class GatewayWsManager {
 
   getCursor(): number {
     return this.cursor;
+  }
+
+  getReconnectAttempt(): number {
+    return this.reconnectAttempt;
   }
 
   setCursor(cursor: number): void {
@@ -61,22 +83,36 @@ export class GatewayWsManager {
   }
 
   private setState(next: StreamState): void {
-    if (this.state !== next) {
+    if (this.state !== next || this.lastNotifiedAttempt !== this.reconnectAttempt) {
       this.state = next;
-      this.callbacks.onStateChange?.(next);
+      this.lastNotifiedAttempt = this.reconnectAttempt;
+      this.callbacks.onStateChange?.(next, this.reconnectAttempt);
     }
   }
 
-  start(): void {
-    this.closed = false;
-    this.generation += 1;
-    void this.connect(this.generation);
+  private attachWakeListeners(): void {
+    if (this.wakeListenersAttached) return;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.handleOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+    this.wakeListenersAttached = true;
   }
 
-  stop(): void {
-    this.closed = true;
-    this.generation += 1;
-    this.clearTimers();
+  private detachWakeListeners(): void {
+    if (!this.wakeListenersAttached) return;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.handleOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+    this.wakeListenersAttached = false;
+  }
+
+  private closeSocket(): void {
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.onerror = null;
@@ -85,6 +121,34 @@ export class GatewayWsManager {
       this.ws.close();
       this.ws = null;
     }
+  }
+
+  start(): void {
+    this.closed = false;
+    this.retryMs = 1000;
+    this.reconnectAttempt = 0;
+    this.generation += 1;
+    this.attachWakeListeners();
+    void this.connect(this.generation);
+  }
+
+  reconnectNow(): void {
+    if (this.closed || this.state === 'auth_failed') return;
+    this.clearTimers();
+    this.closeSocket();
+    this.retryMs = 1000;
+    this.reconnectAttempt = Math.max(1, this.reconnectAttempt);
+    this.generation += 1;
+    void this.connect(this.generation);
+  }
+
+  stop(): void {
+    this.closed = true;
+    this.generation += 1;
+    this.detachWakeListeners();
+    this.clearTimers();
+    this.closeSocket();
+    this.reconnectAttempt = 0;
     this.setState('disconnected');
   }
 
@@ -101,6 +165,7 @@ export class GatewayWsManager {
 
   private scheduleReconnect(gen: number): void {
     if (this.closed || gen !== this.generation) return;
+    this.reconnectAttempt += 1;
     this.setState('reconnecting');
     const jitter = Math.round(this.retryMs * Math.random() * 0.2);
     const delay = this.retryMs + jitter;
@@ -114,7 +179,7 @@ export class GatewayWsManager {
 
   private async connect(gen: number): Promise<void> {
     if (this.closed || gen !== this.generation) return;
-    this.setState(this.cursor > 0 ? 'reconnecting' : 'connecting');
+    this.setState(this.cursor > 0 || this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting');
 
     try {
       const { ticket } = await this.client.mintWsTicket();
@@ -134,6 +199,7 @@ export class GatewayWsManager {
           return;
         }
         this.retryMs = 1000;
+        this.reconnectAttempt = 0;
         ws.send(JSON.stringify({ frame: 'hello', client: 'gravity-well-web', version: '4.3.0' }));
         this.pingTimer = window.setInterval(() => {
           if (gen === this.generation && ws.readyState === WebSocket.OPEN) {
@@ -222,6 +288,7 @@ export class GatewayWsManager {
         this.ws = null;
         if (this.closed) return;
         if (ev.code === 4401 || ev.code === 4403) {
+          this.reconnectAttempt = 0;
           this.setState('auth_failed');
           return;
         }
@@ -230,6 +297,7 @@ export class GatewayWsManager {
     } catch (err) {
       if (this.closed || gen !== this.generation) return;
       if (err instanceof GatewayApiError && (err.status === 401 || err.status === 403)) {
+        this.reconnectAttempt = 0;
         this.setState('auth_failed');
         return;
       }

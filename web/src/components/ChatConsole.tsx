@@ -580,6 +580,8 @@ interface ChatConsoleProps {
   events: GatewayEvent[];
   streamState: StreamState;
   latestCursor: number;
+  onReconnectNow?: () => void;
+  onSignInAgain?: () => void;
   initialDraft?: string;
   onInitialDraftConsumed?: () => void;
   onBack?: () => void;
@@ -783,6 +785,8 @@ export function ChatConsole({
   events,
   streamState,
   latestCursor,
+  onReconnectNow,
+  onSignInAgain,
   initialDraft,
   onInitialDraftConsumed,
   onBack,
@@ -2107,7 +2111,7 @@ export function ChatConsole({
             </div>
 
             {/* Sandbox + Workspace + Stream Cursor */}
-            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-stratum-raised border border-hairline text-[11px] font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-stratum-raised border border-hairline text-[11px] font-mono">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded shrink-0 ${
@@ -2127,7 +2131,7 @@ export function ChatConsole({
                   {session.cwd}
                 </span>
               </div>
-              <div className="shrink-0 tnum">
+              <div className="shrink-0 flex items-center gap-2 tnum">
                 {streamState === 'live' && (
                   <span className="text-signal-emerald">LIVE #{latestCursor}</span>
                 )}
@@ -2141,6 +2145,25 @@ export function ChatConsole({
                 )}
                 {(streamState === 'connecting' || streamState === 'disconnected') && (
                   <span className="text-ink-muted">{streamState.toUpperCase()}</span>
+                )}
+                {(streamState === 'reconnecting' || streamState === 'disconnected') &&
+                  onReconnectNow && (
+                    <button
+                      type="button"
+                      onClick={onReconnectNow}
+                      className="min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-full bg-signal-amber text-ink-inverse font-sans text-[11px] font-semibold inline-flex items-center hover:brightness-110 transition-all cursor-pointer"
+                    >
+                      Reconnect now
+                    </button>
+                  )}
+                {streamState === 'auth_failed' && onSignInAgain && (
+                  <button
+                    type="button"
+                    onClick={onSignInAgain}
+                    className="min-h-8 pointer-coarse:min-h-11 px-2.5 rounded-full bg-signal-crimson text-ink-inverse font-sans text-[11px] font-semibold inline-flex items-center hover:brightness-110 transition-all cursor-pointer"
+                  >
+                    Sign in again
+                  </button>
                 )}
               </div>
             </div>
