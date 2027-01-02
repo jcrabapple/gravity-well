@@ -216,6 +216,87 @@ describe('ActionMenu primitive', () => {
     expect(document.activeElement).toBe(trigger);
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
+
+  it('supports menuitemradio aria-checked, role="separator", aria-hidden sectionLabel, menuHeader, and document-level Escape focus restoration', () => {
+    const onSelectAsk = vi.fn();
+    const onSelectAuto = vi.fn();
+    const onSelectDanger = vi.fn();
+
+    render(
+      <div>
+        <button type="button">Outside focus target</button>
+        <ActionMenu
+          menuLabel="Approval modes"
+          menuHeader={<div aria-hidden="true">Approval mode</div>}
+          renderTrigger={(props) => (
+            <button type="button" {...props}>
+              Mode trigger
+            </button>
+          )}
+          items={[
+            {
+              id: 'ask',
+              role: 'menuitemradio',
+              checked: true,
+              sectionLabel: 'Standard',
+              label: 'Ask',
+              onSelect: onSelectAsk,
+            },
+            {
+              id: 'auto',
+              role: 'menuitemradio',
+              checked: false,
+              label: 'Auto',
+              onSelect: onSelectAuto,
+            },
+            {
+              id: 'danger',
+              dividerBefore: true,
+              sectionLabel: 'Advanced',
+              label: 'Reset',
+              onSelect: onSelectDanger,
+            },
+          ]}
+        />
+      </div>
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Mode trigger' });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+
+    const menu = screen.getByRole('menu', { name: 'Approval modes' });
+    expect(within(menu).getByText('Approval mode')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(menu).getByText('Standard')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(menu).getByText('Advanced')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(menu).getAllByRole('separator')).toHaveLength(1);
+
+    const askItem = screen.getByRole('menuitemradio', { name: 'Ask' });
+    const autoItem = screen.getByRole('menuitemradio', { name: 'Auto' });
+    const resetItem = screen.getByRole('menuitem', { name: 'Reset' });
+
+    expect(askItem).toHaveAttribute('aria-checked', 'true');
+    expect(autoItem).toHaveAttribute('aria-checked', 'false');
+    expect(resetItem).not.toHaveAttribute('aria-checked');
+    expect(document.activeElement).toBe(askItem);
+
+    // ArrowDown skips decorative headings and separator
+    fireEvent.keyDown(askItem, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(autoItem);
+    fireEvent.keyDown(autoItem, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(resetItem);
+    fireEvent.keyDown(resetItem, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(autoItem);
+
+    // If focus leaves the menu while open, document-level Escape still closes and restores focus to trigger
+    const outsideBtn = screen.getByRole('button', { name: 'Outside focus target' });
+    outsideBtn.focus();
+    expect(document.activeElement).toBe(outsideBtn);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 describe('Integrated ARIA states across views', () => {

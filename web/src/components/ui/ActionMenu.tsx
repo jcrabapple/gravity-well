@@ -6,6 +6,10 @@ export interface ActionMenuItem {
   icon?: React.ReactNode;
   disabled?: boolean;
   className?: string;
+  role?: 'menuitem' | 'menuitemradio';
+  checked?: boolean;
+  sectionLabel?: string;
+  dividerBefore?: boolean;
   onSelect: () => void;
 }
 
@@ -22,6 +26,7 @@ export interface ActionMenuProps {
   items: ReadonlyArray<ActionMenuItem>;
   menuLabel: string;
   renderTrigger: (props: ActionMenuTriggerProps) => React.ReactNode;
+  menuHeader?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   stopPropagation?: boolean;
@@ -33,6 +38,7 @@ export function ActionMenu({
   items,
   menuLabel,
   renderTrigger,
+  menuHeader,
   open: controlledOpen,
   onOpenChange,
   stopPropagation = false,
@@ -119,7 +125,7 @@ export function ActionMenu({
     }
   }, [open]);
 
-  // Outside pointer-down dismissal
+  // Outside pointer-down dismissal and document-level Escape fallback
   useEffect(() => {
     if (!open) return;
     function handlePointerDown(e: PointerEvent) {
@@ -127,9 +133,18 @@ export function ActionMenu({
         setOpen(false);
       }
     }
+    function handleDocumentKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
     document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleDocumentKeyDown);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleDocumentKeyDown);
     };
   }, [open, setOpen]);
 
@@ -197,32 +212,46 @@ export function ActionMenu({
 
       {open && (
         <div id={menuId} role="menu" aria-label={menuLabel} className={menuClassName}>
+          {menuHeader}
           {items.map((item, idx) => (
-            <button
-              key={item.id}
-              ref={(el) => {
-                itemRefs.current[idx] = el;
-              }}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              disabled={item.disabled}
-              onClick={(e) => {
-                if (stopPropagation) e.stopPropagation();
-                if (item.disabled) return;
-                triggerRef.current?.focus();
-                setOpen(false);
-                item.onSelect();
-              }}
-              onKeyDown={(e) => handleItemKeyDown(e, idx)}
-              className={
-                item.className ??
-                'w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2'
-              }
-            >
-              {item.icon}
-              {item.label}
-            </button>
+            <React.Fragment key={item.id}>
+              {item.dividerBefore && (
+                <div role="separator" className="my-1 border-t border-hairline" />
+              )}
+              {item.sectionLabel && (
+                <div
+                  aria-hidden="true"
+                  className="px-4 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted"
+                >
+                  {item.sectionLabel}
+                </div>
+              )}
+              <button
+                ref={(el) => {
+                  itemRefs.current[idx] = el;
+                }}
+                type="button"
+                role={item.role ?? 'menuitem'}
+                aria-checked={item.role === 'menuitemradio' ? Boolean(item.checked) : undefined}
+                tabIndex={-1}
+                disabled={item.disabled}
+                onClick={(e) => {
+                  if (stopPropagation) e.stopPropagation();
+                  if (item.disabled) return;
+                  triggerRef.current?.focus();
+                  setOpen(false);
+                  item.onSelect();
+                }}
+                onKeyDown={(e) => handleItemKeyDown(e, idx)}
+                className={
+                  item.className ??
+                  'w-full px-3 py-2 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-2'
+                }
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            </React.Fragment>
           ))}
         </div>
       )}

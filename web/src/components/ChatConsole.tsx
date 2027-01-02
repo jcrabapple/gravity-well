@@ -73,6 +73,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { countDiffLines, DiffView, extractToolDiff } from './DiffView';
 import { DockedApprovals, formatAutoReview } from './DockedApprovals';
 import { IconButton } from './IconButton';
+import { ActionMenu, type ActionMenuItem } from './ui/ActionMenu';
 import { ProgressBar } from './ui/ProgressBar';
 import { useListboxNavigation } from './ui/useListboxNavigation';
 import { MarkdownMessage } from './MarkdownMessage';
@@ -857,8 +858,6 @@ export function ChatConsole({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
-  const modeMenuRef = useRef<HTMLDivElement | null>(null);
-  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const configTriggerRef = useRef<HTMLButtonElement | null>(null);
   const configPopoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -888,42 +887,6 @@ export function ChatConsole({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [configOpen]);
-
-  useEffect(() => {
-    if (!modeMenuOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (modeMenuRef.current && !modeMenuRef.current.contains(e.target as Node)) {
-        setModeMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModeMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [modeMenuOpen]);
-
-  useEffect(() => {
-    if (!headerMenuOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
-        setHeaderMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHeaderMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [headerMenuOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fullscreenFileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1778,76 +1741,88 @@ export function ChatConsole({
 
           {/* Mode Quick-Switcher Pill */}
           {session.is_live && (
-            <div ref={modeMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => {
+            <ActionMenu
+              open={modeMenuOpen}
+              onOpenChange={(nextOpen) => {
+                if (nextOpen) {
                   setConfigOpen(false);
                   setHeaderMenuOpen(false);
-                  setModeMenuOpen((v) => !v);
-                }}
-                aria-haspopup="menu"
-                aria-expanded={modeMenuOpen}
-                aria-label={`Approval mode: ${currentModeLabel}`}
-                title="Approval mode"
-                className={`h-8 px-2 sm:px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${currentModeTone.pill}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentModeTone.dot}`} />
-                <span className="truncate max-w-[56px] sm:max-w-[104px]">{currentModeLabel}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                    modeMenuOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-              {modeMenuOpen && (
+                }
+                setModeMenuOpen(nextOpen);
+              }}
+              containerClassName="relative"
+              menuLabel="Approval modes"
+              menuClassName="absolute right-0 top-9 z-30 w-60 rounded-xl bg-stratum-raised border border-hairline-strong shadow-lg py-1.5 text-xs"
+              menuHeader={
                 <div
-                  role="menu"
-                  aria-label="Approval modes"
-                  className="absolute right-0 top-9 z-30 w-60 rounded-xl bg-stratum-raised border border-hairline-strong shadow-lg py-1.5 text-xs"
+                  aria-hidden="true"
+                  className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted"
                 >
-                  <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted">
-                    Approval mode
-                  </div>
-                  {modeChoices.map((ch) => {
-                    const isSelected = ch.value === currentMode;
-                    const tone = modePillTone(ch.value);
-                    return (
-                      <button
-                        key={ch.value}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={isSelected}
-                        onClick={() => {
-                          setModeMenuOpen(false);
-                          void handleConfigUpdate({ mode: ch.value });
-                        }}
-                        className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-start gap-2 transition-colors ${
-                          isSelected ? 'bg-stratum-well/60 text-ink-primary' : 'text-ink-primary'
+                  Approval mode
+                </div>
+              }
+              renderTrigger={(triggerProps) => (
+                <button
+                  {...triggerProps}
+                  type="button"
+                  aria-label={`Approval mode: ${currentModeLabel}`}
+                  title="Approval mode"
+                  className={`h-8 px-2 sm:px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${currentModeTone.pill}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentModeTone.dot}`}
+                  />
+                  <span className="truncate max-w-[56px] sm:max-w-[104px]">{currentModeLabel}</span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                      modeMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              )}
+              items={modeChoices.map((ch): ActionMenuItem => {
+                const isSelected = ch.value === currentMode;
+                const tone = modePillTone(ch.value);
+                return {
+                  id: ch.value,
+                  role: 'menuitemradio',
+                  checked: isSelected,
+                  icon: (
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full shrink-0 mt-1 ${tone.dot}`}
+                    />
+                  ),
+                  label: (
+                    <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                      <span
+                        className={`font-mono flex items-center justify-between gap-2 ${
+                          isSelected ? 'text-signal-cyan font-medium' : 'text-ink-primary'
                         }`}
                       >
-                        <span className={`w-2 h-2 rounded-full shrink-0 mt-1 ${tone.dot}`} />
-                        <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                          <span
-                            className={`font-mono flex items-center justify-between gap-2 ${
-                              isSelected ? 'text-signal-cyan font-medium' : 'text-ink-primary'
-                            }`}
-                          >
-                            <span>{ch.name || ch.label || ch.value}</span>
-                            {isSelected && <Check className="w-3.5 h-3.5 text-signal-cyan shrink-0" />}
-                          </span>
-                          {ch.description && (
-                            <span className="text-[11px] text-ink-muted leading-snug">
-                              {ch.description}
-                            </span>
-                          )}
+                        <span>{ch.name || ch.label || ch.value}</span>
+                        {isSelected && (
+                          <Check aria-hidden="true" className="w-3.5 h-3.5 text-signal-cyan shrink-0" />
+                        )}
+                      </span>
+                      {ch.description && (
+                        <span className="text-[11px] text-ink-muted leading-snug">
+                          {ch.description}
                         </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                      )}
+                    </span>
+                  ),
+                  className: `w-full px-3 py-2 text-left hover:bg-stratum-well flex items-start gap-2 transition-colors ${
+                    isSelected ? 'bg-stratum-well/60 text-ink-primary' : 'text-ink-primary'
+                  }`,
+                  onSelect: () => {
+                    void handleConfigUpdate({ mode: ch.value });
+                  },
+                };
+              })}
+            />
           )}
 
           {/* Compact Model & Context Trigger Chip */}
@@ -1904,103 +1879,87 @@ export function ChatConsole({
           </button>
 
           {/* Header Overflow Menu */}
-          <div ref={headerMenuRef} className="relative">
-            <IconButton
-              size="sm"
-              onClick={() => {
+          <ActionMenu
+            open={headerMenuOpen}
+            onOpenChange={(nextOpen) => {
+              if (nextOpen) {
                 setModeMenuOpen(false);
                 setConfigOpen(false);
-                setHeaderMenuOpen((v) => !v);
-              }}
-              label="Console actions"
-              aria-haspopup="menu"
-              aria-expanded={headerMenuOpen}
-              className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised transition-colors cursor-pointer"
-            >
-              <MoreVertical className="w-4 h-4" />
-            </IconButton>
-            {headerMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Chat options"
-                className="absolute right-0 top-10 z-30 w-64 rounded-xl bg-stratum-raised border border-hairline-strong shadow-lg py-1.5 text-[13.5px]"
+              }
+              setHeaderMenuOpen(nextOpen);
+            }}
+            containerClassName="relative"
+            menuLabel="Chat options"
+            menuClassName="absolute right-0 top-10 z-30 w-64 rounded-xl bg-stratum-raised border border-hairline-strong shadow-lg py-1.5 text-[13.5px]"
+            renderTrigger={(triggerProps) => (
+              <IconButton
+                {...triggerProps}
+                size="sm"
+                label="Console actions"
+                className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-primary hover:bg-stratum-raised transition-colors cursor-pointer"
               >
-                <div className="px-4 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted">
-                  Chat
-                </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
+                <MoreVertical className="w-4 h-4" />
+              </IconButton>
+            )}
+            items={((): ActionMenuItem[] => {
+              const itemClass =
+                'w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors';
+              const menuItems: ActionMenuItem[] = [
+                {
+                  id: 'rename',
+                  sectionLabel: 'Chat',
+                  label: 'Rename',
+                  icon: <Edit3 className="w-4 h-4 text-signal-cyan shrink-0" aria-hidden="true" />,
+                  className: itemClass,
+                  onSelect: () => {
                     if (onRenameSession) onRenameSession();
                     else setRenameDialogOpen(true);
-                  }}
-                  className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
-                >
-                  <Edit3 className="w-4 h-4 text-signal-cyan shrink-0" /> Rename
-                </button>
-                {onForkSession && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onForkSession();
-                    }}
-                    className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
-                  >
-                    <GitFork className="w-4 h-4 text-signal-emerald shrink-0" /> Fork Chat
-                  </button>
-                )}
-                {onTogglePin && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onTogglePin();
-                    }}
-                    className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
-                  >
-                    <Pin className="w-4 h-4 text-signal-amber shrink-0" />{' '}
-                    {session.pinned ? 'Unpin' : 'Pin'}
-                  </button>
-                )}
-                {onToggleArchive && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onToggleArchive();
-                    }}
-                    className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
-                  >
-                    <Archive className="w-4 h-4 text-ink-secondary shrink-0" />{' '}
-                    {session.archived ? 'Unarchive' : 'Archive'}
-                  </button>
-                )}
-                <div className="my-1 border-t border-hairline" />
-                <div className="px-4 py-1 text-[10px] font-mono uppercase tracking-wider text-ink-muted">
-                  Workspace
-                </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    setRulesModalOpen(true);
-                  }}
-                  className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
-                >
-                  <Shield className="w-4 h-4 text-signal-violet shrink-0" /> Project Rules
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
+                  },
+                },
+              ];
+              if (onForkSession) {
+                menuItems.push({
+                  id: 'fork',
+                  label: 'Fork Chat',
+                  icon: <GitFork className="w-4 h-4 text-signal-emerald shrink-0" aria-hidden="true" />,
+                  className: itemClass,
+                  onSelect: () => onForkSession(),
+                });
+              }
+              if (onTogglePin) {
+                menuItems.push({
+                  id: 'pin',
+                  label: session.pinned ? 'Unpin' : 'Pin',
+                  icon: <Pin className="w-4 h-4 text-signal-amber shrink-0" aria-hidden="true" />,
+                  className: itemClass,
+                  onSelect: () => onTogglePin(),
+                });
+              }
+              if (onToggleArchive) {
+                menuItems.push({
+                  id: 'archive',
+                  label: session.archived ? 'Unarchive' : 'Archive',
+                  icon: <Archive className="w-4 h-4 text-ink-secondary shrink-0" aria-hidden="true" />,
+                  className: itemClass,
+                  onSelect: () => onToggleArchive(),
+                });
+              }
+              menuItems.push(
+                {
+                  id: 'rules',
+                  dividerBefore: true,
+                  sectionLabel: 'Workspace',
+                  label: 'Project Rules',
+                  icon: <Shield className="w-4 h-4 text-signal-violet shrink-0" aria-hidden="true" />,
+                  className: itemClass,
+                  onSelect: () => setRulesModalOpen(true),
+                },
+                {
+                  id: 'export',
+                  label: 'Export Markdown',
+                  icon: <Download className="w-4 h-4 text-signal-cyan shrink-0" aria-hidden="true" />,
+                  className: itemClass,
+                  onSelect: () => {
                     const md = exportSessionToMarkdown(session, timeline);
                     const filename = buildExportFilename(session.title, session.session_id);
                     try {
@@ -2016,43 +1975,36 @@ export function ChatConsole({
                     } catch {
                       void navigator.clipboard?.writeText(md);
                     }
-                  }}
-                  className="w-full px-4 py-2.5 text-left text-ink-primary hover:bg-stratum-well flex items-center gap-3 transition-colors"
-                >
-                  <Download className="w-4 h-4 text-signal-cyan shrink-0" /> Export Markdown
-                </button>
-                {(session.is_live && onCloseSession) || onDeletePermanent ? (
-                  <div className="my-1 border-t border-hairline" />
-                ) : null}
-                {session.is_live && onCloseSession && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onCloseSession();
-                    }}
-                    className="w-full px-4 py-2.5 text-left text-signal-amber hover:bg-signal-amber-dim/60 flex items-center gap-3 transition-colors"
-                  >
-                    <X className="w-4 h-4 shrink-0" /> Close Session
-                  </button>
-                )}
-                {onDeletePermanent && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onDeletePermanent();
-                    }}
-                    className="w-full px-4 py-2.5 text-left text-signal-crimson hover:bg-signal-crimson-dim/60 flex items-center gap-3 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4 shrink-0" /> Delete Chat
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+                  },
+                }
+              );
+              let destructiveDividerAdded = false;
+              if (session.is_live && onCloseSession) {
+                menuItems.push({
+                  id: 'close',
+                  dividerBefore: true,
+                  label: 'Close Session',
+                  icon: <X className="w-4 h-4 shrink-0" aria-hidden="true" />,
+                  className:
+                    'w-full px-4 py-2.5 text-left text-signal-amber hover:bg-signal-amber-dim/60 flex items-center gap-3 transition-colors',
+                  onSelect: () => onCloseSession(),
+                });
+                destructiveDividerAdded = true;
+              }
+              if (onDeletePermanent) {
+                menuItems.push({
+                  id: 'delete',
+                  dividerBefore: !destructiveDividerAdded,
+                  label: 'Delete Chat',
+                  icon: <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />,
+                  className:
+                    'w-full px-4 py-2.5 text-left text-signal-crimson hover:bg-signal-crimson-dim/60 flex items-center gap-3 transition-colors',
+                  onSelect: () => onDeletePermanent(),
+                });
+              }
+              return menuItems;
+            })()}
+          />
         </div>
 
         {/* Anchored Model & Context Settings Popover */}

@@ -363,4 +363,142 @@ describe('ChatConsole chrome consolidation', () => {
     expect(compactPopoverBtn.className).toContain('min-h-8');
     expect(compactPopoverBtn.className).toContain('pointer-coarse:min-h-11');
   });
+
+  it('supports keyboard navigation, Tab/Escape dismissal, and focus restoration on the Approval mode header menu', async () => {
+    const updateSessionConfig = vi.fn().mockResolvedValue({});
+    const client = createMockClient({ updateSessionConfig });
+
+    render(
+      <ChatConsole
+        client={client}
+        session={createSession()}
+        events={[]}
+        streamState="live"
+        latestCursor={0}
+        onSessionUpdated={vi.fn()}
+        onRefreshEvents={vi.fn()}
+      />
+    );
+
+    const modeTrigger = screen.getByRole('button', { name: 'Approval mode: Ask' });
+    expect(modeTrigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(modeTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Open with ArrowDown -> focuses first menuitemradio
+    fireEvent.keyDown(modeTrigger, { key: 'ArrowDown' });
+    expect(modeTrigger).toHaveAttribute('aria-expanded', 'true');
+    const menu = screen.getByRole('menu', { name: 'Approval modes' });
+    expect(modeTrigger).toHaveAttribute('aria-controls', menu.id);
+
+    const askItem = screen.getByRole('menuitemradio', { name: /Ask/i });
+    const autoItem = screen.getByRole('menuitemradio', { name: /Auto/i });
+    expect(askItem).toHaveAttribute('aria-checked', 'true');
+    expect(autoItem).toHaveAttribute('aria-checked', 'false');
+    expect(document.activeElement).toBe(askItem);
+
+    // ArrowDown, ArrowUp, End, Home navigation
+    fireEvent.keyDown(askItem, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(autoItem);
+    fireEvent.keyDown(autoItem, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(askItem);
+    fireEvent.keyDown(askItem, { key: 'End' });
+    expect(document.activeElement).toBe(autoItem);
+    fireEvent.keyDown(autoItem, { key: 'Home' });
+    expect(document.activeElement).toBe(askItem);
+
+    // Escape closes menu and restores focus to trigger
+    fireEvent.keyDown(askItem, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Approval modes' })).toBeNull();
+    expect(modeTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(modeTrigger);
+
+    // Open again and Tab closes menu
+    fireEvent.keyDown(modeTrigger, { key: 'ArrowDown' });
+    const askAgain = screen.getByRole('menuitemradio', { name: /Ask/i });
+    fireEvent.keyDown(askAgain, { key: 'Tab' });
+    expect(screen.queryByRole('menu', { name: 'Approval modes' })).toBeNull();
+    expect(modeTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Open via click and select Auto -> updates config, closes menu, and restores focus to trigger
+    fireEvent.click(modeTrigger);
+    const autoToSelect = screen.getByRole('menuitemradio', { name: /Auto/i });
+    fireEvent.click(autoToSelect);
+    expect(screen.queryByRole('menu', { name: 'Approval modes' })).toBeNull();
+    expect(document.activeElement).toBe(modeTrigger);
+    await waitFor(() => {
+      expect(updateSessionConfig).toHaveBeenCalledWith('sess-chrome-1', { mode: 'auto' });
+    });
+  });
+
+  it('supports keyboard navigation, Tab/Escape dismissal, and focus restoration on the Console actions header menu', () => {
+    const client = createMockClient();
+    const onTogglePin = vi.fn();
+    const onToggleArchive = vi.fn();
+    const onCloseSession = vi.fn();
+    const onDeletePermanent = vi.fn();
+
+    render(
+      <ChatConsole
+        client={client}
+        session={createSession()}
+        events={[]}
+        streamState="live"
+        latestCursor={0}
+        onSessionUpdated={vi.fn()}
+        onRefreshEvents={vi.fn()}
+        onTogglePin={onTogglePin}
+        onToggleArchive={onToggleArchive}
+        onCloseSession={onCloseSession}
+        onDeletePermanent={onDeletePermanent}
+      />
+    );
+
+    const actionsTrigger = screen.getByRole('button', { name: 'Console actions' });
+    expect(actionsTrigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(actionsTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Open with ArrowDown -> focuses first menuitem (Rename)
+    fireEvent.keyDown(actionsTrigger, { key: 'ArrowDown' });
+    expect(actionsTrigger).toHaveAttribute('aria-expanded', 'true');
+    const menu = screen.getByRole('menu', { name: 'Chat options' });
+    expect(actionsTrigger).toHaveAttribute('aria-controls', menu.id);
+
+    // Decorative section labels and separators are present
+    expect(screen.getByText('Chat')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('Workspace')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
+
+    const renameItem = screen.getByRole('menuitem', { name: 'Rename' });
+    const pinItem = screen.getByRole('menuitem', { name: 'Pin' });
+    const deleteItem = screen.getByRole('menuitem', { name: 'Delete Chat' });
+    expect(document.activeElement).toBe(renameItem);
+
+    // ArrowDown, ArrowUp, End, Home skip decorative headings and separators
+    fireEvent.keyDown(renameItem, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(pinItem);
+    fireEvent.keyDown(pinItem, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(renameItem);
+    fireEvent.keyDown(renameItem, { key: 'End' });
+    expect(document.activeElement).toBe(deleteItem);
+    fireEvent.keyDown(deleteItem, { key: 'Home' });
+    expect(document.activeElement).toBe(renameItem);
+
+    // Escape closes menu and restores focus to trigger
+    fireEvent.keyDown(renameItem, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Chat options' })).toBeNull();
+    expect(actionsTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(actionsTrigger);
+
+    // Open again and Tab closes menu
+    fireEvent.keyDown(actionsTrigger, { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Rename' }), { key: 'Tab' });
+    expect(screen.queryByRole('menu', { name: 'Chat options' })).toBeNull();
+
+    // Selecting a non-dialog action invokes callback, closes menu, and restores focus to trigger
+    fireEvent.click(actionsTrigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pin' }));
+    expect(onTogglePin).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu', { name: 'Chat options' })).toBeNull();
+    expect(document.activeElement).toBe(actionsTrigger);
+  });
 });
