@@ -27,6 +27,7 @@ import { formatRelativeTime, formatReminderTarget, pathBasename, statusColorClas
 import { IconButton } from './IconButton';
 import type { QuickNote } from './QuickNotesDrawer';
 import { ActionMenu, type ActionMenuItem } from './ui/ActionMenu';
+import { WrappingTabStrip } from './WrappingTabStrip';
 
 export type SessionScope = 'all' | 'live' | 'archived';
 
@@ -147,34 +148,29 @@ export function SessionsPanel({
   const radarPanelId = useId();
 
   return (
-    <div className="flex flex-col h-full bg-chassis-void border-r border-hairline">
+    <div className="flex flex-col h-full min-w-0 bg-chassis-void border-r border-hairline">
       {/* Header Controls */}
       <div className="p-3 space-y-2.5 bg-stratum-base border-b border-hairline">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Scope Segmented Strip */}
-          <div
-            role="group"
-            aria-label="Session scope"
-            className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5"
-          >
-            {(['all', 'live', 'archived'] as SessionScope[]).map((sc) => (
-              <button
-                key={sc}
-                type="button"
-                aria-pressed={scope === sc}
-                onClick={() => onScopeChange(sc)}
-                className={`px-2.5 py-1 rounded-[4px] text-[11px] font-mono uppercase tracking-wider transition-colors ${
-                  scope === sc
-                    ? 'bg-signal-cyan-dim text-signal-cyan'
-                    : 'text-ink-muted hover:text-ink-primary'
-                }`}
-              >
-                {sc}
-              </button>
-            ))}
-          </div>
+          <WrappingTabStrip
+            roleMode="group"
+            ariaLabel="Session scope"
+            activeId={scope}
+            onChange={onScopeChange}
+            fullWidthOnMobile={false}
+            equalWidthOnMobile={false}
+            className="rounded-[6px] p-0.5 gap-0.5"
+            tabClassName="px-2.5 py-1 rounded-[4px] text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-center whitespace-nowrap transition-colors"
+            activeTabClassName="bg-signal-cyan-dim text-signal-cyan"
+            inactiveTabClassName="text-ink-muted hover:text-ink-primary"
+            items={(['all', 'live', 'archived'] as SessionScope[]).map((sc) => ({
+              id: sc,
+              label: sc,
+            }))}
+          />
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex flex-wrap items-center gap-1 ml-auto">
             {onOpenQuickNotes && (
               <IconButton
                 size="sm"
