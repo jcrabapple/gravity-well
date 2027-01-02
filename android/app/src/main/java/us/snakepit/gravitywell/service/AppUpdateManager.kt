@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -387,22 +389,14 @@ class AppUpdateManager(
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun verifyApkSignerMatchesInstalled(context: Context, apkFile: File): String? {
         return runCatching {
             val pm = context.packageManager
-            val installedDigests = extractSignerSha256Digests(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                } else {
-                    pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-                },
+            val installedDigests = signaturesToSha256Digests(
+                PackageInfoCompat.getSignatures(pm, context.packageName),
             )
-            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
-            } else {
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
-            } ?: return@runCatching "Downloaded APK could not be parsed by Android PackageManager."
+            val archiveInfo = getArchivePackageInfo(pm, apkFile.absolutePath)
+                ?: return@runCatching "Downloaded APK could not be parsed by Android PackageManager."
 
             val archiveDigests = extractSignerSha256Digests(archiveInfo)
             if (installedDigests.isNotEmpty() && archiveDigests.isNotEmpty() &&
@@ -415,7 +409,24 @@ class AppUpdateManager(
         }.getOrNull()
     }
 
+    private fun getArchivePackageInfo(pm: PackageManager, archivePath: String): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(
+                archivePath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+            )
+        } else {
+            getArchivePackageInfoLegacy(pm, archivePath)
+        }
+
     @Suppress("DEPRECATION")
+    private fun getArchivePackageInfoLegacy(pm: PackageManager, archivePath: String): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNATURES)
+        }
+
     private fun extractSignerSha256Digests(pkgInfo: PackageInfo): Set<String> {
         val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = pkgInfo.signingInfo
@@ -425,15 +436,21 @@ class AppUpdateManager(
                 null
             }
         } else {
-            pkgInfo.signatures
+            legacyPackageSignatures(pkgInfo)
         } ?: return emptySet()
 
-        return sigs.map { sig ->
+        return signaturesToSha256Digests(sigs.asList())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun legacyPackageSignatures(pkgInfo: PackageInfo): Array<Signature>? = pkgInfo.signatures
+
+    private fun signaturesToSha256Digests(signatures: List<Signature>): Set<String> =
+        signatures.map { sig ->
             MessageDigest.getInstance("SHA-256")
                 .digest(sig.toByteArray())
                 .joinToString("") { "%02x".format(it) }
         }.toSet()
-    }
 
     private fun isAllowedDownloadUrl(url: String): Boolean {
         val lower = url.trim().lowercase()
