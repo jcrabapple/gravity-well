@@ -60,7 +60,7 @@ import type {
 } from '../../api/types';
 import { useConfirmDialog } from '../ConfirmDialog';
 import { IconButton } from '../IconButton';
-import { getTabId, getTabPanelId, TabBar } from '../ui/TabBar';
+import { getTabId, getTabPanelId, WrappingTabStrip } from '../WrappingTabStrip';
 import { APP_THEMES, type AppThemeId } from '../../utils/theme';
 
 type DeckTab = 'general' | 'mcp' | 'plugins' | 'skills-rules' | 'hooks-projects' | 'permissions';
@@ -522,25 +522,23 @@ export function SettingsView({
   return (
     <div className="h-full flex flex-col bg-chassis-void overflow-hidden">
       {/* Header Sub-Tabs */}
-      <div className="shrink-0 px-4 sm:px-6 py-3 bg-stratum-base border-b border-hairline flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          <TabBar
-            idPrefix={tabIdPrefix}
-            ariaLabel="Settings sections"
-            activeId={tab}
-            onChange={setTab}
-            tabClassName="px-2.5 py-1.5 rounded-[6px] text-xs font-mono inline-flex items-center gap-1.5 shrink-0"
-            items={tabs.map(({ id, label, icon: Icon }) => ({
-              id,
-              label,
-              icon: <Icon className="w-3.5 h-3.5" aria-hidden="true" />,
-            }))}
-          />
-        </div>
+      <div className="shrink-0 px-3 sm:px-6 py-3 bg-stratum-base border-b border-hairline flex flex-wrap items-center justify-between gap-2">
+        <WrappingTabStrip
+          idPrefix={tabIdPrefix}
+          ariaLabel="Settings sections"
+          activeId={tab}
+          onChange={setTab}
+          tabClassName="px-2.5 py-1.5 rounded-[6px] text-xs font-mono inline-flex items-center justify-center gap-1.5 whitespace-nowrap flex-1 sm:flex-initial transition-colors"
+          items={tabs.map(({ id, label, icon: Icon }) => ({
+            id,
+            label,
+            icon: <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+          }))}
+        />
         <IconButton
           size="sm"
           onClick={() => void loadTab(tab)}
-          className="h-8 w-8 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
+          className="h-8 w-8 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary ml-auto shrink-0"
           label="Refresh settings"
           tooltip="Refresh"
         >

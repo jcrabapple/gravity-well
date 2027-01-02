@@ -39,7 +39,7 @@ import { countDiffLines, DiffView } from './DiffView';
 import { IconButton } from './IconButton';
 import { ScrollableRegion } from './ScrollableRegion';
 import { AccessibleDialog } from './ui/AccessibleDialog';
-import { getTabId, getTabPanelId, TabBar } from './ui/TabBar';
+import { getTabId, getTabPanelId, WrappingTabStrip } from './WrappingTabStrip';
 import { useCopyFeedback } from './ui/useCopyFeedback';
 import { MarkdownMessage } from './MarkdownMessage';
 
@@ -334,14 +334,15 @@ export function SessionToolsDrawer({
         panelClassName="w-full max-w-xl h-full bg-stratum-base border-l border-hairline flex flex-col"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-hairline">
-          <TabBar
+        <div className="flex items-start sm:items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-hairline">
+          <WrappingTabStrip
             idPrefix={tabIdPrefix}
             ariaLabel="Session tools"
             activeId={tab}
             onChange={setTab}
-            className="inline-flex rounded-[6px] bg-stratum-well border border-hairline p-0.5 overflow-x-auto"
-            tabClassName="px-2 py-1.5 rounded-[4px] text-[11px] font-mono inline-flex items-center gap-1 shrink-0"
+            fullWidthOnMobile={false}
+            className="flex-1 min-w-0 sm:flex-initial rounded-[8px] sm:rounded-[6px] p-1 sm:p-0.5"
+            tabClassName="px-2 py-1.5 rounded-[4px] text-[11px] font-mono inline-flex items-center justify-center gap-1 whitespace-nowrap flex-1 sm:flex-initial transition-colors"
             items={(
               [
                 ['git', 'Git', GitBranch],
@@ -353,7 +354,7 @@ export function SessionToolsDrawer({
             ).map(([id, label, Icon]) => ({
               id,
               label,
-              icon: <Icon className="w-3.5 h-3.5" aria-hidden="true" />,
+              icon: <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
             }))}
           />
 

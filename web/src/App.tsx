@@ -1124,11 +1124,11 @@ export function App() {
         )}
 
         {tab === 'chats' && (
-          <div className="flex-1 min-h-0 flex overflow-hidden">
+          <div className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
             <div
               className={`${
                 activeSession ? 'hidden md:block' : 'block'
-              } w-full md:w-[360px] shrink-0 h-full`}
+              } w-full md:w-[360px] min-w-0 shrink-0 h-full`}
             >
               <SessionsPanel
                 sessions={sessions}

@@ -37,7 +37,7 @@ export function TabBar<T extends string = string>({
   ariaLabel,
   ariaLabelledBy,
   idPrefix,
-  className = 'inline-flex rounded-[8px] bg-stratum-well border border-hairline p-0.5',
+  className = 'flex flex-wrap items-center gap-0.5 max-w-full rounded-[8px] bg-stratum-well border border-hairline p-0.5',
   tabClassName = 'px-3 py-1.5 rounded-[6px] text-xs font-mono inline-flex items-center gap-1.5 transition-colors',
   activeTabClassName = 'bg-signal-cyan-dim text-signal-cyan',
   inactiveTabClassName = 'text-ink-muted hover:text-ink-primary',

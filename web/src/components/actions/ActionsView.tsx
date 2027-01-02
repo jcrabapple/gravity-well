@@ -47,7 +47,7 @@ import {
 } from '../../utils/uiLabels';
 import { useConfirmDialog } from '../ConfirmDialog';
 import { IconButton } from '../IconButton';
-import { getTabId, getTabPanelId, TabBar } from '../ui/TabBar';
+import { getTabId, getTabPanelId, WrappingTabStrip } from '../WrappingTabStrip';
 import { AgentStudioModal } from '../studio/AgentStudioModal';
 import { ActionJobEditorModal } from './ActionJobEditorModal';
 import { ActionRunDetailModal } from './ActionRunDetailModal';
@@ -300,44 +300,42 @@ export function ActionsView({
   return (
     <div className="h-full flex flex-col bg-chassis-void overflow-hidden">
       {/* Top Bar */}
-      <div className="shrink-0 px-4 sm:px-6 py-3 bg-stratum-base border-b border-hairline flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 overflow-x-auto">
-          <TabBar
-            idPrefix={tabIdPrefix}
-            ariaLabel="Actions sections"
-            activeId={subTab}
-            onChange={setSubTab}
-            items={(
-              [
-                ['inbox', 'Inbox', Inbox, summary?.unread_inbox || 0],
-                ['jobs', 'Jobs', CalendarClock, summary?.enabled_jobs || 0],
-                ['bundles', 'Bundles', Package, installedBundlesCount],
-                ['agents', 'Studio', Bot, agents.length],
-                ['issues', 'Issues', AlertTriangle, summary?.issues_count || 0],
-              ] as const
-            ).map(([id, label, Icon, count]) => ({
-              id,
-              label,
-              icon: <Icon className="w-3.5 h-3.5" aria-hidden="true" />,
-              badge:
-                count > 0 ? (
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] tnum ${
-                      id === 'issues'
-                        ? 'bg-signal-crimson-dim text-signal-crimson'
-                        : subTab === id
-                          ? 'bg-signal-cyan/20 text-signal-cyan'
-                          : 'bg-stratum-raised text-ink-secondary'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                ) : undefined,
-            }))}
-          />
-        </div>
+      <div className="shrink-0 px-3 sm:px-6 py-3 bg-stratum-base border-b border-hairline flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <WrappingTabStrip
+          idPrefix={tabIdPrefix}
+          ariaLabel="Actions sections"
+          activeId={subTab}
+          onChange={setSubTab}
+          items={(
+            [
+              ['inbox', 'Inbox', Inbox, summary?.unread_inbox || 0],
+              ['jobs', 'Jobs', CalendarClock, summary?.enabled_jobs || 0],
+              ['bundles', 'Bundles', Package, installedBundlesCount],
+              ['agents', 'Studio', Bot, agents.length],
+              ['issues', 'Issues', AlertTriangle, summary?.issues_count || 0],
+            ] as const
+          ).map(([id, label, Icon, count]) => ({
+            id,
+            label,
+            icon: <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+            badge:
+              count > 0 ? (
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] tnum ${
+                    id === 'issues'
+                      ? 'bg-signal-crimson-dim text-signal-crimson'
+                      : subTab === id
+                        ? 'bg-signal-cyan/20 text-signal-cyan'
+                        : 'bg-stratum-raised text-ink-secondary'
+                  }`}
+                >
+                  {count}
+                </span>
+              ) : undefined,
+          }))}
+        />
 
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex w-full sm:w-auto items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -345,9 +343,9 @@ export function ActionsView({
               setDuplicatingAgent(false);
               setStudioOpen(true);
             }}
-            className="h-9 px-3.5 rounded-full bg-signal-violet-dim border border-signal-violet/40 text-signal-violet text-xs font-semibold inline-flex items-center gap-1.5"
+            className="h-9 px-3 sm:px-3.5 rounded-full bg-signal-violet-dim border border-signal-violet/40 text-signal-violet text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5" /> Agent Studio
+            <Sparkles className="w-3.5 h-3.5 shrink-0" /> Agent Studio
           </button>
           <button
             type="button"
@@ -356,9 +354,9 @@ export function ActionsView({
               setEditingJob(null);
               setJobEditorOpen(true);
             }}
-            className="h-9 px-3.5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40"
+            className="h-9 px-3 sm:px-3.5 rounded-full bg-signal-cyan text-ink-inverse text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-40"
           >
-            <Plus className="w-3.5 h-3.5" /> New Job
+            <Plus className="w-3.5 h-3.5 shrink-0" /> New Job
           </button>
         </div>
       </div>
