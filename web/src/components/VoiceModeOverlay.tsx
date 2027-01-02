@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -12,6 +12,7 @@ import {
 import type { PendingPermission } from '../api/types';
 import { formatUserError } from '../utils/errors';
 import { IconButton } from './IconButton';
+import { DisclosureButton, ToggleButton } from './ui/StatefulButtons';
 import {
   getSpeechRecognitionCtor,
   isDestructivePermission,
@@ -64,6 +65,7 @@ export function VoiceModeOverlay({
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => listSpeechVoices());
   const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>('');
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const voicePickerId = useId();
   const [elapsedSec, setElapsedSec] = useState(0);
 
   const recRef = useRef<BrowserSpeechRecognition | null>(null);
@@ -516,13 +518,14 @@ export function VoiceModeOverlay({
                     <Gauge className="w-3 h-3" /> {speed.toFixed(2).replace(/\.00$/, '.0')}x
                   </button>
                   {voices.length > 0 && (
-                    <button
-                      type="button"
+                    <DisclosureButton
+                      expanded={voicePickerOpen}
+                      controlsId={voicePickerOpen ? voicePickerId : undefined}
                       onClick={() => setVoicePickerOpen((v) => !v)}
                       className="h-7 px-2.5 rounded-full bg-stratum-raised border border-hairline text-ink-secondary hover:text-ink-primary"
                     >
                       Voice
-                    </button>
+                    </DisclosureButton>
                   )}
                 </>
               )}
@@ -530,23 +533,26 @@ export function VoiceModeOverlay({
           </div>
 
           {voicePickerOpen && voices.length > 0 && (
-            <div className="rounded-xl bg-stratum-base border border-hairline p-2 max-h-36 overflow-y-auto space-y-1">
-              <button
-                type="button"
+            <div
+              id={voicePickerId}
+              className="rounded-xl bg-stratum-base border border-hairline p-2 max-h-36 overflow-y-auto space-y-1"
+            >
+              <ToggleButton
+                pressed={!selectedVoiceUri}
                 onClick={() => {
                   setSelectedVoiceUri('');
                   setVoicePickerOpen(false);
                 }}
-                className={`w-full text-left px-2 py-1 rounded text-[11px] font-mono ${
-                  !selectedVoiceUri ? 'bg-signal-cyan-dim text-signal-cyan' : 'text-ink-secondary hover:bg-stratum-raised'
-                }`}
+                className="w-full text-left px-2 py-1 rounded text-[11px] font-mono"
+                activeClassName="bg-signal-cyan-dim text-signal-cyan"
+                inactiveClassName="text-ink-secondary hover:bg-stratum-raised"
               >
                 System Default
-              </button>
+              </ToggleButton>
               {voices.map((v) => (
-                <button
+                <ToggleButton
                   key={v.voiceURI}
-                  type="button"
+                  pressed={selectedVoiceUri === v.voiceURI}
                   onClick={() => {
                     setSelectedVoiceUri(v.voiceURI);
                     setVoicePickerOpen(false);
@@ -555,15 +561,13 @@ export function VoiceModeOverlay({
                       voiceURI: v.voiceURI,
                     });
                   }}
-                  className={`w-full text-left px-2 py-1 rounded text-[11px] font-mono flex items-center justify-between gap-2 ${
-                    selectedVoiceUri === v.voiceURI
-                      ? 'bg-signal-cyan-dim text-signal-cyan'
-                      : 'text-ink-secondary hover:bg-stratum-raised'
-                  }`}
+                  className="w-full text-left px-2 py-1 rounded text-[11px] font-mono flex items-center justify-between gap-2"
+                  activeClassName="bg-signal-cyan-dim text-signal-cyan"
+                  inactiveClassName="text-ink-secondary hover:bg-stratum-raised"
                 >
                   <span className="truncate">{v.name}</span>
                   <span className="text-[10px] text-ink-muted shrink-0">{v.lang}</span>
-                </button>
+                </ToggleButton>
               ))}
             </div>
           )}

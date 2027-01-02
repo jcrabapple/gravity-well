@@ -16,6 +16,7 @@ import {
 import { FolderPickerModal } from '../FolderPickerModal';
 import { FormField } from '../ui/FormField';
 import { SelectInput, TextAreaInput, TextInput } from '../ui/FormControls';
+import { ToggleButton } from '../ui/StatefulButtons';
 import { IconButton } from '../IconButton';
 import { AccessibleDialog } from '../ui/AccessibleDialog';
 
@@ -347,18 +348,16 @@ export function ActionJobEditorModal({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {(['cron', 'once', 'manual', 'webhook'] as const).map((tt) => (
-                <button
+                <ToggleButton
                   key={tt}
-                  type="button"
+                  pressed={triggerType === tt}
                   onClick={() => setTriggerType(tt)}
-                  className={`h-9 rounded-[8px] text-xs font-mono uppercase border ${
-                    triggerType === tt
-                      ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
-                      : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-                  }`}
+                  className="h-9 rounded-[8px] text-xs font-mono uppercase border"
+                  activeClassName="bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan"
+                  inactiveClassName="bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary"
                 >
                   {tt}
-                </button>
+                </ToggleButton>
               ))}
             </div>
 
@@ -402,18 +401,16 @@ export function ActionJobEditorModal({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {CRON_PRESETS.map((p) => (
-                    <button
+                    <ToggleButton
                       key={p.expr}
-                      type="button"
+                      pressed={cronExpr.trim() === p.expr}
                       onClick={() => setCronExpr(p.expr)}
-                      className={`px-2.5 py-1 rounded-full border text-[11px] font-mono ${
-                        cronExpr.trim() === p.expr
-                          ? 'bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan'
-                          : 'bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary'
-                      }`}
+                      className="px-2.5 py-1 rounded-full border text-[11px] font-mono"
+                      activeClassName="bg-signal-cyan-dim border-signal-cyan/50 text-signal-cyan"
+                      inactiveClassName="bg-stratum-raised border-hairline text-ink-secondary hover:text-ink-primary"
                     >
                       {p.label}
-                    </button>
+                    </ToggleButton>
                   ))}
                 </div>
                 {!effectiveCronError && cronSummary && (
@@ -492,19 +489,17 @@ export function ActionJobEditorModal({
             <legend className="text-[11px] font-mono uppercase text-ink-secondary">Session Mode</legend>
             <div className="grid grid-cols-2 gap-2">
               {SESSION_MODE_OPTIONS.map(({ value: val, label, description: desc }) => (
-                <button
+                <ToggleButton
                   key={val}
-                  type="button"
+                  pressed={sessionMode === val}
                   onClick={() => setSessionMode(val)}
-                  className={`p-2.5 rounded-xl border text-left ${
-                    sessionMode === val
-                      ? 'bg-signal-cyan-dim border-signal-cyan/50 text-ink-primary'
-                      : 'bg-stratum-raised border-hairline text-ink-secondary'
-                  }`}
+                  className="p-2.5 rounded-xl border text-left"
+                  activeClassName="bg-signal-cyan-dim border-signal-cyan/50 text-ink-primary"
+                  inactiveClassName="bg-stratum-raised border-hairline text-ink-secondary"
                 >
                   <div className="text-xs font-mono font-semibold">{label}</div>
                   <div className="text-[10.5px] text-ink-muted mt-0.5">{desc}</div>
-                </button>
+                </ToggleButton>
               ))}
             </div>
           </fieldset>

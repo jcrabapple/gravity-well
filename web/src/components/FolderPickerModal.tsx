@@ -17,6 +17,7 @@ import type { DirectoryListResponse } from '../api/types';
 import { pathBasename } from '../utils/format';
 import { IconButton } from './IconButton';
 import { AccessibleDialog } from './ui/AccessibleDialog';
+import { ToggleButton } from './ui/StatefulButtons';
 
 interface FolderPickerModalProps {
   client: GatewayClient;
@@ -94,23 +95,25 @@ export function FolderPickerModal({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
+            <ToggleButton
+              pressed={showHidden}
               onClick={() => {
                 const next = !showHidden;
                 setShowHidden(next);
                 void loadDir(currentPath || undefined, next);
               }}
               title={showHidden ? 'Hide dotfiles' : 'Show hidden dotfiles'}
-              className={`h-8 px-2.5 rounded-lg border text-[11px] font-mono inline-flex items-center gap-1 ${
-                showHidden
-                  ? 'bg-signal-cyan-dim border-signal-cyan/40 text-signal-cyan'
-                  : 'bg-stratum-well border-hairline text-ink-secondary'
-              }`}
+              className="h-8 px-2.5 rounded-lg border text-[11px] font-mono inline-flex items-center gap-1"
+              activeClassName="bg-signal-cyan-dim border-signal-cyan/40 text-signal-cyan"
+              inactiveClassName="bg-stratum-well border-hairline text-ink-secondary"
             >
-              {showHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {showHidden ? (
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
               Hidden
-            </button>
+            </ToggleButton>
             <IconButton
               size="sm"
               onClick={onClose}

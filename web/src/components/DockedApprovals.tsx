@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronUp, HelpCircle, ShieldAlert } from 'lucide-react';
 import { FormField } from './ui/FormField';
 import { TextInput } from './ui/FormControls';
+import { DisclosureButton } from './ui/StatefulButtons';
 import { ScrollableRegion } from './ScrollableRegion';
 import type {
   AutoReviewMetadata,
@@ -612,6 +613,7 @@ export function DockedApprovals({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
   const [permErrors, setPermErrors] = useState<Record<string, PermissionErrorState>>({});
+  const approvalPayloadIdPrefix = useId();
 
   if (permissions.length === 0 && questions.length === 0) return null;
 
@@ -645,8 +647,9 @@ export function DockedApprovals({
 
   return (
     <div className="px-3 sm:px-4 pt-2 pb-1 space-y-2 bg-chassis-void border-t border-hairline">
-      {permissions.map((perm) => {
+      {permissions.map((perm, idx) => {
         const rawInput = perm.tool_call?.rawInput ?? perm.tool_call?.raw_input;
+        const payloadId = `${approvalPayloadIdPrefix}-payload-${idx}`;
         const inputText =
           typeof rawInput === 'string'
             ? rawInput
@@ -711,8 +714,9 @@ export function DockedApprovals({
                 </div>
               </div>
               {inputText && isLongInput && (
-                <button
-                  type="button"
+                <DisclosureButton
+                  expanded={isExpanded}
+                  controlsId={payloadId}
                   onClick={() =>
                     setExpandedDetails((prev) => ({
                       ...prev,
@@ -723,20 +727,21 @@ export function DockedApprovals({
                 >
                   {isExpanded ? (
                     <>
-                      Less <ChevronUp className="w-3.5 h-3.5" />
+                      Less <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                     </>
                   ) : (
                     <>
-                      Details <ChevronDown className="w-3.5 h-3.5" />
+                      Details <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
                     </>
                   )}
-                </button>
+                </DisclosureButton>
               )}
             </div>
 
             {inputText && (
               <ScrollableRegion
                 as="pre"
+                id={payloadId}
                 label={
                   perm.tool_call?.title
                     ? `Approval payload for ${perm.tool_call.title}`
