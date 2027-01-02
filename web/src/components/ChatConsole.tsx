@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
 import { ScrollableRegion } from './ScrollableRegion';
 import { useCopyFeedback } from './ui/useCopyFeedback';
@@ -928,6 +928,7 @@ export function ChatConsole({
   const fullscreenFileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fullscreenTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingSelectionRef = useRef<{ target: 'inline' | 'fullscreen'; pos: number } | null>(null);
   const userTurnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const timeline = useMemo(() => reduceEventsToTimeline(events), [events]);
@@ -1170,15 +1171,38 @@ export function ChatConsole({
       ? matchingAgents.length + fileMatches.length
       : 0;
 
+  useLayoutEffect(() => {
+    const pending = pendingSelectionRef.current;
+    if (!pending) return;
+    const el =
+      pending.target === 'fullscreen' ? fullscreenTextareaRef.current : textareaRef.current;
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(pending.pos, el.value.length));
+    el.setSelectionRange(clamped, clamped);
+    pendingSelectionRef.current = null;
+  }, [draft, cursorPos, fullscreenComposerOpen]);
+
   const selectAutocompleteItem = useCallback(
     (index: number) => {
+      const targetComposer = fullscreenComposerOpen ? 'fullscreen' : 'inline';
+      const activeTextarea = fullscreenComposerOpen
+        ? fullscreenTextareaRef.current
+        : textareaRef.current;
       if (slashPopupOpen) {
         const cmd = matchingCommands[index];
         if (!cmd) return;
-        setDraft(`/${cmd.name} `);
-        setCursorPos(cmd.name.length + 2);
+        const after = activeMention ? draft.slice(activeMention.end) : '';
+        const nextDraft = after
+          ? after.startsWith(' ')
+            ? `/${cmd.name}${after}`
+            : `/${cmd.name} ${after}`
+          : `/${cmd.name} `;
+        const nextCursor = cmd.name.length + 2;
+        pendingSelectionRef.current = { target: targetComposer, pos: nextCursor };
+        setDraft(nextDraft);
+        setCursorPos(nextCursor);
         setActiveMention(null);
-        textareaRef.current?.focus();
+        activeTextarea?.focus();
         return;
       }
       if (mentionPopupOpen && activeMention) {
@@ -1187,19 +1211,129 @@ export function ChatConsole({
         if (index < matchingAgents.length) {
           const agentName = matchingAgents[index];
           if (!agentName) return;
+          const nextCursor = before.length + agentName.length + 2;
+          pendingSelectionRef.current = { target: targetComposer, pos: nextCursor };
           setDraft(`${before}@${agentName} ${after}`);
-          setCursorPos(before.length + agentName.length + 2);
+          setCursorPos(nextCursor);
         } else {
           const fileItem = fileMatches[index - matchingAgents.length];
           if (!fileItem) return;
+          const nextCursor = before.length + fileItem.path.length + 2;
+          pendingSelectionRef.current = { target: targetComposer, pos: nextCursor };
           setDraft(`${before}@${fileItem.path} ${after}`);
-          setCursorPos(before.length + fileItem.path.length + 2);
+          setCursorPos(nextCursor);
         }
         setActiveMention(null);
-        textareaRef.current?.focus();
+        activeTextarea?.focus();
       }
     },
-    [slashPopupOpen, mentionPopupOpen, activeMention, matchingCommands, matchingAgents, fileMatches, draft]
+    [
+      fullscreenComposerOpen,
+      slashPopupOpen,
+      mentionPopupOpen,
+      activeMention,
+      matchingCommands,
+      matchingAgents,
+      fileMatches,
+      draft,
+    ]
+  );
+
+  const renderAutocompleteListbox = (positionClassName: string) => (
+    <>
+      {slashPopupOpen && (
+        <div
+          id={autocompleteListboxId}
+          role="listbox"
+          aria-label="Slash commands"
+          className={`${positionClassName} rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20`}
+        >
+          {matchingCommands.map((cmd, idx) => {
+            const selected = idx === activeAutocompleteIndex;
+            return (
+              <button
+                key={cmd.name}
+                id={getAutocompleteOptionId(idx)}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                onClick={() => selectAutocompleteItem(idx)}
+                className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 text-xs ${
+                  selected ? 'bg-stratum-well' : ''
+                }`}
+              >
+                <span className="font-mono text-signal-cyan">/{cmd.name}</span>
+                {cmd.description && (
+                  <span className="text-ink-muted truncate">{cmd.description}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {mentionPopupOpen && (
+        <div
+          id={autocompleteListboxId}
+          role="listbox"
+          aria-label="Mentions"
+          className={`${positionClassName} rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20`}
+        >
+          {matchingAgents.map((agentName, idx) => {
+            const selected = idx === activeAutocompleteIndex;
+            return (
+              <button
+                key={`ag-${agentName}`}
+                id={getAutocompleteOptionId(idx)}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                onClick={() => selectAutocompleteItem(idx)}
+                className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs ${
+                  selected ? 'bg-stratum-well' : ''
+                }`}
+              >
+                <span className="text-signal-violet truncate">@{agentName}</span>
+                <span className="text-[10px] text-ink-muted uppercase">AGENT</span>
+              </button>
+            );
+          })}
+          {fileMatches.map((f, fIdx) => {
+            const idx = matchingAgents.length + fIdx;
+            const selected = idx === activeAutocompleteIndex;
+            return (
+              <button
+                key={f.path}
+                id={getAutocompleteOptionId(idx)}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActiveAutocompleteIndex(idx)}
+                onClick={() => selectAutocompleteItem(idx)}
+                className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs text-ink-primary ${
+                  selected ? 'bg-stratum-well' : ''
+                }`}
+              >
+                <span className="truncate">@{f.path}</span>
+                {f.size_bytes != null && (
+                  <span className="text-[10px] text-ink-muted tnum shrink-0">
+                    {formatBytes(f.size_bytes)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </>
   );
 
   const dismissAutocomplete = useCallback(() => {
@@ -2910,98 +3044,8 @@ export function ChatConsole({
         }}
       >
         {/* Autocomplete Popup (@agent/@file or /slash) */}
-        {slashPopupOpen && (
-          <div
-            id={autocompleteListboxId}
-            role="listbox"
-            aria-label="Slash commands"
-            className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20"
-          >
-            {matchingCommands.map((cmd, idx) => {
-              const selected = idx === activeAutocompleteIndex;
-              return (
-                <button
-                  key={cmd.name}
-                  id={getAutocompleteOptionId(idx)}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  tabIndex={-1}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
-                  onClick={() => selectAutocompleteItem(idx)}
-                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 text-xs ${
-                    selected ? 'bg-stratum-well' : ''
-                  }`}
-                >
-                  <span className="font-mono text-signal-cyan">/{cmd.name}</span>
-                  {cmd.description && (
-                    <span className="text-ink-muted truncate">{cmd.description}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {mentionPopupOpen && (
-          <div
-            id={autocompleteListboxId}
-            role="listbox"
-            aria-label="Mentions"
-            className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-stratum-raised border border-hairline-strong max-h-56 overflow-y-auto divide-y divide-hairline z-20"
-          >
-            {matchingAgents.map((agentName, idx) => {
-              const selected = idx === activeAutocompleteIndex;
-              return (
-                <button
-                  key={`ag-${agentName}`}
-                  id={getAutocompleteOptionId(idx)}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  tabIndex={-1}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
-                  onClick={() => selectAutocompleteItem(idx)}
-                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs ${
-                    selected ? 'bg-stratum-well' : ''
-                  }`}
-                >
-                  <span className="text-signal-violet truncate">@{agentName}</span>
-                  <span className="text-[10px] text-ink-muted uppercase">AGENT</span>
-                </button>
-              );
-            })}
-            {fileMatches.map((f, fIdx) => {
-              const idx = matchingAgents.length + fIdx;
-              const selected = idx === activeAutocompleteIndex;
-              return (
-                <button
-                  key={f.path}
-                  id={getAutocompleteOptionId(idx)}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  tabIndex={-1}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setActiveAutocompleteIndex(idx)}
-                  onClick={() => selectAutocompleteItem(idx)}
-                  className={`w-full px-3 py-2 text-left hover:bg-stratum-well flex items-center justify-between gap-2 font-mono text-xs text-ink-primary ${
-                    selected ? 'bg-stratum-well' : ''
-                  }`}
-                >
-                  <span className="truncate">@{f.path}</span>
-                  {f.size_bytes != null && (
-                    <span className="text-[10px] text-ink-muted tnum shrink-0">
-                      {formatBytes(f.size_bytes)}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {!fullscreenComposerOpen &&
+          renderAutocompleteListbox('absolute bottom-full left-3 right-3 mb-1')}
 
         {/* Attachment Chips with Image Thumbnails & Per-Chip Status */}
         {pendingAttachments.length > 0 && (
@@ -3107,9 +3151,11 @@ export function ChatConsole({
             <Maximize2 className="w-4 h-4" />
           </IconButton>
 
-          <span role="status" aria-live="polite" className="sr-only">
-            {activeAutocompleteAnnouncement}
-          </span>
+          {!fullscreenComposerOpen && (
+            <span role="status" aria-live="polite" className="sr-only">
+              {activeAutocompleteAnnouncement}
+            </span>
+          )}
           <FormField label={isRunning ? 'Queue a follow-up prompt' : 'Message Antigravity'} hideLabel>
             {(field) => (
               <textarea
@@ -3118,7 +3164,7 @@ export function ChatConsole({
                 rows={2}
                 value={draft}
                 aria-autocomplete="list"
-                aria-controls={autocompleteOpen ? autocompleteListboxId : undefined}
+                aria-controls={!fullscreenComposerOpen && autocompleteOpen ? autocompleteListboxId : undefined}
                 onChange={(e) => {
                   setDraft(e.target.value);
                   setCursorPos(e.target.selectionStart ?? e.target.value.length);
@@ -3425,32 +3471,46 @@ export function ChatConsole({
               </div>
 
               <div className="flex-1 min-h-0 p-4 flex flex-col relative">
+                {fullscreenComposerOpen &&
+                  renderAutocompleteListbox('absolute bottom-4 left-4 right-4 shadow-lg')}
+                <span role="status" aria-live="polite" className="sr-only">
+                  {activeAutocompleteAnnouncement}
+                </span>
                 <FormField label={isRunning ? 'Compose follow-up' : 'Compose message'} hideLabel>
                   {(field) => (
                     <textarea
                       {...field}
-                  ref={fullscreenTextareaRef}
-                  value={draft}
-                  onChange={(e) => {
-                    setDraft(e.target.value);
-                    setCursorPos(e.target.selectionStart ?? e.target.value.length);
-                  }}
-                  onClick={(e) =>
-                    setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-                  }
-                  onKeyUp={(e) =>
-                    setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
-                  }
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                      e.preventDefault();
-                      setFullscreenComposerOpen(false);
-                      void handleSend();
-                    }
-                  }}
-                  placeholder="Write a detailed prompt, paste logs, use @file or /command…"
-                  className="flex-1 w-full rounded-2xl bg-stratum-well border border-control-border focus:border-signal-cyan p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
-                />
+                      ref={fullscreenTextareaRef}
+                      value={draft}
+                      aria-autocomplete="list"
+                      aria-controls={autocompleteOpen ? autocompleteListboxId : undefined}
+                      onChange={(e) => {
+                        setDraft(e.target.value);
+                        setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                      }}
+                      onClick={(e) =>
+                        setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                      }
+                      onKeyUp={(e) =>
+                        setCursorPos(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+                      }
+                      onKeyDown={(e) => {
+                        if (handleAutocompleteKeyDown(e)) {
+                          e.stopPropagation();
+                          if (e.key === 'Escape') {
+                            e.nativeEvent.stopPropagation();
+                          }
+                          return;
+                        }
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          setFullscreenComposerOpen(false);
+                          void handleSend();
+                        }
+                      }}
+                      placeholder="Write a detailed prompt, paste logs, use @file or /command…"
+                      className="flex-1 w-full rounded-2xl bg-stratum-well border border-control-border focus:border-signal-cyan p-4 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted resize-none font-sans"
+                    />
                   )}
                 </FormField>
               </div>
@@ -3477,8 +3537,23 @@ export function ChatConsole({
                   <IconButton
                     size="md"
                     onClick={() => {
-                      setDraft((prev) => (prev.startsWith('/') ? prev : `/${prev}`));
-                      fullscreenTextareaRef.current?.focus();
+                      const nextDraft = !draft
+                        ? '/'
+                        : draft.startsWith('/')
+                          ? draft
+                          : draft.startsWith(' ')
+                            ? `/${draft}`
+                            : `/ ${draft}`;
+                      pendingSelectionRef.current = { target: 'fullscreen', pos: 1 };
+                      setDraft(nextDraft);
+                      setCursorPos(1);
+                      const el = fullscreenTextareaRef.current;
+                      if (el) {
+                        el.focus();
+                        if (nextDraft === draft) {
+                          el.setSelectionRange(1, 1);
+                        }
+                      }
                     }}
                     label="Insert slash command"
                     tooltip="Insert / slash command"
