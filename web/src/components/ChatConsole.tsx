@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FormField } from './ui/FormField';
+import { ToggleButton } from './ui/StatefulButtons';
 import { ScrollableRegion } from './ScrollableRegion';
 import { useCopyFeedback } from './ui/useCopyFeedback';
 import {
@@ -1879,19 +1880,17 @@ export function ChatConsole({
             )}
           </button>
 
-          <button
-            type="button"
+          <ToggleButton
+            pressed={voiceModeOpen}
             onClick={() => setVoiceModeOpen((v) => !v)}
             title="Hands-free Voice Mode"
-            className={`h-8 px-2 sm:px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1.5 ${
-              voiceModeOpen
-                ? 'bg-signal-cyan-dim border-signal-cyan text-signal-cyan'
-                : 'bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary'
-            }`}
+            className="h-8 px-2 sm:px-2.5 rounded-full border text-xs font-mono inline-flex items-center gap-1.5"
+            activeClassName="bg-signal-cyan-dim border-signal-cyan text-signal-cyan"
+            inactiveClassName="bg-stratum-raised border-hairline hover:border-hairline-strong text-ink-secondary hover:text-ink-primary"
           >
-            <AudioLines className="w-3.5 h-3.5 text-signal-cyan" />
+            <AudioLines className="w-3.5 h-3.5 text-signal-cyan" aria-hidden="true" />
             <span className="hidden sm:inline">Voice</span>
-          </button>
+          </ToggleButton>
 
           <button
             type="button"
@@ -3338,6 +3337,7 @@ export function ChatConsole({
                       <button
                         key={turn.id}
                         type="button"
+                        aria-current={isActive ? 'true' : undefined}
                         onClick={() => {
                           setTurnOutlineOpen(false);
                           jumpToTurn(idx);

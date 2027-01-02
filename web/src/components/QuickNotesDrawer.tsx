@@ -15,6 +15,7 @@ import {
 import { formatRelativeTime, formatReminderTarget } from '../utils/format';
 import { IconButton } from './IconButton';
 import { AccessibleDialog } from './ui/AccessibleDialog';
+import { ToggleButton } from './ui/StatefulButtons';
 import { useCopyFeedback } from './ui/useCopyFeedback';
 
 export interface QuickNote {
@@ -164,18 +165,16 @@ export function QuickNotesDrawer({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1">
               {REMINDER_PRESETS.map((p) => (
-                <button
+                <ToggleButton
                   key={p.hours}
-                  type="button"
+                  pressed={reminderHours === p.hours}
                   onClick={() => setReminderHours(p.hours)}
-                  className={`px-2 py-1 rounded-full text-[10.5px] font-mono border ${
-                    reminderHours === p.hours
-                      ? 'bg-signal-amber-dim border-signal-amber/60 text-signal-amber'
-                      : 'bg-stratum-raised border-hairline text-ink-secondary'
-                  }`}
+                  className="px-2 py-1 rounded-full text-[10.5px] font-mono border"
+                  activeClassName="bg-signal-amber-dim border-signal-amber/60 text-signal-amber"
+                  inactiveClassName="bg-stratum-raised border-hairline text-ink-secondary"
                 >
                   {p.label}
-                </button>
+                </ToggleButton>
               ))}
             </div>
             <button
