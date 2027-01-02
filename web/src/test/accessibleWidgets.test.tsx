@@ -597,4 +597,112 @@ describe('Integrated ARIA states across views', () => {
     fireEvent.keyDown(textarea, { key: 'Enter' });
     await waitFor(() => expect(submitPrompt).toHaveBeenCalledTimes(1));
   });
+
+  it('preserves typed draft when toggling Slash commands button or selecting a slash command', async () => {
+    const submitPrompt = vi.fn().mockResolvedValue({ ok: true });
+    const client = {
+      submitPrompt,
+      searchFiles: vi.fn().mockResolvedValue({ items: [] }),
+      listAgents: vi.fn().mockResolvedValue({ items: [] }),
+      listModels: vi.fn().mockResolvedValue({ items: [] }),
+      listPermissionRules: vi.fn().mockResolvedValue({ items: [] }),
+      listWorkflows: vi.fn().mockResolvedValue({ items: [] }),
+    } as unknown as GatewayClient;
+
+    const session: SessionSnapshot = {
+      session_id: 's-slash-draft',
+      title: 'Slash Draft Chat',
+      cwd: '/tmp/repo',
+      status: 'idle',
+      is_live: true,
+      pinned: false,
+      archived: false,
+      sandbox: false,
+      updated_at: new Date().toISOString(),
+      available_commands: [
+        { name: 'diff', description: 'Show git diff' },
+        { name: 'compact', description: 'Compact context' },
+      ],
+      pending_permissions: [],
+      pending_questions: [],
+      queued_followups: [],
+      config_options: [],
+    };
+
+    render(
+      <ChatConsole
+        client={client}
+        session={session}
+        events={[]}
+        streamState="live"
+        latestCursor={0}
+        onSessionUpdated={() => {}}
+        onRefreshEvents={() => {}}
+        onRenameSession={() => {}}
+        onTogglePin={() => {}}
+        onToggleArchive={() => {}}
+      />
+    );
+
+    const textarea = screen.getByPlaceholderText(/Message Antigravity/i) as HTMLTextAreaElement;
+    const slashBtn = screen.getByRole('button', { name: 'Slash commands' });
+
+    // 1. Empty draft: opens slash menu with '/', toggling closes and clears back to ''
+    fireEvent.click(slashBtn);
+    expect(textarea.value).toBe('/');
+    expect(textarea.selectionStart).toBe(1);
+    expect(document.activeElement).toBe(textarea);
+    await screen.findByRole('listbox', { name: 'Slash commands' });
+    expect(slashBtn).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(slashBtn);
+    expect(screen.queryByRole('listbox', { name: 'Slash commands' })).not.toBeInTheDocument();
+    expect(slashBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(textarea.value).toBe('');
+
+    // 2. Plain draft: prepends '/', sets caret to 1, opens menu; toggling again restores plain draft
+    fireEvent.change(textarea, { target: { value: 'Explain this error', selectionStart: 18 } });
+    fireEvent.click(slashBtn);
+    expect(textarea.value).toBe('/Explain this error');
+    expect(textarea.selectionStart).toBe(1);
+    expect(document.activeElement).toBe(textarea);
+    await screen.findByRole('listbox', { name: 'Slash commands' });
+
+    fireEvent.click(slashBtn);
+    expect(screen.queryByRole('listbox', { name: 'Slash commands' })).not.toBeInTheDocument();
+    expect(textarea.value).toBe('Explain this error');
+
+    // 3. Selecting a slash command keeps trailing text with a single space and positions caret after the space
+    fireEvent.click(slashBtn);
+    await screen.findByRole('listbox', { name: 'Slash commands' });
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(submitPrompt).not.toHaveBeenCalled();
+    expect(textarea.value).toBe('/diff Explain this error');
+    expect(textarea.selectionStart).toBe('/diff '.length);
+    expect(screen.queryByRole('listbox', { name: 'Slash commands' })).not.toBeInTheDocument();
+
+    // 4. Existing slash draft with closed menu: clicking Slash commands keeps draft unchanged and focuses textarea
+    fireEvent.change(textarea, { target: { value: '/btw test', selectionStart: 9 } });
+    textarea.blur();
+    fireEvent.click(slashBtn);
+    expect(textarea.value).toBe('/btw test');
+    expect(document.activeElement).toBe(textarea);
+
+    // 5. Partial slash query with open menu: toggling closes menu without stripping '/bt'
+    fireEvent.change(textarea, { target: { value: '/bt', selectionStart: 3 } });
+    await screen.findByRole('listbox', { name: 'Slash commands' });
+    fireEvent.click(slashBtn);
+    expect(screen.queryByRole('listbox', { name: 'Slash commands' })).not.toBeInTheDocument();
+    expect(textarea.value).toBe('/bt');
+
+    // 6. Selecting a slash command when trailing text already starts with a space avoids double spaces
+    fireEvent.change(textarea, { target: { value: '/di Explain this error', selectionStart: 3 } });
+    await screen.findByRole('listbox', { name: 'Slash commands' });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(submitPrompt).not.toHaveBeenCalled();
+    expect(textarea.value).toBe('/diff Explain this error');
+    expect(textarea.selectionStart).toBe('/diff '.length);
+    expect(screen.queryByRole('listbox', { name: 'Slash commands' })).not.toBeInTheDocument();
+  });
 });
