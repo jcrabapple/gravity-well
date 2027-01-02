@@ -78,6 +78,26 @@ describe('IconButton primitive', () => {
     expect(disabledBtn.className).toContain('min-w-10');
   });
 
+  it('forwards callback refs to the underlying button element', () => {
+    let buttonNode: HTMLButtonElement | null = null;
+    const { unmount } = render(
+      <IconButton
+        ref={(node) => {
+          buttonNode = node;
+        }}
+        label="Close dialog"
+      >
+        <X className="w-4 h-4" />
+      </IconButton>
+    );
+
+    const btn = screen.getByRole('button', { name: 'Close dialog' });
+    expect(buttonNode).toBe(btn);
+
+    unmount();
+    expect(buttonNode).toBeNull();
+  });
+
   it('enforces required label prop at compile time', () => {
     // @ts-expect-error label is required on IconButton
     const invalidElement = <IconButton><X className="w-4 h-4" /></IconButton>;
