@@ -4,6 +4,8 @@ export type IconButtonSize = 'compact' | 'sm' | 'md' | 'lg';
 
 export interface IconButtonProps
   extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'title'> {
+  /** Optional ref forwarded to the underlying button element. */
+  ref?: React.Ref<HTMLButtonElement>;
   /** Required programmatic accessible name exposed via aria-label. */
   label: string;
   /** Optional tooltip text for the HTML title attribute. Defaults to `label`; pass `false` to disable. */
@@ -28,18 +30,16 @@ function markDecorative(children: React.ReactNode): React.ReactNode {
   });
 }
 
-export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  {
-    label,
-    tooltip,
-    size = 'compact',
-    type = 'button',
-    className = '',
-    children,
-    ...rest
-  },
-  ref
-) {
+export function IconButton({
+  ref,
+  label,
+  tooltip,
+  size = 'compact',
+  type = 'button',
+  className = '',
+  children,
+  ...rest
+}: IconButtonProps) {
   const titleAttr = tooltip === false ? undefined : (tooltip ?? label);
   const sizeClass = SIZE_CLASSES[size];
   const combinedClassName = [
@@ -62,4 +62,4 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
       {markDecorative(children)}
     </button>
   );
-});
+}
